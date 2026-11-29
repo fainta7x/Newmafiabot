@@ -18,7 +18,7 @@ const data={tournament:{id:'t',title:'Кубок клуба',date:'2026-11-20T16
 globalThis.fetch=async()=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 try{sessionStorage.setItem('player-tournament:t:section',mode.startsWith('results')?'results':'games');}catch{/* preview */}
 const root=createRoot(document.getElementById('root')!);
-if(mode==='seating-choice'){
- root.render(<div style={{padding:16,maxWidth:480}}><TournamentSeatMessagesCard tournamentId="t" status="draft" games={Array.from({length:10},()=>({status:'planned'}))}/></div>);
- setTimeout(()=>(document.querySelector('[data-testid="tournament-seating-regenerate"]') as HTMLButtonElement|null)?.click(),300);
+if(mode.startsWith('seating-')){
+ root.render(<div style={{padding:16,maxWidth:480}}><TournamentSeatMessagesCard tournamentId="t" status="draft" games={mode==='seating-empty'?[]:Array.from({length:10},()=>({status:'planned'}))}/></div>);
+ if(mode==='seating-choice') setTimeout(()=>(document.querySelector('[data-testid="tournament-seating-regenerate"]') as HTMLButtonElement|null)?.click(),300);
 }else root.render(<PlayerTournamentView tournamentId="t" onBack={()=>undefined}/>);

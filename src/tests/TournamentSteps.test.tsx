@@ -26,16 +26,22 @@ describe('tournament step screen', () => {
   it('opens a tournament with registration on its next step and shows one step at a time', async () => {
     render(<TournamentDetailView tournamentId="t1" onBack={() => undefined} />);
     expect(await screen.findByText('УЧАСТНИКИ')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Скопировать ссылку на таблицу' })).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('tournament-step-setup'));
+    expect(screen.getAllByRole('button', { name: 'Скопировать ссылку на таблицу' })).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('tournament-step-players'));
     // A draft with zero games must still expose the action that creates its first seating.
     expect(screen.getByRole('button', { name: 'Сформировать рассадку' })).toBeTruthy();
     expect(screen.queryByText('ПАРАМЕТРЫ')).toBeNull();
     expect(screen.getByTestId('tournament-step-setup').textContent).toContain('✓');
     fireEvent.click(screen.getByTestId('tournament-step-games'));
     expect(screen.getByText('ИГРЫ:organization,games')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Скопировать ссылку на таблицу' })).toHaveLength(1);
     // the table switch is only on the results step (owner, 2026-11-08)
     expect(screen.queryByTestId('tournament-table-visibility')).toBeNull();
     fireEvent.click(screen.getByTestId('tournament-step-results'));
     expect(screen.getByText('ИГРЫ:standings,nominations')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Скопировать ссылку на таблицу' })).toHaveLength(1);
     expect(screen.getByTestId('tournament-table-visibility')).toBeTruthy();
     // official results only once the tournament is completed (owner, 2026-11-08: all results on one step)
     expect(screen.queryByText('ОФИЦИАЛЬНЫЕ ИТОГИ')).toBeNull();
@@ -43,6 +49,7 @@ describe('tournament step screen', () => {
     tournament.status = 'completed';
     render(<TournamentDetailView tournamentId="t1" onBack={() => undefined} />);
     expect(await screen.findByText('ОФИЦИАЛЬНЫЕ ИТОГИ')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Скопировать ссылку на таблицу' })).toHaveLength(1);
     tournament.status = 'draft';
   });
 

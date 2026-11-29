@@ -1,4 +1,5 @@
 import type { DatabaseWrapper } from '../../db/index.ts';
+import { OPEN_EVENING_STATUSES } from '../../lib/eveningStatus.ts';
 import { parseBroadcastTimeline } from '../../lib/liveBroadcast.ts';
 import { roleCountsMatchTable, allowedTableSizes } from '../../lib/tableComposition.ts';
 import { normalizeGameRole, type GameRole } from '../../shared/gameRoles.ts';
@@ -10,7 +11,7 @@ export async function queueFirstNightRoleMessage(db: DatabaseWrapper, game: Game
   let snapshot: any;
   try { snapshot = JSON.parse(session); } catch { return; }
   if (!snapshot || snapshot.phase !== 'day_speeches' || snapshot.roundNumber !== 2 || snapshot.isTimerRunning !== true || !Array.isArray(snapshot.activePlayers)) return;
-  const eventOpen = game.eventKind === 'evening' ? ['published','active'].includes(game.eventStatus || '') : game.eventStatus === 'active';
+  const eventOpen = game.eventKind === 'evening' ? OPEN_EVENING_STATUSES.some(status => status === game.eventStatus) : game.eventStatus === 'active';
   if (!game.eventId || !eventOpen || !['planned','running'].includes(game.status)) return;
   const players: any[] = snapshot.activePlayers;
   if (!allowedTableSizes(game.format).includes(game.seats.length) || players.length !== game.seats.length) return;

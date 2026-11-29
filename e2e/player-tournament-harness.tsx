@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import './appStyles.ts';
 import PlayerTournamentView from '../src/components/player/PlayerTournamentView.tsx';
 import {TournamentSeatMessagesCard} from '../src/components/crm/tournaments/TournamentSeatMessagesCard.tsx';
+import {TournamentDetailView} from '../src/components/crm/tournaments/TournamentDetailView.tsx';
 
 // Tournament preview (owner, 2026-11-18): ?mode=games-open|games-hidden|results-hidden for the player, seating-choice for the CRM card.
 const mode=new URLSearchParams(location.search).get('mode')||'games-open';
@@ -15,10 +16,17 @@ const data={tournament:{id:'t',title:'Кубок клуба',date:'2026-11-20T16
  roster:names.map((nickname,i)=>({number:i+1,nickname,is_me:i===1})),
  games:[game(1,'completed'),game(2,'completed'),game(3,'active')],table_hidden:hidden,provisional:true,
  standings:hidden?null:names.map((nickname,i)=>({place:i+1,nickname,is_me:i===1,games_played:2,wins:1,total_points:2-i*0.1,additional_total:1-i*0.1})),nominations:hidden?null:[]};
-globalThis.fetch=async()=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+const organizerTournament={id:'t',title:'Gun Town Cup 5',date:'2026-11-29T08:00:00Z',venue:'Калуга',status:'draft',tournament_evening_flow:1,organizer_player_id:'owner',judge_player_id:'judge',participants:names.map((name,index)=>({id:`p${index}`,participant_number:index+1,display_name:name})),games:[],start_readiness:{ready:false,errors:['Необходимо 10 игр (найдено: 0)']}};
+globalThis.fetch=async(input)=>{
+ const url=String(input);
+ const body=mode!=='public-link'?data:url.endsWith('/public-link')?{path:'/tournaments/results/permanent-tournament-link'}:url.includes('/api/players')?[]:organizerTournament;
+ return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
+};
 try{sessionStorage.setItem('player-tournament:t:section',mode.startsWith('results')?'results':'games');}catch{/* preview */}
 const root=createRoot(document.getElementById('root')!);
-if(mode.startsWith('seating-')){
+if(mode==='public-link'){
+ root.render(<div className="mx-auto max-w-3xl p-3"><TournamentDetailView tournamentId="t" onBack={()=>undefined}/></div>);
+}else if(mode.startsWith('seating-')){
  root.render(<div style={{padding:16,maxWidth:480}}><TournamentSeatMessagesCard tournamentId="t" status="draft" games={mode==='seating-empty'?[]:Array.from({length:10},()=>({status:'planned'}))}/></div>);
  if(mode==='seating-choice') setTimeout(()=>(document.querySelector('[data-testid="tournament-seating-regenerate"]') as HTMLButtonElement|null)?.click(),300);
 }else root.render(<PlayerTournamentView tournamentId="t" onBack={()=>undefined}/>);

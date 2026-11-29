@@ -88,7 +88,7 @@ export const TournamentCardHeader: React.FC<Props> = ({ tournament, games, actio
 );
 
 /** One permanent link to the tournament table for anybody (owner, 2026-11-07): no sign-in; during the tournament the table after the played games. */
-const PublicTableLink: React.FC<{ tournamentId: string }> = ({ tournamentId }) => {
+export const PublicTableLink: React.FC<{ tournamentId: string }> = ({ tournamentId }) => {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const copy = async () => {

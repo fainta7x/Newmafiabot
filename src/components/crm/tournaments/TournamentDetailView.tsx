@@ -10,6 +10,7 @@ import { AppConfirmHost } from '../../ui/AppConfirmHost.tsx';
 import { TournamentOfficialResults } from './TournamentOfficialResults.tsx';
 import { TournamentSeatMessagesCard } from './TournamentSeatMessagesCard.tsx';
 import { TournamentTableVisibilityCard } from './TournamentTableVisibilityCard.tsx';
+import { PublicTableLink } from './TournamentCardHeader.tsx';
 
 type TournamentStep = 'setup' | 'players' | 'games' | 'results';
 const TOURNAMENT_STEPS: Array<{ id: TournamentStep; label: string }> = [
@@ -242,6 +243,7 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
               );
             })}
           </nav>
+          <PublicTableLink tournamentId={tournamentId} />
         </section>
 
         <AppConfirmHost />

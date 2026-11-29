@@ -6,6 +6,8 @@ import preview from './playwright-preview.config.mjs';
 export default defineConfig({
   ...preview,
   testMatch: ['app-text-audit.spec.mjs'],
+  // Every audit case has its own page and fixtures; let the configured workers share this single spec file.
+  fullyParallel: true,
   workers: 4,
   timeout: 60_000,
   outputDir: './layout-audit-results',

@@ -96,6 +96,52 @@ export function buildBalancedSeatingPlan(
 export type SeatingMode = 'unique' | 'random';
 export const parseSeatingMode = (value: unknown): SeatingMode => (value === 'random' ? 'random' : 'unique');
 
+/** Redraw unplayed rows while reserving every already-started row, including starts out of order. */
+export function seatParticipantsAroundFixedGames<T extends { id: string }>(
+  participants: T[], fixed: Array<T[] | null>, mode: SeatingMode, random: SeatingRandom = Math.random,
+): T[][] {
+  const index = new Map(participants.map((player, i) => [player.id, i]));
+  const size = participants.length;
+  const neighbours = Array.from({ length: size }, () => Array(size).fill(0));
+  const plan: T[][] = [];
+  for (let block = 0; block < fixed.length; block += size) {
+    const used = Array.from({ length: size }, () => Array(size).fill(false));
+    const rows = fixed.slice(block, block + size);
+    for (const row of rows) {
+      if (!row) continue;
+      if (row.length !== size || new Set(row.map(p => p.id)).size !== size || row.some(p => !index.has(p.id))) throw new Error('Некорректная рассадка начатой игры');
+      row.forEach((player, seat) => {
+        const i = index.get(player.id)!;
+        if (mode === 'unique' && used[i][seat]) throw new Error('Уже начатые игры содержат повтор мест. Для оставшихся игр выберите полностью случайную рассадку');
+        used[i][seat] = true;
+        const next = index.get(row[(seat + 1) % size].id)!;
+        neighbours[i][next] += 1; neighbours[next][i] += 1;
+      });
+    }
+    for (const row of rows) {
+      if (row) { plan.push(row); continue; }
+      if (mode === 'random') { plan.push(shuffle(participants, random)); continue; }
+      let best: number[] | null = null;
+      let score = Infinity;
+      const allowed = used.map(seats => seats.map(taken => !taken));
+      for (let attempt = 0; attempt < 400; attempt += 1) {
+        const candidate = randomMatching(allowed, random);
+        if (!candidate) break;
+        const cost = candidate.reduce((sum, player, seat) => sum + (neighbours[player][candidate[(seat + 1) % size]] + 1) ** 2, 0);
+        if (cost < score) { best = candidate; score = cost; }
+      }
+      if (!best) throw new Error('Не удалось сохранить уникальную рассадку с учётом начатых игр');
+      best.forEach((player, seat) => {
+        used[player][seat] = true;
+        const next = best![(seat + 1) % size];
+        neighbours[player][next] += 1; neighbours[next][player] += 1;
+      });
+      plan.push(best.map(i => participants[i]));
+    }
+  }
+  return plan;
+}
+
 export function seatParticipantsByMode<T>(participants: T[], gameCount: number, mode: SeatingMode, random: SeatingRandom = Math.random): T[][] {
   if (mode === 'random') return Array.from({ length: gameCount }, () => shuffle(participants, random));
   return seatParticipants(participants, gameCount, random);

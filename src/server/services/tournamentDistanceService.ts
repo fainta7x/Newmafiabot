@@ -1,6 +1,53 @@
 import crypto from 'crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
-import { seatParticipantsByMode, type SeatingMode } from './tournamentSeatingPlan.ts';
+import { seatParticipantsAroundFixedGames, seatParticipantsByMode, type SeatingMode } from './tournamentSeatingPlan.ts';
+import { recordTournamentGameEdit } from './tournamentGameEditPolicy.ts';
+
+export class PlannedTournamentSeatingError extends Error {}
+
+/** The active tournament keeps game/seat identities, judge assignments and all started-game data. */
+export async function regeneratePlannedTournamentSeating(db: DatabaseWrapper, tournamentId: string, mode: SeatingMode, actorId: string | null) {
+  return db.transaction(async tx => {
+    const tournament = await tx.get<any>('SELECT status FROM tournaments WHERE id=?', [tournamentId]);
+    if (tournament?.status !== 'active') throw new PlannedTournamentSeatingError('Перегенерация оставшихся игр доступна только в идущем турнире');
+    const participants = await tx.all<{ id: string }>('SELECT id FROM tournament_participants WHERE tournament_id=? ORDER BY participant_number', [tournamentId]);
+    if (participants.length !== 10) throw new PlannedTournamentSeatingError('Для рассадки требуется ровно 10 участников');
+    const games = await tx.all<any>('SELECT * FROM tournament_games WHERE tournament_id=? ORDER BY game_number', [tournamentId]);
+    if (games.some((g, i) => Number(g.game_number) !== i + 1)) throw new PlannedTournamentSeatingError('Нарушен порядок игр турнира');
+    const canRedraw = (g: any) => g.status === 'planned' && !g.started_at && !g.completed_at;
+    const planned = games.filter(canRedraw);
+    if (!planned.length) throw new PlannedTournamentSeatingError('Нет не начатых игр для перегенерации');
+    const seatsByGame = new Map<string, any[]>();
+    for (const game of games) {
+      const seats = await tx.all<any>('SELECT * FROM tournament_game_seats WHERE game_id=? ORDER BY seat_number', [game.id]);
+      if (seats.length !== 10 || seats.some((s, i) => Number(s.seat_number) !== i + 1) || new Set(seats.map(s => s.participant_id)).size !== 10 || seats.some(s => !participants.some(p => p.id === s.participant_id))) throw new PlannedTournamentSeatingError('Некорректная рассадка игры');
+      seatsByGame.set(game.id, seats);
+      if (canRedraw(game)) {
+        const saved = await tx.get('SELECT 1 FROM tournament_game_protocols WHERE game_id=? UNION ALL SELECT 1 FROM tournament_game_player_results WHERE game_id=? LIMIT 1', [game.id, game.id]);
+        const deal = await tx.get('SELECT 1 FROM game_role_deals WHERE game_key=?', [`tournament:${game.id}`]);
+        if (saved || deal || game.draft_protocol_json) throw new PlannedTournamentSeatingError(`В игре №${game.game_number} уже сохранён протокол или раздача. Перегенерация отменена`);
+      }
+    }
+    let plan: Array<Array<{ id: string }>>;
+    try {
+      plan = seatParticipantsAroundFixedGames(participants, games.map(g => canRedraw(g) ? null : seatsByGame.get(g.id)!.map(s => ({ id: s.participant_id }))), mode);
+    } catch (error) {
+      throw new PlannedTournamentSeatingError(error instanceof Error ? error.message : 'Не удалось построить рассадку');
+    }
+    for (let i = 0; i < games.length; i += 1) {
+      const game = games[i];
+      if (!canRedraw(game)) continue;
+      // Two phases preserve row IDs and both UNIQUE constraints while moving participants between seats.
+      await tx.run('UPDATE tournament_game_seats SET seat_number=-seat_number WHERE game_id=?', [game.id]);
+      for (let seat = 0; seat < plan[i].length; seat += 1) {
+        await tx.run('UPDATE tournament_game_seats SET seat_number=?,role=NULL WHERE game_id=? AND participant_id=?', [seat + 1, game.id, plan[i][seat].id]);
+      }
+      await recordTournamentGameEdit(tx as DatabaseWrapper, { tournamentId, gameId: game.id, actorId, action: 'regenerate_seating', payload: { mode, before: seatsByGame.get(game.id)!.map(s => ({ participant_id: s.participant_id, seat_number: s.seat_number })), after: plan[i].map((p, seat) => ({ participant_id: p.id, seat_number: seat + 1 })) } });
+    }
+    await tx.run('UPDATE tournaments SET updated_at=? WHERE id=?', [new Date().toISOString(), tournamentId]);
+    return { ready: true, participants_count: 10, games_count: games.length, seats_count: games.length * 10, regenerated_games_count: planned.length, already_prepared: false };
+  });
+}
 
 export const normalizeTournamentGameCount = (value: unknown, fallback = 10): number => {
   const parsed = Number(value);

@@ -11,7 +11,7 @@ import { api } from '../../../lib/api.ts';
  * messages right now. Without a press the first game's message goes out by itself 30 minutes before the start
  * and the next ones right after the previous game's result is posted.
  */
-export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status: string; games: Array<{ status?: string }>; tournament?: Tournament; onChanged?: () => void }> = ({ tournamentId, status, games, tournament, onChanged }) => {
+export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status: string; games: Array<{ status?: string; started_at?: string | null; completed_at?: string | null }>; tournament?: Tournament; onChanged?: () => void }> = ({ tournamentId, status, games, tournament, onChanged }) => {
   const [showPng, setShowPng] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   // «Перегенерировать рассадку» asks which one (owner, 2026-11-18): unique seats or a fully random draw.
@@ -23,12 +23,17 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
   const hasGameToPlay = games.some((game) => game.status !== 'completed');
   const canSend = !nothingLeft && ['draft', 'active', 'correction'].includes(status) && games.length > 0 && hasGameToPlay;
   const hasSeating = games.length > 0;
+  const remainingGames = games.filter(game => game.status === 'planned' && !game.started_at && !game.completed_at).length;
+  const canRegenerate = status === 'draft' || (status === 'active' && remainingGames > 0);
   if (!hasSeating && status !== 'draft') return null;
 
   const regenerate = async (mode: 'unique' | 'random') => {
     if (regenBusy) return;
     const label = mode === 'random' ? 'полностью случайной' : 'уникальной';
-    if (hasSeating && !(await appConfirm(`Текущая рассадка всех ${games.length} игр будет заменена ${label}.`, { title: 'Перегенерировать рассадку?', confirmLabel: 'Перегенерировать', danger: true }))) return;
+    const warning = status === 'active'
+      ? `Будет изменена рассадка только не начатых игр (${remainingGames}). Текущая игра и результаты сохранятся. Роли в изменяемых играх нужно будет назначить заново.`
+      : `Текущая рассадка всех ${games.length} игр будет заменена ${label}.`;
+    if (hasSeating && !(await appConfirm(warning, { title: 'Перегенерировать рассадку?', confirmLabel: 'Перегенерировать', danger: true }))) return;
     setChoosingMode(false);
     setRegenBusy(true);
     setNote(null);
@@ -97,14 +102,14 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
             Рассадка для игроков (PNG)
           </button>
         ) : null}
-        {status === 'draft' && !choosingMode ? (
+        {canRegenerate && !choosingMode ? (
           <button type="button" disabled={regenBusy} onClick={() => setChoosingMode(true)} data-testid="tournament-seating-regenerate"
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-2 px-4 text-[11px] font-bold text-text-primary disabled:opacity-50">
             <RefreshCw className={`h-4 w-4 text-accent ${regenBusy ? 'animate-spin' : ''}`} />
             {hasSeating ? 'Перегенерировать рассадку' : 'Сформировать рассадку'}
           </button>
         ) : null}
-        {status === 'draft' && choosingMode ? (
+        {canRegenerate && choosingMode ? (
           <div className="grid gap-2 rounded-xl border border-border-soft bg-surface-2 p-2.5" data-testid="tournament-seating-mode">
             <button type="button" disabled={regenBusy} onClick={() => void regenerate('unique')} data-testid="tournament-seating-unique"
               className="min-h-[44px] w-full rounded-xl bg-accent px-3 py-2 text-left text-white disabled:opacity-50">

@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import './appStyles.ts';
 import PlayerTournamentView from '../src/components/player/PlayerTournamentView.tsx';
 import {TournamentSeatMessagesCard} from '../src/components/crm/tournaments/TournamentSeatMessagesCard.tsx';
+import {AppConfirmHost} from '../src/components/ui/AppConfirmHost.tsx';
 import {TournamentDetailView} from '../src/components/crm/tournaments/TournamentDetailView.tsx';
 
 // Tournament preview (owner, 2026-11-18): ?mode=games-open|games-hidden|results-hidden for the player, seating-choice for the CRM card.
@@ -27,6 +28,6 @@ const root=createRoot(document.getElementById('root')!);
 if(mode==='public-link'){
  root.render(<div className="mx-auto max-w-3xl p-3"><TournamentDetailView tournamentId="t" onBack={()=>undefined}/></div>);
 }else if(mode.startsWith('seating-')){
- root.render(<div style={{padding:16,maxWidth:480}}><TournamentSeatMessagesCard tournamentId="t" status="draft" games={mode==='seating-empty'?[]:Array.from({length:10},()=>({status:'planned'}))}/></div>);
+ root.render(<div style={{padding:16,maxWidth:480}}><AppConfirmHost/><TournamentSeatMessagesCard tournamentId="t" status={mode==='seating-active'?'active':'draft'} games={mode==='seating-empty'?[]:Array.from({length:10},(_,index)=>({status:mode==='seating-active'&&index<2?(index===0?'completed':'active'):'planned'}))}/></div>);
  if(mode==='seating-choice') setTimeout(()=>(document.querySelector('[data-testid="tournament-seating-regenerate"]') as HTMLButtonElement|null)?.click(),300);
 }else root.render(<PlayerTournamentView tournamentId="t" onBack={()=>undefined}/>);

@@ -3,6 +3,7 @@ import { oncePerDatabase } from '../../db/oncePerDatabase.ts';
 import { isFinishedGameStatus, parseGameKey, type GameKey } from '../../shared/game.ts';
 import { getGame } from './gameService.ts';
 import { randomUUID } from 'node:crypto';
+import { queueFirstNightRoleMessage } from './firstNightRoleMessageService.ts';
 
 /**
  * «Продолжить игру» (owner, 2026-11-03; AR04 step 2) for EVERY game through the one «Игра» layer: the server copy of a
@@ -68,7 +69,10 @@ export async function saveLiveGameCheckpoint(db: DatabaseWrapper, key: string, c
     const written = expectedRevision === null
       ? await tx.run('INSERT OR IGNORE INTO live_game_checkpoints (payload,saved_at,revision,game_key) VALUES (?,?,?,?)', [...values, game.key])
       : await tx.run('UPDATE live_game_checkpoints SET payload=?,saved_at=?,revision=? WHERE game_key=? AND revision=?', [...values, game.key, expectedRevision]);
-    return written.changes ? { status: 'saved', revision } : { status: 'conflict' };
+    if (!written.changes) return { status: 'conflict' };
+    // The accepted revision and private outbox entry commit together: rejected/stale saves cannot disclose roles.
+    await queueFirstNightRoleMessage(tx as DatabaseWrapper, game, checkpoint.session);
+    return { status: 'saved', revision };
   });
 }
 

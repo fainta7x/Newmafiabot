@@ -1461,3 +1461,7 @@ The owner: «тех, кто игнорирует до последнего оп�
 
 The owner: «если в 10 не получилось, пускай каждые 15 минут проверят отправился ли пост и отправляет, если нет. И так по всем постам». Telegram gives a bot no way to look whether a post is in a group, so a post that got no answer from Telegram (a network failure) is sent again in 15 minutes, and so on until it goes out (club posts: up to 40 tries, about 9 hours); a post whose connection never opened is sent again in 30 seconds. A duplicate is possible only when Telegram did publish the post and its answer was lost. Any other unclear result is still held for the organizer's check in «Дела».
 
+
+## Личное сообщение убитому в первую ночь (владелец, 2026-11-29)
+
+Во всех форматах игр первоубитый получает личное сообщение с местами и никами дона, мафии и шерифа. Точный момент: после уходящей речи, паузы и перехода к дню, когда ведущий уже запустил речь первого живого игрока. Ни объявление убийства, ни уходящая речь, ни пауза, ни открытие дня сами по себе не запускают отправку. Только убийство в первую ночь, не голосование нулевого круга и не убийство последующей ночью. Один раз на игру; повторы сохранений/восстановление/отмена шага не создают второе сообщение. Используется существующая личная маршрутизация Telegram/VK и её настройки; в общий чат сообщение не отправляется. Профиль и адресат берутся из текущей канонической рассадки игры; число мафий соответствует составу стола (8/9/10).

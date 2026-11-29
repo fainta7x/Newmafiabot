@@ -548,3 +548,7 @@ Role metadata/types: `src/shared/gameRoles.ts`. Shared icon, card mark and inlin
 ### Перегенерация рассадки идущего турнира (2026-11-29)
 
 `TournamentSeatMessagesCard` на шаге «Участники» → прежний `POST /api/tournaments/:id/generate-seating`; managed route → `prepareTournamentEveningSeating`, legacy route → общий `regeneratePlannedTournamentSeating` (`tournamentDistanceService.ts`). Активный путь сохраняет идентификаторы и начатые игры; `seatParticipantsAroundFixedGames` учитывает занятые места. Атомарный старт для всех турниров — `tournamentEveningAdminRoutes.ts`, до legacy fallback. Регрессии: `tournamentActiveSeating.test.ts`, `TournamentInitialSeating.test.tsx`; UI: `tournament-active-seating.spec.mjs`.
+
+### Личное раскрытие ролей первоубитому (2026-11-29)
+
+Общее сохранение `liveGameCheckpointService.saveLiveGameCheckpoint` после успешной проверки ревизии → `firstNightRoleMessageService.queueFirstNightRoleMessage` → существующий `personalNotificationRouterService`. Работает по общей «Игре» для club/tournament, момент определяется текущим session, адресат/ники — canonical seats. Доставка и checkpoint в одной транзакции, ключ `first-night-roles:<game.key>`. Никаких новых публичных полей/endpoint/UI. Тесты `firstNightRoleMessage.test.ts` + прежние checkpoint/router/outbox suites.

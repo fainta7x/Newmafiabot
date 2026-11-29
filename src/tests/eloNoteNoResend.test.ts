@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const timeline: any[] = [];
 vi.mock('../server/services/playerEloHistoryService.ts', async (importOriginal) => ({
@@ -11,8 +11,11 @@ const { createDatabaseConnection } = await import('../db/index.ts');
 const { ensurePersonalNotificationRoutingSchema } = await import('../db/ensurePersonalNotificationRoutingSchema.ts');
 const { reconcilePersonalNotifications } = await import('../server/services/personalTelegramNotificationService.ts');
 
+// Pin this fixture outside the season-summary window: those scheduled posts have their own suite.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-04T10:00:00Z') }); });
+
 const opened: any[] = [];
-afterEach(() => { while (opened.length) opened.pop()?.sqlite.close(); timeline.length = 0; });
+afterEach(() => { while (opened.length) opened.pop()?.sqlite.close(); timeline.length = 0; vi.useRealTimers(); });
 
 const tournamentGame = (id: string, sortAt: string, eloAfter: number) => ({
   source: 'tournament', sourceId: id, sortAt,

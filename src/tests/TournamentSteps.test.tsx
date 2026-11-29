@@ -26,6 +26,8 @@ describe('tournament step screen', () => {
   it('opens a tournament with registration on its next step and shows one step at a time', async () => {
     render(<TournamentDetailView tournamentId="t1" onBack={() => undefined} />);
     expect(await screen.findByText('УЧАСТНИКИ')).toBeTruthy();
+    // A draft with zero games must still expose the action that creates its first seating.
+    expect(screen.getByRole('button', { name: 'Сформировать рассадку' })).toBeTruthy();
     expect(screen.queryByText('ПАРАМЕТРЫ')).toBeNull();
     expect(screen.getByTestId('tournament-step-setup').textContent).toContain('✓');
     fireEvent.click(screen.getByTestId('tournament-step-games'));

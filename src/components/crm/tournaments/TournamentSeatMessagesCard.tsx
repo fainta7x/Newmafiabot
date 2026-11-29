@@ -22,18 +22,19 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
   const [nothingLeft, setNothingLeft] = useState(false);
   const hasGameToPlay = games.some((game) => game.status !== 'completed');
   const canSend = !nothingLeft && ['draft', 'active', 'correction'].includes(status) && games.length > 0 && hasGameToPlay;
-  if (!games.length) return null;
+  const hasSeating = games.length > 0;
+  if (!hasSeating && status !== 'draft') return null;
 
   const regenerate = async (mode: 'unique' | 'random') => {
     if (regenBusy) return;
     const label = mode === 'random' ? 'полностью случайной' : 'уникальной';
-    if (!(await appConfirm(`Текущая рассадка всех ${games.length || 10} игр будет заменена ${label}.`, { title: 'Перегенерировать рассадку?', confirmLabel: 'Перегенерировать', danger: true }))) return;
+    if (hasSeating && !(await appConfirm(`Текущая рассадка всех ${games.length} игр будет заменена ${label}.`, { title: 'Перегенерировать рассадку?', confirmLabel: 'Перегенерировать', danger: true }))) return;
     setChoosingMode(false);
     setRegenBusy(true);
     setNote(null);
     try {
       await api.generateTournamentSeating(tournamentId, mode);
-      setNote({ type: 'success', text: mode === 'random' ? 'Рассадка перегенерирована: полностью случайная.' : 'Рассадка перегенерирована: уникальная.' });
+      setNote({ type: 'success', text: `${hasSeating ? 'Рассадка перегенерирована' : 'Рассадка сформирована'}: ${mode === 'random' ? 'полностью случайная' : 'уникальная'}.` });
       onChanged?.();
     } catch (err: any) {
       setNote({ type: 'error', text: err?.message || 'Ошибка генерации рассадки' });
@@ -89,7 +90,7 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
             {busy ? 'Отправляем…' : 'Разослать места игрокам'}
           </button>
         ) : null}
-        {tournament ? (
+        {tournament && hasSeating ? (
           <button type="button" onClick={() => setShowPng(true)}
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-2 px-4 text-[11px] font-bold text-text-primary">
             <ImageIcon className="h-4 w-4 text-accent" />
@@ -100,7 +101,7 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
           <button type="button" disabled={regenBusy} onClick={() => setChoosingMode(true)} data-testid="tournament-seating-regenerate"
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-2 px-4 text-[11px] font-bold text-text-primary disabled:opacity-50">
             <RefreshCw className={`h-4 w-4 text-accent ${regenBusy ? 'animate-spin' : ''}`} />
-            Перегенерировать рассадку
+            {hasSeating ? 'Перегенерировать рассадку' : 'Сформировать рассадку'}
           </button>
         ) : null}
         {status === 'draft' && choosingMode ? (

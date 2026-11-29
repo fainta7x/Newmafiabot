@@ -115,7 +115,7 @@ export const useTournamentActions = ({ tournamentId, tournament, selectedGameIdx
       setShowStartModal(false);
       setFeedbackMsg({
         type: 'success',
-        text: 'Турнир успешно запущен! Статус изменён на «Турнир идёт». Состав и рассадка заблокированы.',
+        text: 'Турнир успешно запущен! Статус изменён на «Турнир идёт». Рассадку не начатых игр можно перегенерировать на шаге «Участники».',
       });
       loadDetail();
       goToGames();

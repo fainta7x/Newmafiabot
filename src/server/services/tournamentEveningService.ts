@@ -6,7 +6,7 @@ import { playerLevelAllowsEveningFormat } from '../../db/ensureInviteAudienceSch
 import { queuePersonalNotification } from './personalNotificationRouterService.ts';
 import { enqueueOrganizerNotification } from './organizerNotificationService.ts';
 import { seatParticipantsByMode, type SeatingMode } from './tournamentSeatingPlan.ts';
-import { normalizeTournamentGameCount } from './tournamentDistanceService.ts';
+import { normalizeTournamentGameCount, regeneratePlannedTournamentSeating } from './tournamentDistanceService.ts';
 
 export const TOURNAMENT_PLAYER_CAPACITY = 10;
 export type TournamentPaymentState = 'unpaid' | 'pending' | 'confirmed' | 'rejected' | 'waived' | 'refunded';
@@ -157,6 +157,9 @@ export async function prepareTournamentEveningSeating(db: DatabaseWrapper, tourn
   const actor = requireOrganizerActor(actorId);
   return serializeTournamentMutation(db, () => db.transaction(async (tx) => {
     const tournament = await assertManagedTournamentEvening(tx, tournamentId);
+    if (tournament.status === 'active' && options.regenerate) {
+      return regeneratePlannedTournamentSeating(tx as DatabaseWrapper, tournamentId, options.mode || 'unique', actor);
+    }
     if (tournament.status !== 'draft') throw new Error('ROSTER_LOCKED');
     const confirmed = await tx.all<any>("SELECT player_id,slot_number FROM tournament_registrations WHERE tournament_id=? AND status='confirmed' ORDER BY slot_number ASC", [tournamentId]);
     if (confirmed.length !== TOURNAMENT_PLAYER_CAPACITY) throw new Error('ROSTER_NOT_READY');

@@ -49,4 +49,22 @@ describe('initial tournament seating', () => {
     render(<TournamentSeatMessagesCard tournamentId="cup5" status={status} games={[]} />);
     expect(screen.queryByTestId('tournament-seat-messages')).toBeNull();
   });
+
+  it.each(['unique', 'random'] as const)('regenerates remaining active-tournament games with %s after confirmation', async (mode) => {
+    confirm.mockResolvedValue(true);
+    generate.mockResolvedValue({ success: true });
+    const onChanged = vi.fn();
+    render(<TournamentSeatMessagesCard tournamentId="cup5" status="active" games={[{status:'completed'},{status:'active'},{status:'planned'}]} onChanged={onChanged} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Перегенерировать рассадку' }));
+    fireEvent.click(screen.getByTestId(`tournament-seating-${mode}`));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(generate).toHaveBeenCalledExactlyOnceWith('cup5', mode);
+    expect(confirm.mock.calls[0][0]).toContain('не начатых игр (1)');
+    expect(confirm.mock.calls[0][0]).toContain('Текущая игра и результаты сохранятся');
+  });
+
+  it('does not offer regeneration when all active-tournament games have started', () => {
+    render(<TournamentSeatMessagesCard tournamentId="cup5" status="active" games={[{status:'completed'},{status:'active'}]} />);
+    expect(screen.queryByRole('button', { name: 'Перегенерировать рассадку' })).toBeNull();
+  });
 });

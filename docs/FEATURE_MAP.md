@@ -544,3 +544,7 @@ Role metadata/types: `src/shared/gameRoles.ts`. Shared icon, card mark and inlin
 - Club site (separate repository `fainta7x/2la-noire-site`, GitHub Pages): `index.html`, `join.js` (live block, form), `join.css`. App side: CORS and redirect in `src/server/routes/welcomeRoutes.ts` / `src/app.ts`, settings in `src/server/runtimeConfig.ts`.
 
 - Разовое личное сообщение выбранным игрокам или всем с Telegram (организатор, по ключу один раз; можно с нижней клавиатурой бота): `POST /api/crm/player-messages` — `src/server/routes/playerCurseRoutes.ts`, `src/server/services/organizerPlayerMessageService.ts`, через очередь личных сообщений.
+
+### Перегенерация рассадки идущего турнира (2026-11-29)
+
+`TournamentSeatMessagesCard` на шаге «Участники» → прежний `POST /api/tournaments/:id/generate-seating`; managed route → `prepareTournamentEveningSeating`, legacy route → общий `regeneratePlannedTournamentSeating` (`tournamentDistanceService.ts`). Активный путь сохраняет идентификаторы и начатые игры; `seatParticipantsAroundFixedGames` учитывает занятые места. Атомарный старт для всех турниров — `tournamentEveningAdminRoutes.ts`, до legacy fallback. Регрессии: `tournamentActiveSeating.test.ts`, `TournamentInitialSeating.test.tsx`; UI: `tournament-active-seating.spec.mjs`.

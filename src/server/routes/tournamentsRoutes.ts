@@ -17,6 +17,8 @@ import {
   computeFlexibleStartReadiness,
   normalizeTournamentGameCount,
   regenerateTournamentGames,
+  regeneratePlannedTournamentSeating,
+  PlannedTournamentSeatingError,
 } from '../services/tournamentDistanceService.ts';
 
 const router = Router();
@@ -218,7 +220,11 @@ router.post('/:id/generate-seating', requireOrganizerAuth, async (req: Authentic
   try {
     const tournament = await db.get<any>('SELECT * FROM tournaments WHERE id = ?', [String(req.params.id)]);
     if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
-    if (tournament.status !== 'draft') return res.status(400).json({ error: 'Рассадка заблокирована после запуска турнира' });
+    if (!['draft', 'active'].includes(tournament.status)) return res.status(400).json({ error: 'Рассадку можно перегенерировать только в черновике или идущем турнире' });
+    if (tournament.status === 'active') {
+      const result = await regeneratePlannedTournamentSeating(db, String(req.params.id), parseSeatingMode(req.body?.mode), getAuthenticatedOrganizerActorId(req));
+      return res.json({ success: true, ...result, games: await loadTournamentGames(db, String(req.params.id)) });
+    }
     const participants = await db.all<any>('SELECT * FROM tournament_participants WHERE tournament_id = ? ORDER BY participant_number ASC', [String(req.params.id)]);
     if (participants.length !== 10) return res.status(400).json({ error: 'Для генерации рассадки требуется ровно 10 участников' });
     await regenerateTournamentGames(
@@ -232,7 +238,7 @@ router.post('/:id/generate-seating', requireOrganizerAuth, async (req: Authentic
     const games = await loadTournamentGames(db, String(req.params.id));
     return res.json({ success: true, game_count: normalizeTournamentGameCount(tournament.game_count), games });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Ошибка генерации рассадки' });
+    return res.status(err instanceof PlannedTournamentSeatingError ? 400 : 500).json({ error: err.message || 'Ошибка генерации рассадки' });
   }
 });
 

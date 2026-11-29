@@ -91,9 +91,9 @@ export const ConfirmStartTournamentModal: React.FC<ConfirmStartTournamentModalPr
         <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-start gap-2.5 text-amber-300 text-xs">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
           <div>
-            <p className="font-bold">Состав участников и рассадка будут заблокированы</p>
+            <p className="font-bold">Состав участников будет заблокирован</p>
             <p className="text-[11px] text-amber-200/80 mt-0.5">
-              После старта турнира вы не сможете изменить список игроков или сгенерировать новую рассадку.
+              Рассадку не начатых игр можно перегенерировать и после старта турнира. Начатые игры и результаты сохраняются.
             </p>
           </div>
         </div>

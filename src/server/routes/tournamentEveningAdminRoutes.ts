@@ -57,12 +57,11 @@ const prepareSeating=async(req:AuthenticatedRequest,res:Response,regenerate=fals
 router.post('/evenings/:id/prepare-seating',requireOrganizerAuth,(req:AuthenticatedRequest,res:Response)=>prepareSeating(req,res));
 router.post('/:id/generate-seating',requireOrganizerAuth,async(req:AuthenticatedRequest,res:Response,next:NextFunction)=>{if(!(await isManagedTournamentEvening(req.db as DatabaseWrapper,String(req.params.id))))return next();return prepareSeating(req,res,true);});
 
-// Managed tournament evenings shadow the legacy game-start route so the transition is serialized
+// All tournaments share this atomic game-start route so the transition is serialized
 // with roster replacement. Reads, role validation and the planned -> active write happen inside the
 // same DB transaction; a replacement therefore either finishes first or observes an already-started game.
-router.post('/:id/games/:gameId/start',requireOrganizerAuth,async(req:AuthenticatedRequest,res:Response,next:NextFunction)=>{
+router.post('/:id/games/:gameId/start',requireOrganizerAuth,async(req:AuthenticatedRequest,res:Response)=>{
   const db=req.db as DatabaseWrapper,tournamentId=String(req.params.id),gameId=String(req.params.gameId);
-  if(!(await isManagedTournamentEvening(db,tournamentId)))return next();
   try{
     const result=await serializeTournamentRosterMutation(db,()=>db.transaction(async(tx)=>{
       const tournament=await tx.get<any>('SELECT * FROM tournaments WHERE id=? LIMIT 1',[tournamentId]);

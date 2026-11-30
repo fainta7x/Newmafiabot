@@ -1,3 +1,11 @@
+## 2026-11-30 — сохранение проверки публикации в сокращённом CI
+
+- CI10: после слияния #1326 тест tournament-results-publication.spec.mjs должен запускаться при изменениях турнирного UI и экспорта результатов. Добавлен в оба отображения селектора; отдельная регрессия проверяет карту. Полный CI/UI предыдущего SHA #1331 зелёный, новый SHA требует повторной проверки.
+
+## 2026-11-30 — завершение PR #1328
+
+- PX01 (fixed): `resultExportPublication.test.ts` ожидает старую подпись «ФИНАЛЬНЫЙ РЕЙТИНГ» после согласованной замены в `tournamentResultsExport.ts` на «ИТОГОВАЯ ТАБЛИЦА». Содержимое и порядок трёх страниц сохранены; проверка ожидает согласованные подписи таблицы/номинаций; старые пояснения не возвращаются. Добавлены отдельные проверки неизменных points=2.4 и additional_points=0.6; порядок страниц и отрицательная проверка первой страницы остаются.
+
 ## 2026-11-30 — лимит мобильного UI preview
 
 - CI09: второй шард полного UI preview у #1331 и #1328 отменялся по истечении 15 минут; остальные шарды и layout audit прошли. Лимит задания увеличен до 25 минут без исключения тестов; новый CI обязателен.
@@ -6,20 +14,28 @@
 
 Найдены и исправлены blob/timer download в Telegram WebView и недоступный из UI publish endpoint. 25 целевых тестов, typecheck/lint/build проходят; CI/UI прошли; #1326 смёржен, выпуск ожидается. Production прочитан только публичными GET, посты не отправлялись. Подробности: [аудит](audits/tournament-results-mobile-2026-11-29.md).
 
+## 2026-11-30 — согласование ускоренных проверок с кешем приложения
+
+- CI08 (fixed): карта UI scope для EveningWorkspace/Participants/Answers не включала добавленный #1332 `app-read-cache.spec.mjs` и `crm-evening-cached`. Оба включены в existing evening mapping; тест селектора проверяет сохранение этой проверки при сокращении набора.
+
 ## 2026-11-30 — общая загрузка CRM и личного кабинета
 
 - AC01 (implemented; local checks passed, release pending): `main.tsx`, `api.ts`, `requestJson.ts` и прямые fetch экранов не имеют общего короткого кеша/объединения чтений; screenCache подключён лишь выборочно. Повторное открытие снова ждёт сеть. Владелец разрешил общую работу для CRM и Player, отдельно от ускорения тестов.
 - AC02 (implemented; local checks passed, browser CI pending): `EveningWorkspace.tsx` размонтирует раздел при переключении; `EveningRouteView` и `EveningGameRegistrationDashboard` начинают с пустого состояния. Проверка: повторное открытие уже посещённых вкладок сохраняет содержимое; запись обновляет связанные данные.
 - AC03 (implemented; local checks passed, production measurement pending): production `GET /api/health/performance` (30.11 ~21:00 МСК) показывает worst stall 1389ms и минутный personal_notifications/elo: 211 SQLite вызовов. `loadSettledEloNoteKeys` повторно направляет каждую unroutable заметку через resolver (несколько SQL на игрока), даже пока у игрока нет ни Telegram, ни VK. Проверка: общий SQL пропускает неизменившиеся недоставляемые заметки, но сразу возвращает их к работе при появлении канала/смене настройки; восстановление отсутствующего outbox сохраняется. Runtime читался только диагностически, реальных отправок нет.
 - Границы: данные в оперативной памяти текущей вкладки, очистка при смене сессии/прав и business-записях, нельзя возвращать ответы предыдущего пользователя или незавершённого чтения после записи. Авторизация, текущая игра и финансовые операции требуют свежего чтения. Первое открытие всё ещё зависит от сети.
-## 2026-11-30 — завершение PR #1328
-
-- PX01 (fixed): `resultExportPublication.test.ts` ожидает старую подпись «ФИНАЛЬНЫЙ РЕЙТИНГ» после согласованной замены в `tournamentResultsExport.ts` на «ИТОГОВАЯ ТАБЛИЦА». Содержимое и порядок трёх страниц сохранены; проверка ожидает согласованные подписи таблицы/номинаций; старые пояснения не возвращаются. Добавлены отдельные проверки неизменных points=2.4 и additional_points=0.6; порядок страниц и отрицательная проверка первой страницы остаются.
 
 ## 2026-11-30 — отмена без сообщений и поля CRM
 
 - SC01 (implemented, local tests passed; CI/runtime pending): `CancelEveningSheet.tsx` и `eveningCancelService.ts` всегда отправляют отмену; владелец разрешил выбор отмены без публикаций и личных уведомлений. Проверка: статус cancelled, ни одной доставки, повтор/worker сохраняют тишину.
 - SC02 (implemented; visual CI pending): `OrganizerCRM.tsx` ограничивает внешний фон max-w-7xl (1280px); на скриншоте 1534px видны чёрные полосы по ~127px. Содержимое не обрезано. Исправить внешний фон на всю ширину, сохранить читаемую ширину содержимого.
+## 2026-11-30 — broader CI turnaround (owner request)
+
+- Scope: .github/workflows/ci.yml, UI preview, test groups and verified merge. Existing fast mode accepts a small allowlist; almost all CRM TSX changes run five full Vitest shards and rebuild the combined container. Full main push repeats the work. Owner requests risk-based affected checks, including tiny changes. Plan: reviewed isolated UI and direct test-only changes get related + named domain tests, smoke, typecheck/lint and build as applicable; unknown/shared/backend/game/payment/API/DB/dependency/CI changes fail closed to full; full scheduled and manual CI remains; security and release gate preserved. Status: open; actual timings require CI verification.
+
+## 2026-11-30 — UI preview scope and slow unrelated checks
+
+- Scope: UI preview on PR #1326, run 46458967671. Layout audit 773 cases / 6.4 min, mobile shard 2 80 cases / 13.7 min; live-game text audit alone ~691 s. The selector treats documentation, unit tests and unmapped CRM files as unknown, so even local changes trigger full checks. Fix: explicit reviewed section mappings and neutral non-rendered changes, preserve full fallback for shared or unknown source and full scheduled/manual run. Status: implementation in branch ci-focus-ui-on-changed-sections; mapping tests added and referenced specs verified against repository tree. Actual Actions run and timing not yet verified.
 
 ## 2026-11-22 — игры с гостями не в зачёт
 

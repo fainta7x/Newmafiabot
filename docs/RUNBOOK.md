@@ -168,6 +168,14 @@ Next single action: ...
 main merged?: yes/no     Amvera deployed?: confirmed/unconfirmed
 ```
 
+## CI scope and full verification (owner approved 2026-11-30)
+
+PR and push-to-main CI classify the actual diff via `scripts/selectCiScope.mjs`. For reviewed local CRM/player UI changes, run smoke, domain, source-reference and Vitest related tests, plus typecheck, lint, dependency/data-safety checks and production build. Docs/browser-spec-only changes retain smoke and handoff/data-safety checks but do not rebuild production. Unknown or shared code, game engine, server/API, DB, dependency/config changes, removals or unresolved diff fall back to full CI; the container startup check stays mandatory there. The Python bot runs when its scope may be affected. No product tests are removed.
+
+The full functional suite also runs every day at 02:17 UTC and via manual dispatch. The separate UI preview workflow retains required affected-screen checks and full scheduled/manual audits. Independent live-game viewport cases can be distributed across the existing Playwright shards; the real card timer and all assertions remain unchanged. CodeQL and Gitleaks are unchanged.
+
+The two selector unit suites use Node's test runner and execute explicitly in the CI scope job. They are excluded from Vitest discovery only to avoid collecting Node tests as empty Vitest suites. A failed selector test or a required job failure blocks merge. Check the CI scope JSON and exact run times for a real small PR before claiming a speedup.
+
 ## 5. CI failure handling
 
 The Dockerfile's `NODE_BASE_IMAGE` defaults to the public ECR mirror for Amvera. GitHub CI selects the same official Node 24 Bookworm slim image from Docker Hub with a build argument, avoiding ECR's public data-limit429. Both build stages share that argument. Keep the container startup check; a successful web build alone is insufficient.

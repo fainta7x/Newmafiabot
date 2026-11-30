@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { auditScreen, auditSeatZones } from './support/layoutAudit.mjs';
 
+// Each viewport starts an isolated browser page and its own game fixture.
+// Let Playwright distribute these long independent cases across CI shards
+// instead of forcing the entire file (including seven real-time deals) onto one.
+test.describe.configure({ mode: 'parallel' });
+
 // Every screen of a live game, phone and desktop (owner, 2026-10-27: «текст на тексте», «ПЕРЕ…»): no text sits on other
 // text, no label is cut to «…», nothing leaves its box or the screen, and no button is covered.
 // LIVE_TEXT_AUDIT_REPORT=1 prints every finding instead of failing on the first screen.

@@ -167,34 +167,9 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
 
   const updatePayment = async (row: Registration, state: PaymentState) => {
     if (state === 'pending') return;
-    const payload: { state: PaymentState; amount_rub?: number; note?: string } = { state };
-    if (state === 'confirmed' || state === 'refunded') {
-      const defaultAmount = state === 'confirmed'
-        ? row.reported_amount_rub ?? row.confirmed_amount_rub ?? detail?.entry_fee_rub ?? 0
-        : row.confirmed_amount_rub ?? row.reported_amount_rub ?? 0;
-      const rawAmount = window.prompt(
-        state === 'confirmed' ? 'Фактически подтверждённая сумма, ₽' : 'Сумма возврата, ₽',
-        String(defaultAmount),
-      );
-      if (rawAmount === null) return;
-      const amount = Number(rawAmount);
-      if (!Number.isInteger(amount) || amount < 0) {
-        setError('Сумма должна быть неотрицательным целым числом рублей.');
-        return;
-      }
-      const note = window.prompt('Комментарий / причина изменения суммы', row.organizer_note || '');
-      if (note === null) return;
-      if (!note.trim()) {
-        setError('Для изменения подтверждённой суммы укажите комментарий.');
-        return;
-      }
-      payload.amount_rub = amount;
-      payload.note = note.trim();
-    } else {
-      const note = window.prompt('Комментарий организатора (необязательно)', row.organizer_note || '');
-      if (note === null) return;
-      if (note.trim()) payload.note = note.trim();
-    }
+    // Confirming a payment means the full configured tournament fee. The server
+    // resolves the amount at the time of the action; no amount or comment dialog.
+    const payload = { state };
     await mutate(`payment:${row.player_id}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(row.player_id)}/payment`, 'POST', payload, `Статус оплаты: ${paymentLabels[state]}.`);
   };
 

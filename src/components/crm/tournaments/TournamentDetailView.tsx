@@ -226,13 +226,14 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
 
         <AppConfirmHost />
         {currentStep === 'setup' ? (
-          <TournamentEveningSettingsPanel tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
+          <TournamentEveningSettingsPanel section="settings" tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
         ) : null}
         {currentStep === 'players' ? (
           <>
             <TournamentParticipantsPanel tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
-            <TournamentSeatMessagesCard tournamentId={tournamentId} status={String(tournament.status)} games={games} tournament={tournament as any} onChanged={() => setRevision((value) => value + 1)} />
+            <TournamentEveningSettingsPanel section="registration" tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
             {telegramSection}
+            <TournamentSeatMessagesCard tournamentId={tournamentId} status={String(tournament.status)} games={games} tournament={tournament as any} onChanged={() => setRevision((value) => value + 1)} />
           </>
         ) : null}
         {currentStep === 'games' ? (

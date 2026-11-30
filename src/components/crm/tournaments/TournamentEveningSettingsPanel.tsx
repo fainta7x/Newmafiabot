@@ -31,7 +31,7 @@ const toLocalInput = (value: string) => {
   return shifted.toISOString().slice(0, 16);
 };
 
-export function TournamentEveningSettingsPanel({ tournamentId, onChanged }: { tournamentId: string; onChanged?: () => void }) {
+export function TournamentEveningSettingsPanel({ tournamentId, onChanged, section = 'all' }: { tournamentId: string; onChanged?: () => void; section?: 'all' | 'settings' | 'registration' }) {
   const [detail, setDetail] = useState<TournamentDetail | null>(null);
   const [judges, setJudges] = useState<Player[]>([]);
   const [organizers, setOrganizers] = useState<Player[]>([]);
@@ -128,15 +128,18 @@ export function TournamentEveningSettingsPanel({ tournamentId, onChanged }: { to
   if (!detail && !error) return <section className="rounded-[18px] border border-border-soft bg-surface-1 p-4 text-xs text-text-muted">Загружаем параметры турнирного вечера…</section>;
   if (!detail) return <section className="rounded-[18px] border border-danger/25 bg-danger-soft p-4 text-xs text-danger">{error}</section>;
 
+  const showSettings = section !== 'registration';
+  const showRegistration = section !== 'settings';
   const field = 'min-h-11 w-full rounded-xl border border-border-soft bg-surface-2 px-3 text-sm text-text-primary outline-none focus:border-accent disabled:opacity-50';
   const lifecycleLabel = detail.lifecycle === 'draft' ? 'Черновик' : detail.lifecycle === 'registration_open' ? 'Запись открыта' : detail.lifecycle === 'registration_closed' ? 'Запись закрыта' : detail.lifecycle === 'active' ? 'Турнир идёт' : detail.lifecycle === 'cancelled' ? 'Отменён' : 'Завершён';
 
   return <section className="rounded-[18px] border border-border-soft bg-surface-1 p-3.5 sm:p-4">
     <div className="flex items-start justify-between gap-3">
-      <div><h3 className="text-[12px] font-black uppercase tracking-wider text-text-primary">Турнирный вечер</h3><p className="mt-1 text-[11px] text-text-muted">10 мест · ответы игроков и очередь до запуска турнира</p></div>
+      <div><h3 className="text-sm font-bold text-text-primary">{section === 'registration' ? 'Регистрация' : 'Параметры турнира'}</h3></div>
       <span className="rounded-full border border-border-soft bg-surface-2 px-2.5 py-1 text-[10px] font-bold text-text-secondary">{lifecycleLabel}</span>
     </div>
 
+    {showSettings ? <>
     <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl border border-border-soft bg-surface-2 p-3 text-center">
       <div><div className="text-[10px] uppercase text-text-muted">Состав</div><b className="text-sm">{detail.confirmed_count}/{detail.player_capacity}</b></div>
       <div><div className="text-[10px] uppercase text-text-muted">Свободно</div><b className="text-sm">{detail.remaining_places}</b></div>
@@ -155,8 +158,6 @@ export function TournamentEveningSettingsPanel({ tournamentId, onChanged }: { to
       {editable && (organizerPlayerId !== (detail.organizer_player_id || '') || judgePlayerId !== (detail.judge_player_id || '')) ? <button type="button" disabled={busy} onClick={save} className="sm:col-span-2 min-h-11 rounded-xl bg-accent text-xs font-bold text-white disabled:opacity-50">Сохранить организатора и судью</button> : null}
     </div>
 
-    {error ? <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft p-3 text-xs font-semibold text-danger">{error}</div> : null}
-    {message ? <div className="mt-3 rounded-xl border border-success/20 bg-success-soft p-3 text-xs font-semibold text-success">{message}</div> : null}
 
     <details className="mt-3 rounded-2xl border border-border-soft bg-surface-2" open={detail.lifecycle === 'draft'}>
       <summary className="cursor-pointer px-3 py-3 text-xs font-bold">Параметры турнира</summary>
@@ -175,14 +176,19 @@ export function TournamentEveningSettingsPanel({ tournamentId, onChanged }: { to
         {editable ? <button type="button" disabled={busy} onClick={save} className="sm:col-span-2 min-h-11 rounded-xl bg-accent text-xs font-bold text-white disabled:opacity-50">Сохранить параметры</button> : null}
       </div>
     </details>
+    </> : null}
 
+    {error ? <div role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger-soft p-3 text-xs font-semibold text-danger">{error}</div> : null}
+    {message ? <div role="status" className="mt-3 rounded-xl border border-success/20 bg-success-soft p-3 text-xs font-semibold text-success">{message}</div> : null}
+    {showRegistration ? <>
     <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {detail.lifecycle === 'draft' ? <button type="button" disabled={busy} onClick={() => void requestAction('/publish')} className="min-h-11 rounded-xl bg-accent text-xs font-bold text-white disabled:opacity-50">Опубликовать и открыть запись</button> : null}
+      {detail.lifecycle === 'draft' ? <><button type="button" disabled={busy} onClick={() => void requestAction('/publish', 'POST', { registration_open: false })} className="min-h-12 rounded-xl bg-accent text-sm font-bold text-white disabled:opacity-50">Опубликовать без записи</button><button type="button" disabled={busy} onClick={() => void requestAction('/publish', 'POST', { registration_open: true })} className="min-h-12 rounded-xl border border-border-soft bg-surface-2 text-sm font-bold">Опубликовать и открыть запись</button></> : null}
       {detail.lifecycle === 'registration_open' ? <button type="button" disabled={busy} onClick={() => void requestAction('/registration/close')} className="min-h-11 rounded-xl border border-border-soft bg-surface-2 text-xs font-bold">Закрыть запись</button> : null}
       {detail.lifecycle === 'registration_closed' ? <button type="button" disabled={busy} onClick={() => void requestAction('/registration/open')} className="min-h-11 rounded-xl border border-border-soft bg-surface-2 text-xs font-bold">Снова открыть запись</button> : null}
-      {detail.published_at && (detail.lifecycle === 'registration_open' || detail.lifecycle === 'registration_closed') ? <button type="button" disabled={busy} onClick={() => void requestAction('/publish-and-notify')} className="min-h-11 rounded-xl border border-border-soft bg-surface-2 text-xs font-bold" data-testid="retry-tournament-notifications">Повторить уведомления игрокам</button> : null}
+      {detail.published_at && detail.lifecycle === 'registration_open' ? <button type="button" disabled={busy} onClick={() => void requestAction('/publish-and-notify')} className="min-h-11 rounded-xl border border-border-soft bg-surface-2 text-xs font-bold" data-testid="retry-tournament-notifications">Повторить уведомления игрокам</button> : null}
       <button type="button" disabled={busy || !detail.published_at} onClick={() => void copyRegistrationLink()} className="min-h-11 rounded-xl border border-border-soft bg-surface-2 text-xs font-bold disabled:opacity-40" data-testid="copy-tournament-registration-link">Скопировать ссылку записи</button>
     </div>
-    {!detail.published_at ? <p className="mt-2 text-[10px] leading-4 text-text-muted">Ссылка становится доступна только после явной публикации. При публикации турнирная аудитория получает одно персональное уведомление через выбранный канал Telegram/VK.</p> : null}
+    {!detail.published_at ? <p className="mt-2 text-[10px] leading-4 text-text-muted">Пока турнир не опубликован, состав можно собирать вручную. Открытая запись отправляет приглашения турнирным игрокам.</p> : null}
+    </> : null}
   </section>;
 }

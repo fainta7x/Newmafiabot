@@ -46,6 +46,7 @@ const pages = [
   'e2e/crm-gift-outreach.html',
   'e2e/evening-prices.html',
   'e2e/crm-closeout.html',
+  'e2e/evening-cancel.html',
   'e2e/poker-harness.html',
   'e2e/protocol-window.html',
   // Pages of the whole-app layout and text audit (e2e/tests/app-text-audit.spec.mjs) that no other preview check opens.

@@ -28,7 +28,7 @@ Typical integration flow:
 - `src/App.tsx` — route-level product shell.
 - `src/components/` — Player, Organizer CRM, Live Game and shared UI.
 - `src/lib/api.ts` — main client API facade/shared client types.
-- `src/lib/requestJson.ts` — shared transport helpers and existing-response parsing (`readJsonResponse`); compatibility for a server `message` field is explicit per caller. Request shapes and post-write refresh order remain caller-owned; there is no global response cache.
+- `src/lib/requestJson.ts` — shared transport helpers and existing-response parsing (`readJsonResponse`); compatibility for a server `message` field is explicit per caller. Request shapes and post-write refresh order remain caller-owned. `appReadCache.ts` installs the shared bounded browser-memory read cache at main bootstrap, including legacy fetch callers; short TTL, credential/header keys, in-flight deduplication and invalidation on mutations/session/visibility changes. Auth, live/financial decisions and explicit fresh reads bypass it. `APP_DATA_CHANGED` refreshes active evening data; hidden retained Route/Answers views refresh on activation.
 - `src/types/` — shared data shapes.
 
 ## 3. Unified Player / Organizer product shell

@@ -1,3 +1,4 @@
+import { APP_DATA_CHANGED } from '../../lib/appReadCache.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Gamepad2, Route, Users } from 'lucide-react';
 import EveningNextStepBanner from './EveningNextStepBanner.tsx';
@@ -29,16 +30,24 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
   onSectionChange,
 }) => {
   const [section, setSection] = useState<EveningSection>(initialAddOpen ? 'management' : initialSection);
+  const [visited, setVisited] = useState({ eveningId, route: initialSection === 'overview', answers: initialSection === 'participants' });
   const [headerKey, setHeaderKey] = useState(0);
   const [eveningStatus, setEveningStatus] = useState<string | null>(null);
+  useEffect(() => {
+    const refresh = () => setHeaderKey(key => key + 1);
+    window.addEventListener(APP_DATA_CHANGED, refresh);
+    return () => window.removeEventListener(APP_DATA_CHANGED, refresh);
+  }, []);
   // The route (first tab) is the evening's home in every state; it shows what to do next.
   const autoSectionFor = useRef<string | null>(null);
 
   useEffect(() => {
     setSection(initialAddOpen ? 'management' : initialSection);
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || initialSection === 'overview', answers: (current.eveningId === eveningId && current.answers) || initialSection === 'participants' }));
   }, [eveningId, initialAddOpen, initialSection]);
 
   const openSection = (next: EveningSection) => {
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || next === 'overview', answers: (current.eveningId === eveningId && current.answers) || next === 'participants' }));
     autoSectionFor.current = eveningId;
     setSection(next);
     onSectionChange?.(next);
@@ -81,10 +90,10 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
       </div>
 
       {section !== 'closeout' && section !== 'overview' ? <EveningNextStepBanner eveningId={eveningId} status={eveningStatus} refreshKey={headerKey} onOpenCloseout={() => openSection('closeout')} /> : null}
-      {section === 'overview'
-        ? <EveningRouteView eveningId={eveningId} refreshKey={headerKey} onOpenSection={openSection} onChanged={() => setHeaderKey((key) => key + 1)} />
+      {(section === 'overview' || (visited.eveningId === eveningId && visited.route))
+        ? <div hidden={section !== 'overview'}><EveningRouteView key={eveningId} active={section === 'overview'} eveningId={eveningId} refreshKey={headerKey} onOpenSection={openSection} onChanged={() => setHeaderKey((key) => key + 1)} /></div>
         : null}
-      {section === 'participants' ? <EveningParticipantsView eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={false} onInitialAddHandled={onInitialAddHandled} /> : null}
+      {(section === 'participants' || (visited.eveningId === eveningId && visited.answers)) ? <div hidden={section !== 'participants'}><EveningParticipantsView key={eveningId} refreshKey={headerKey} active={section === 'participants'} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={false} onInitialAddHandled={onInitialAddHandled} /></div> : null}
       {section === 'management' || section === 'payments' || section === 'tables' || section === 'closeout' ? <EveningManagementView onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={onInitialAddHandled} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : undefined} onEveningChanged={() => setHeaderKey((key) => key + 1)} /> : null}
       {section === 'games' ? <EveningGamesView eveningId={eveningId} /> : null}
     </div>

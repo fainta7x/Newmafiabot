@@ -156,6 +156,10 @@ async function createPublishedFridayEvening(db: DatabaseWrapper, date: Date, sch
 /** How many upcoming Fridays get their novice evening ahead of time: what the club's site offers for sign-up (owner, 2026-11-12). */
 const NOVICE_FRIDAYS_AHEAD = 3;
 
+// Novice recruitment is temporarily paused by the owner (2026-11-30).
+// Enable explicitly to resume automatic creation and weekly announcements.
+const noviceWeeklyAutomationEnabled = () => process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED === 'true';
+
 /**
  * Every Friday has a novice evening: rules at 18:30, two games 19:00–21:00, then the club evening at 21:00 (owner, 2026-11-12: «каждую пятницу как
  * есть сейчас, с 18:30 до 21:00»). One that is already there (made by hand, in any state, even cancelled) is left alone. The weekly announcement
@@ -186,7 +190,7 @@ async function ensureNoviceFridayEvening(db: DatabaseWrapper, date: Date, schedu
 
 export async function ensureRollingFridayCalendar(db: DatabaseWrapper, now: Date = new Date(), options: { noviceFridays?: boolean } = {}) {
   // Test databases run this with the real clock; the novice Fridays are for the club's own data unless a test asks for them.
-  const noviceFridays = options.noviceFridays ?? process.env.NODE_ENV !== 'test';
+  const noviceFridays = noviceWeeklyAutomationEnabled() && (options.noviceFridays ?? process.env.NODE_ENV !== 'test');
   await ensureTelegramPublishingSchema(db);
   const schedule = await loadGameSchedule(db);
   const start = civilDate(now);
@@ -303,6 +307,7 @@ export async function runDueWeeklyAnnouncements(
 
   const results: Array<{ evening_id: string; status: 'done' | 'skipped' | 'error'; error?: string }> = [];
   for (const evening of rows) {
+    if (!noviceWeeklyAutomationEnabled() && normalizeEveningFormat(evening.format) === 'NOVICE') continue;
     const startMs = new Date(String(evening.starts_at)).getTime();
     if (!Number.isFinite(startMs) || startMs <= nowMs) continue;
     // Monday 19:00 Moscow of the evening's week, whatever time the evening starts (a Friday moved to 21:00 too).

@@ -8,6 +8,8 @@ import { auditScreen } from './support/layoutAudit.mjs';
 const cabinet = (route, extra = '') => `/e2e/player-cabinet.html?route=${encodeURIComponent(route)}${extra}`;
 
 export const PAGES = [
+  ['crm-evening-cached', '/e2e/crm-evening-roster.html?cache=1'],
+  ['evening-cancel', '/e2e/evening-cancel.html'],
   ['player-avatar', '/e2e/player-avatar.html'],
   ...['new','long','playing','won','lost','admin','card','error'].map(mode=>[`daily-word-${mode}`,`/e2e/daily-word.html?mode=${mode}`]),
   ...['new','playing','notes','won','lost','error'].map(mode=>[`daily-sudoku-${mode}`,`/e2e/daily-sudoku.html?mode=${mode}`]),

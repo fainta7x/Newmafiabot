@@ -72,7 +72,7 @@ router.get('/:id/cancel-post', requireOrganizerAuth, async (req, res) => {
 });
 
 router.post('/:id/cancel', requireOrganizerAuth, async (req, res) => {
-  try { return res.json(await cancelEveningByOrganizer(req.db, String(req.params.id), { text: req.body?.text })); }
+  try { return res.json(await cancelEveningByOrganizer(req.db, String(req.params.id), { text: req.body?.text, silent: req.body?.silent === true })); }
   catch (error: any) { return res.status(Number(error?.statusCode || 500)).json({ error: error?.message || 'Не удалось отменить вечер' }); }
 });
 

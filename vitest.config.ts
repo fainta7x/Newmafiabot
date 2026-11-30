@@ -11,6 +11,10 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       "e2e/**",
+      // These two infrastructure tests use node:test, executed explicitly in CI scope.
+      // Vitest must not collect them as empty Vitest suites.
+      "scripts/selectUiPreviewScope.test.mjs",
+      "scripts/selectCiScope.test.mjs",
     ],
     // Retired/manual behaviors stay out of the current product run without deleting
     // their historical tests. Completed-game judge correction is now explicitly

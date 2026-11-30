@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
 import { SITE_BLOCKS, listSiteBlocks, loadSiteTexts, resetSiteBlock, resetSiteContentSchemaForTests, saveSiteBlock } from '../server/services/siteContentService.ts';
 import { listPostTemplates, resetPostTemplateSchemaForTests } from '../server/services/postTemplateService.ts';
 
 let db: DatabaseWrapper;
 beforeEach(() => { resetSiteContentSchemaForTests(); resetPostTemplateSchemaForTests(); db = createDatabaseConnection(':memory:'); });
-afterEach(() => { try { db.sqlite.close(); } catch {} });
+afterEach(() => { vi.unstubAllEnvs(); try { db.sqlite.close(); } catch {} });
 
 describe('texts of the club site edited in the CRM', () => {
   it('shows the defaults until a text is saved, then the saved one, then the default again', async () => {
@@ -51,6 +51,7 @@ describe('public pages of the site read from the app', () => {
 
 describe('novice evening on every Friday (owner, 2026-11-12)', () => {
   it('makes the next three novice Fridays once, keeps a hand-made or cancelled one, and leaves the club evening alone', async () => {
+    vi.stubEnv('NOVICE_WEEKLY_AUTOMATION_ENABLED', 'true');
     const { ensureRollingFridayCalendar } = await import('../server/services/weeklyEveningAutomationService.ts');
     const { createApp } = await import('../app.ts');
     await createApp(db);
@@ -99,6 +100,7 @@ describe('«who is signed in» for the club site', () => {
 
 describe('the day and time of the games is a setting (owner, 2026-11-12)', () => {
   it('validates, saves and shows the schedule, and the calendar follows a new day and time', async () => {
+    vi.stubEnv('NOVICE_WEEKLY_AUTOMATION_ENABLED', 'true');
     const { DEFAULT_GAME_SCHEDULE, loadGameSchedule, saveGameSchedule, scheduleTimes } = await import('../server/services/gameScheduleSettingsService.ts');
     const { ensureRollingFridayCalendar } = await import('../server/services/weeklyEveningAutomationService.ts');
     const { createApp } = await import('../app.ts');

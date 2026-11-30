@@ -1,3 +1,7 @@
+## 2026-11-30 — согласование ускоренных проверок с кешем приложения
+
+- CI08 (fixed): карта UI scope для EveningWorkspace/Participants/Answers не включала добавленный #1332 `app-read-cache.spec.mjs` и `crm-evening-cached`. Оба включены в existing evening mapping; тест селектора проверяет сохранение этой проверки при сокращении набора.
+
 ## 2026-11-30 — общая загрузка CRM и личного кабинета
 
 - AC01 (implemented; local checks passed, release pending): `main.tsx`, `api.ts`, `requestJson.ts` и прямые fetch экранов не имеют общего короткого кеша/объединения чтений; screenCache подключён лишь выборочно. Повторное открытие снова ждёт сеть. Владелец разрешил общую работу для CRM и Player, отдельно от ускорения тестов.

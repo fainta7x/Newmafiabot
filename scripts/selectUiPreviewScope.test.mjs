@@ -55,3 +55,11 @@ test('mapped browser specs exist for reviewed areas', () => {
     for (const spec of select(crm(name)).specs) assert.ok(existsSync(new URL('../e2e/tests/' + spec, import.meta.url)), spec);
   }
 });
+
+test('evening navigation includes the shared-cache interaction regression', () => {
+  for (const name of ['EveningWorkspace', 'EveningParticipantsView', 'EveningGameRegistrationDashboard']) {
+    const scope = select(crm(name));
+    assert.ok(scope.pages.includes('crm-evening-cached'));
+    assert.ok(scope.specs.includes('app-read-cache.spec.mjs'));
+  }
+});

@@ -133,13 +133,13 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
 
   const addPlayer = async () => {
     if (!selectedPlayerId) return;
-    await mutate('add', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(selectedPlayerId)}/add`, 'POST', { reason: '' }, 'Игрок добавлен в турнир.');
+    await mutate('add', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(selectedPlayerId)}/add`, 'POST', { reason: 'Изменено организатором' }, 'Игрок добавлен в турнир.');
     setSelectedPlayerId('');
     setPlayerQuery('');
   };
 
   const removePlayer = async (playerId: string) => {
-    await mutate(`remove:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/remove`, 'POST', { reason: '' }, 'Игрок снят с турнира.');
+    await mutate(`remove:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/remove`, 'POST', { reason: 'Изменено организатором' }, 'Игрок снят с турнира.');
   };
 
   const replacePlayer = async () => {
@@ -148,7 +148,7 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
       `replace:${replaceFromPlayerId}`,
       `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(replaceFromPlayerId)}/replace`,
       'POST',
-      { replacement_player_id: replaceToPlayerId, reason: '' },
+      { replacement_player_id: replaceToPlayerId, reason: 'Изменено организатором' },
       'Игрок заменён. Его место в подготовленной рассадке сохранено.',
     );
     setReplaceFromPlayerId('');
@@ -157,12 +157,12 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
   };
 
   const promote = async (playerId: string) => {
-    await mutate(`promote:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/promote`, 'POST', { reason: '' }, 'Игрок получил место в составе.');
+    await mutate(`promote:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/promote`, 'POST', { reason: 'Изменено организатором' }, 'Игрок получил место в составе.');
   };
 
   const saveReserveOrder = async () => {
     await mutate('reserve-order', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/reserve-order`, 'PUT', {
-      registration_ids: reserveOrder.map((row) => row.id), reason: '',
+      registration_ids: reserveOrder.map((row) => row.id), reason: 'Изменено организатором',
     }, 'Порядок очереди сохранён.');
   };
 

@@ -95,6 +95,22 @@ describe('tournament card: header and organization', () => {
     expect(screen.getByText('ОКНО ВОЗВРАТА')).toBeTruthy();
   });
 
+  it('does not repeat the participant roster in the unified tournament organization view', async () => {
+    await open(tournament({ tournament_evening_flow: 1 }));
+    expect(screen.queryByText('Состав участников (10 человек)')).toBeNull();
+  });
+
+  it('binds the supplied judge editor to the game selected by the only game navigator', async () => {
+    vi.spyOn(api, 'getTournament').mockResolvedValue(tournament({ games: [game(1, 'planned'), game(2, 'planned')] }) as any);
+    render(<TournamentDetailView tournamentId="t1" onBack={vi.fn()} hideHeader stacked tabs={['games']} renderGameJudge={(selected) => <div data-testid="selected-game-judge">{selected.id}</div>} />);
+    await screen.findByTestId('selected-game-judge');
+    fireEvent.click(screen.getByRole('button', { name: 'Игра 1' }));
+    expect(screen.getByTestId('selected-game-judge').textContent).toBe('g1');
+    fireEvent.click(screen.getByRole('button', { name: 'Игра 2' }));
+    expect(screen.getByTestId('selected-game-judge').textContent).toBe('g2');
+    expect(screen.queryByText('Судья:')).toBeNull();
+  });
+
   it('the roster folds out with every participant', async () => {
     await open(tournament());
     expect(screen.getByText('Состав участников (10 человек)')).toBeTruthy();

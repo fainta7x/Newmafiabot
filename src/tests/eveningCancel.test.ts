@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ensurePersonalNotificationRoutingSchema } from '../db/ensurePersonalNotificationRoutingSchema.ts';
 import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
-import { buildCancelPostDraft, cancelEveningByOrganizer, loadCancelPost, retryCancelPosts } from '../server/services/eveningCancelService.ts';
+import { buildCancelPostDraft, cancelEveningByOrganizer, loadCancelPost, retryCancelPosts, publishCancelPost } from '../server/services/eveningCancelService.ts';
+import { notifyEveningCancelled, runEveningShortfallChecks } from '../server/services/eveningShortfallService.ts';
 import { loadEveningRoute } from '../server/services/eveningRouteService.ts';
 
 const opened: DatabaseWrapper[] = [];
@@ -24,6 +26,26 @@ async function setup() {
 }
 
 describe('cancelling an evening from «Закрытие»', () => {
+  it('persists silent cancellation across default retries and background checks without any delivery', async () => {
+    const db = await setup();
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test-token');
+    await ensurePersonalNotificationRoutingSchema(db);
+    const fetchImpl = vi.fn<typeof fetch>();
+    expect((await cancelEveningByOrganizer(db, 'nov', { silent: true }, fetchImpl)).state).toBe('skipped');
+    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'nov'")).status).toBe('cancelled');
+    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'club'")).status).toBe('published');
+    expect((await cancelEveningByOrganizer(db, 'nov', {}, fetchImpl)).state).toBe('skipped');
+    expect((await publishCancelPost(db, 'nov', {}, fetchImpl)).state).toBe('skipped');
+    expect(await notifyEveningCancelled(db, 'nov')).toBe(0);
+    await runEveningShortfallChecks(db, Date.now() - 3600_000);
+    await retryCancelPosts(db, fetchImpl);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(Number((await db.get<any>('SELECT COUNT(*) AS count FROM evening_cancel_posts')).count)).toBe(0);
+    expect(Number((await db.get<any>("SELECT COUNT(*) AS count FROM personal_notification_deliveries WHERE notification_key LIKE 'evening-cancelled:nov:%'")).count)).toBe(0);
+    const route = await loadEveningRoute(db, 'nov');
+    expect(route.stages.find(stage => stage.id === 'closeout')!.steps.find(step => step.id === 'cancel')).toMatchObject({ status: 'done', detail: 'Без публикаций и личных сообщений' });
+  });
+
   it('cancels only that evening, tells the player and posts to its own group', async () => {
     const db = await setup();
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test-token');

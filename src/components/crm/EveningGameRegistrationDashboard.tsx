@@ -1,3 +1,4 @@
+import { invalidateAppReads } from '../../lib/appReadCache.ts';
 import { organizerHeaders } from '../../lib/organizerAuth.ts';
 import { countGames } from '../../lib/russianPlural';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -74,7 +75,7 @@ const slotTime = (value: string) => new Date(value).toLocaleTimeString('ru-RU', 
   timeZone: 'Europe/Moscow',
 });
 
-export default function EveningGameRegistrationDashboard({ eveningId, refreshKey = 0, onChanged }: { eveningId: string; refreshKey?: number; onChanged?: () => void }) {
+export default function EveningGameRegistrationDashboard({ eveningId, refreshKey = 0, active = true, onChanged }: { eveningId: string; refreshKey?: number; active?: boolean; onChanged?: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [allSlots, setAllSlots] = useState<Slot[]>([]);
   const [maxEveningPrice, setMaxEveningPrice] = useState(0);
@@ -205,11 +206,12 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
   // later refreshes (after an answer or a game choice) update the rows quietly in place.
   const loadedEveningRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!active) return;
     const quiet = loadedEveningRef.current === eveningId;
     loadedEveningRef.current = eveningId;
     void load(quiet);
     void loadCurses();
-  }, [eveningId, refreshKey]);
+  }, [eveningId, refreshKey, active]);
 
   const counts = useMemo(() => ({
     games: rows.filter((row) => row.state === 'games').length,
@@ -384,7 +386,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
                 : ` «Анонс ещё не отправлен» у ${notSentCount}: личная рассылка до них ещё не дошла.`) : ''}
           </p> : null}
         </div>
-        <button type="button" disabled={loading} onClick={() => void load()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[11px] border border-border-soft bg-surface-2 text-text-secondary disabled:opacity-40" aria-label="Обновить">
+        <button type="button" disabled={loading} onClick={() => { invalidateAppReads(); void load(true); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[11px] border border-border-soft bg-surface-2 text-text-secondary disabled:opacity-40" aria-label="Обновить">
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
       </div>

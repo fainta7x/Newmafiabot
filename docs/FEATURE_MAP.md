@@ -1,3 +1,9 @@
+## Общая загрузка CRM и Player
+
+- Transport cache: `src/lib/appReadCache.ts`, installation `src/main.tsx`; TTL/bounds/fresh-only policy and cross-tab invalidation live there. Tests: `appReadCache.test.ts`.
+- Retained evening tabs: `EveningWorkspace.tsx`, active flags in `EveningRouteView` and `EveningGameRegistrationDashboard`. Tests: `EveningWorkspaceRetention.test.tsx`, `e2e/tests/app-read-cache.spec.mjs`.
+- Minute Elo notes: existing `personalTelegramNotificationService.loadSettledEloNoteKeys` skips unchanged unroutable rows in bulk, rechecks linked channels/preferences every scan; `eloNotificationScanWork.test.ts`.
+
 # 2LA Noire — Feature Map
 
 - Управление своей записью с сайта без регистрации: `guestBookingService.ts` (токен, чтение, атомарная отмена/перенос), `welcomeRoutes.ts` (`/welcome/booking`), `newcomerFunnelService.ts` (первичная выдача). Для старых лидов: `crmRoutes.ts` (`/leads/:playerId/booking-link`) и меню `LeadsPanel.tsx`. Проверки: `guestBooking.test.ts`, `leads-tab-audit.spec.mjs`; сайт — отдельный репозиторий `2la-noire-site`, `booking.js`.

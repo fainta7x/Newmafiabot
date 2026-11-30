@@ -1,3 +1,14 @@
+## 2026-11-30 — общая загрузка CRM и личного кабинета
+
+- AC01 (implemented; local checks passed, release pending): `main.tsx`, `api.ts`, `requestJson.ts` и прямые fetch экранов не имеют общего короткого кеша/объединения чтений; screenCache подключён лишь выборочно. Повторное открытие снова ждёт сеть. Владелец разрешил общую работу для CRM и Player, отдельно от ускорения тестов.
+- AC02 (implemented; local checks passed, browser CI pending): `EveningWorkspace.tsx` размонтирует раздел при переключении; `EveningRouteView` и `EveningGameRegistrationDashboard` начинают с пустого состояния. Проверка: повторное открытие уже посещённых вкладок сохраняет содержимое; запись обновляет связанные данные.
+- AC03 (implemented; local checks passed, production measurement pending): production `GET /api/health/performance` (30.11 ~21:00 МСК) показывает worst stall 1389ms и минутный personal_notifications/elo: 211 SQLite вызовов. `loadSettledEloNoteKeys` повторно направляет каждую unroutable заметку через resolver (несколько SQL на игрока), даже пока у игрока нет ни Telegram, ни VK. Проверка: общий SQL пропускает неизменившиеся недоставляемые заметки, но сразу возвращает их к работе при появлении канала/смене настройки; восстановление отсутствующего outbox сохраняется. Runtime читался только диагностически, реальных отправок нет.
+- Границы: данные в оперативной памяти текущей вкладки, очистка при смене сессии/прав и business-записях, нельзя возвращать ответы предыдущего пользователя или незавершённого чтения после записи. Авторизация, текущая игра и финансовые операции требуют свежего чтения. Первое открытие всё ещё зависит от сети.
+
+## 2026-11-30 — отмена без сообщений и поля CRM
+
+- SC01 (implemented, local tests passed; CI/runtime pending): `CancelEveningSheet.tsx` и `eveningCancelService.ts` всегда отправляют отмену; владелец разрешил выбор отмены без публикаций и личных уведомлений. Проверка: статус cancelled, ни одной доставки, повтор/worker сохраняют тишину.
+- SC02 (implemented; visual CI pending): `OrganizerCRM.tsx` ограничивает внешний фон max-w-7xl (1280px); на скриншоте 1534px видны чёрные полосы по ~127px. Содержимое не обрезано. Исправить внешний фон на всю ширину, сохранить читаемую ширину содержимого.
 ## 2026-11-29 — TR01/TR02, скачивание и публикация итогов
 
 Найдены и исправлены blob/timer download в Telegram WebView и недоступный из UI publish endpoint. 25 целевых тестов, typecheck/lint/build проходят; UI/CI и выпуск ожидаются. Production прочитан только публичными GET, посты не отправлялись. Подробности: [аудит](audits/tournament-results-mobile-2026-11-29.md).

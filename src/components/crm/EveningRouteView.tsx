@@ -43,9 +43,10 @@ const StepIcon = ({ status }: { status: StepStatus }) => {
  * The evening as one route (user-approved 2026-09-24): stages from preparation to «after»,
  * the current one open, each step showing its real state and where to act.
  */
-export default function EveningRouteView({ eveningId, refreshKey = 0, onOpenSection, onChanged }: {
+export default function EveningRouteView({ eveningId, refreshKey = 0, active = true, onOpenSection, onChanged }: {
   eveningId: string;
   refreshKey?: number;
+  active?: boolean;
   onOpenSection: (section: EveningSection) => void;
   onChanged?: () => void;
 }) {
@@ -71,13 +72,13 @@ export default function EveningRouteView({ eveningId, refreshKey = 0, onOpenSect
   }, [eveningId]);
 
   useEffect(() => { setOpen(null); setExpandedTool(null); }, [eveningId]);
-  useEffect(() => { void load(); }, [load, refreshKey]);
+  useEffect(() => { if (active) void load(); }, [load, refreshKey, active]);
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+    const refresh = () => { if (active && document.visibilityState === 'visible') void load(); };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [load]);
+  }, [load, active]);
 
   const run = async (step: Step, confirmed = false) => {
     if (busy) return;

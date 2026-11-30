@@ -60,6 +60,22 @@ describe('TOURNAMENT-EVENING-001', () => {
 
   it('rejects ineligible self-registration and preserves player session identity',async()=>{const id=await createEvening();await publish(id);await addPlayer('club-only','club');expect((await request(app).post(`/api/tournaments/evenings/${id}/register`).set('Cookie',`player_token=${generatePlayerSessionToken('club-only')}`)).status).toBe(403);await addPlayer('eligible');const accepted=await request(app).post(`/api/tournaments/evenings/${id}/register`).set('Cookie',`player_token=${generatePlayerSessionToken('eligible')}`);expect(accepted.status).toBe(200);expect(accepted.body.player_id).toBe('eligible');});
 
+  it('marks the full configured fee as paid without an amount or comment and can undo the payment', async () => {
+    const id = await createEvening();
+    await addPlayer('payer');
+    await organizerAddTournamentPlayer(db,id,'payer','manual','organizer-test');
+    const auth = `Bearer ${organizerToken}`;
+    const url = `/api/tournaments/evenings/${id}/players/payer/payment`;
+    const paid = await request(app).post(url).set('Authorization',auth).send({state:'confirmed'});
+    expect(paid.status).toBe(200);
+    expect(paid.body).toMatchObject({state:'confirmed',confirmed_amount_rub:500});
+    expect((await loadTournamentEvening(db,id))?.payment_totals.confirmed_rub).toBe(500);
+    const unpaid = await request(app).post(url).set('Authorization',auth).send({state:'unpaid'});
+    expect(unpaid.status).toBe(200);
+    expect(unpaid.body).toMatchObject({state:'unpaid',confirmed_amount_rub:null});
+    expect((await loadTournamentEvening(db,id))?.payment_totals.confirmed_rub).toBe(0);
+  });
+
   it('records reported and confirmed actual amounts, supports partial correction and uses actual confirmed total',async()=>{const id=await createEvening();await publish(id);await addPlayer('payer');await registerTournamentPlayer(db,id,'payer');const reported=await reportTournamentPayment(db,id,'payer',300,'частичный перевод');expect(reported).toMatchObject({state:'pending',reported_amount_rub:300});expect((await loadTournamentEvening(db,id))?.payment_totals).toMatchObject({reported_rub:300,confirmed_rub:0,unpaid_count:1});const partial=await reviewTournamentPayment(db,id,'payer','confirmed','organizer-test',300,'подтверждено 300');expect(partial.confirmed_amount_rub).toBe(300);expect((await loadTournamentEvening(db,id))?.payment_totals).toMatchObject({confirmed_rub:300,unpaid_count:1});const corrected=await reviewTournamentPayment(db,id,'payer','confirmed','organizer-test',500,'доплата найдена');expect(corrected.confirmed_amount_rub).toBe(500);expect((await loadTournamentEvening(db,id))?.payment_totals).toMatchObject({confirmed_rub:500,unpaid_count:0});});
 
   it('supports reject→report→confirm, waived/refunded and payment idempotency with audit amounts',async()=>{const id=await createEvening();await publish(id);await addPlayer('payer');await registerTournamentPlayer(db,id,'payer');const first=await reportTournamentPayment(db,id,'payer',500,'ref1');const retry=await reportTournamentPayment(db,id,'payer',500,'ref1');expect(retry.id).toBe(first.id);await reviewTournamentPayment(db,id,'payer','rejected','organizer-test',undefined,'не найден');await reportTournamentPayment(db,id,'payer',500,'ref2');const confirmed=await reviewTournamentPayment(db,id,'payer','confirmed','organizer-test',450,'частично');const confirmRetry=await reviewTournamentPayment(db,id,'payer','confirmed','organizer-test',450,'частично');expect(confirmRetry.id).toBe(confirmed.id);await reviewTournamentPayment(db,id,'payer','waived','organizer-test',undefined,'гостевой допуск');expect((await loadTournamentEvening(db,id))?.payment_totals.confirmed_rub).toBe(0);await reviewTournamentPayment(db,id,'payer','refunded','organizer-test',450,'возврат');expect((await loadTournamentEvening(db,id))?.payment_totals.confirmed_rub).toBe(0);const audit=await db.all<any>("SELECT action,actor_id,payload_json FROM tournament_evening_audit WHERE tournament_id=? AND player_id=? AND action LIKE 'payment_%'",[id,'payer']);expect(audit.every(r=>r.actor_id)).toBe(true);expect(audit.some(r=>String(r.payload_json||'').includes('450'))).toBe(true);});

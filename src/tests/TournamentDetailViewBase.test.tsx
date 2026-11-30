@@ -143,7 +143,7 @@ describe('tournament card: header and organization', () => {
 describe('tournament card: games', () => {
   const games = () => fireEvent.click(screen.getByRole('button', { name: 'Игры' }));
 
-  it('a planned game opens its setup; the arrows and the numbers move between games', async () => {
+  it('a planned game opens its setup; the numbered grid moves between games', async () => {
     await open(tournament({ status: 'active', games: [game(1, 'completed'), game(2, 'planned'), game(3, 'planned')] }));
     games();
     expect(screen.getByText('ПОДГОТОВКА ИГРЫ 2')).toBeTruthy();

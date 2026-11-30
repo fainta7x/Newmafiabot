@@ -55,11 +55,11 @@ const paymentLabels: Record<PaymentState, string> = {
   refunded: 'Возврат',
 };
 const organizerPaymentStates: PaymentState[] = ['unpaid', 'confirmed', 'rejected', 'waived', 'refunded'];
+const matchesPlayer = (player: Player, query: string) => `${player.nickname} ${player.full_name || ''}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'));
 
 export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onChanged }) => {
   const [detail, setDetail] = useState<TournamentDetail | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
-  const [selectedPlayerId, setSelectedPlayerId] = useState('');
   const [replaceFromPlayerId, setReplaceFromPlayerId] = useState('');
   const [replaceToPlayerId, setReplaceToPlayerId] = useState('');
   const [playerQuery, setPlayerQuery] = useState('');
@@ -131,10 +131,9 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
     }
   };
 
-  const addPlayer = async () => {
-    if (!selectedPlayerId) return;
-    await mutate('add', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(selectedPlayerId)}/add`, 'POST', { reason: 'Изменено организатором' }, 'Игрок добавлен в турнир.');
-    setSelectedPlayerId('');
+  const addPlayer = async (playerId: string) => {
+    if (!playerId) return;
+    await mutate('add', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/add`, 'POST', { reason: 'Изменено организатором' }, 'Игрок добавлен в турнир.');
     setPlayerQuery('');
   };
 
@@ -241,13 +240,16 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
 
       {fullEdit ? (
         <div className="mt-3 space-y-2 rounded-xl border border-border-soft bg-surface-2 p-3">
-          <input aria-label="Поиск турнирного игрока" value={playerQuery} onChange={(event) => { setPlayerQuery(event.target.value); setSelectedPlayerId(''); }} placeholder="Поиск по нику" className="min-h-12 w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
-          <div className="flex gap-2">
-            <select value={selectedPlayerId} onChange={(event) => setSelectedPlayerId(event.target.value)} className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary">
-              <option value="">Выбрать турнирного игрока…</option>
-              {eligiblePlayers.filter(player => player.nickname.toLocaleLowerCase('ru').includes(playerQuery.trim().toLocaleLowerCase('ru'))).map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}
-            </select>
-            <button type="button" disabled={!selectedPlayerId || !!busyKey} onClick={() => void addPlayer()} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent text-white disabled:opacity-40" aria-label="Добавить игрока"><UserPlus className="h-4 w-4" /></button>
+          <input aria-label="Поиск турнирного игрока" value={playerQuery} onChange={(event) => setPlayerQuery(event.target.value)} placeholder="Ник или имя игрока" className="min-h-12 w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
+          <div className="max-h-52 space-y-1 overflow-y-auto" aria-label="Турнирные игроки">
+            {eligiblePlayers.filter(player => matchesPlayer(player, playerQuery)).map(player => (
+              <button key={player.id} type="button" disabled={!!busyKey} onClick={() => void addPlayer(player.id)}
+                aria-label={`Добавить ${player.nickname}`} className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl bg-surface-1 px-3 py-2 text-left disabled:opacity-50">
+                <span className="min-w-0"><span className="block truncate text-sm font-bold text-text-primary">{player.nickname}</span>{player.full_name ? <span className="block truncate text-xs text-text-muted">{player.full_name}</span> : null}</span>
+                <UserPlus className="h-5 w-5 shrink-0 text-accent" />
+              </button>
+            ))}
+            {!eligiblePlayers.some(player => matchesPlayer(player, playerQuery)) ? <p className="px-2 py-3 text-sm text-text-muted">Игроки не найдены</p> : null}
           </div>
         </div>
       ) : null}
@@ -259,10 +261,10 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
             <option value="">Кого заменить…</option>
             {(detail?.confirmed || []).slice().sort((a, b) => Number(a.slot_number || 99) - Number(b.slot_number || 99)).map((row) => <option key={row.id} value={row.player_id}>№{row.slot_number} · {row.nickname}</option>)}
           </select>
-          <input aria-label="Поиск игрока на замену" value={replacementQuery} onChange={(event) => { setReplacementQuery(event.target.value); setReplaceToPlayerId(''); }} placeholder="Поиск по нику" className="min-h-12 w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
+          <input aria-label="Поиск игрока на замену" value={replacementQuery} onChange={(event) => { setReplacementQuery(event.target.value); setReplaceToPlayerId(''); }} placeholder="Ник или имя игрока" className="min-h-12 w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
           <select value={replaceToPlayerId} onChange={(event) => setReplaceToPlayerId(event.target.value)} className="min-h-[44px] w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary">
             <option value="">На кого заменить…</option>
-            {replacementPlayers.filter(player => player.nickname.toLocaleLowerCase('ru').includes(replacementQuery.trim().toLocaleLowerCase('ru'))).map((player) => {
+            {replacementPlayers.filter(player => matchesPlayer(player, replacementQuery)).map((player) => {
               const reserve = detail?.reserves.find((row) => row.player_id === player.id);
               return <option key={player.id} value={player.id}>{player.nickname}{reserve ? ' · ждёт места' : ''}</option>;
             })}

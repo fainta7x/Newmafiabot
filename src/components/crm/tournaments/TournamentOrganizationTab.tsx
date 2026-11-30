@@ -201,7 +201,7 @@ export const TournamentOrganizationTab: React.FC<Props> = ({
       )}
 
       <div className="flex items-center gap-2 pt-1 flex-wrap">
-        {!registrationFlow && (tournament.status === 'active' || tournament.status === 'correction') && (
+        {(tournament.status === 'active' || tournament.status === 'correction') && (
           <button
             type="button"
             onClick={onEditData}

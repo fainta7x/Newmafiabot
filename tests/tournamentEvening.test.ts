@@ -32,6 +32,24 @@ describe('TOURNAMENT-EVENING-001', () => {
 
   it('makes the one who creates the tournament its organizer',async()=>{const owner=PRIMARY_ORGANIZER_PLAYER_ID;if(!(await db.get('SELECT id FROM players WHERE id=?',[owner])))await addPlayer(owner,'club','judge');await db.run("UPDATE players SET club_role='organizer' WHERE id=?",[owner]);const id=await createEvening();expect((await db.get<any>('SELECT organizer_player_id FROM tournaments WHERE id=?',[id])).organizer_player_id).toBe(owner);});
 
+  it('publishes a hand-picked tournament without opening public registration or sending open-registration invitations', async () => {
+    const id = await createEvening();
+    await addPlayer('manual');
+    await addPlayer('later');
+    const auth = `Bearer ${organizerToken}`;
+    const added = await request(app).post(`/api/tournaments/evenings/${id}/players/manual/add`).set('Authorization', auth).send({});
+    expect(added.status).toBe(200);
+    const published = await request(app).post(`/api/tournaments/evenings/${id}/publish`).set('Authorization', auth).send({ registration_open: false });
+    expect(published.status).toBe(200);
+    expect(published.body.lifecycle).toBe('registration_closed');
+    expect(published.body.audience.queued).toBe(0);
+    await expect(registerTournamentPlayer(db,id,'later')).rejects.toThrow('REGISTRATION_CLOSED');
+    const opened = await request(app).post(`/api/tournaments/evenings/${id}/registration/open`).set('Authorization', auth);
+    expect(opened.status).toBe(200);
+    expect((await registerTournamentPlayer(db,id,'later')).status).toBe('confirmed');
+    expect((await loadTournamentEvening(db,id))?.confirmed_count).toBe(2);
+  });
+
   it('enforces exact capacity, judge exclusion and real concurrent 10th/11th registration',async()=>{const id=await createEvening();await publish(id);for(let i=1;i<=11;i++)await addPlayer(`p${i}`);const results=await Promise.all(Array.from({length:11},(_,i)=>registerTournamentPlayer(db,id,`p${i+1}`)));expect(results.filter((r:any)=>r.status==='confirmed')).toHaveLength(10);expect(results.filter((r:any)=>r.status==='reserve')).toHaveLength(1);expect((await db.get<any>("SELECT COUNT(*) AS count FROM tournament_registrations WHERE tournament_id=? AND status='confirmed'",[id]))?.count).toBe(10);await expect(registerTournamentPlayer(db,id,'judge')).rejects.toThrow('JUDGE_CANNOT_REGISTER');});
 
   it('keeps registration and canonical participants identical before seating',async()=>{const id=await createEvening();await publish(id);for(let i=1;i<=10;i++){await addPlayer(`p${i}`);await registerTournamentPlayer(db,id,`p${i}`);}const reg=await db.all<any>("SELECT player_id FROM tournament_registrations WHERE tournament_id=? AND status='confirmed' ORDER BY slot_number",[id]);const can=await db.all<any>('SELECT player_id FROM tournament_participants WHERE tournament_id=? ORDER BY participant_number',[id]);expect(can.map(r=>r.player_id)).toEqual(reg.map(r=>r.player_id));});

@@ -18,6 +18,7 @@ export function CreateTournamentEveningModal({ isOpen, onClose, onCreated }: {
   const [venue, setVenue] = useState('Суп с Котом');
   const [judgePlayerId, setJudgePlayerId] = useState('');
   const [entryFee, setEntryFee] = useState(0);
+  const [gameCount, setGameCount] = useState(10);
   const [prizeFund, setPrizeFund] = useState(0);
   const [prizes, setPrizes] = useState<PrizeRow[]>([
     { place: '1 место', amount_rub: 0 },
@@ -47,6 +48,7 @@ export function CreateTournamentEveningModal({ isOpen, onClose, onCreated }: {
       setError('Заполните название, дату, место и выберите судью.');
       return;
     }
+    if (!Number.isInteger(gameCount) || gameCount < 1) { setError('Укажите количество игр.'); return; }
     if (allocated !== Number(prizeFund || 0)) {
       setError(`Распределено ${formatRubles(allocated)}, а призовой фонд ${formatRubles(Number(prizeFund || 0))}.`);
       return;
@@ -57,7 +59,7 @@ export function CreateTournamentEveningModal({ isOpen, onClose, onCreated }: {
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(), date: new Date(date).toISOString(), venue: venue.trim(), judge_player_id: judgePlayerId,
-          player_capacity: 10, entry_fee_rub: Number(entryFee || 0), prize_fund_rub: Number(prizeFund || 0),
+          player_capacity: 10, game_count: gameCount, entry_fee_rub: Number(entryFee || 0), prize_fund_rub: Number(prizeFund || 0),
           prize_allocations: prizes.map((row) => ({ place: row.place.trim(), amount_rub: Number(row.amount_rub || 0) })),
           notes: notes.trim() || null,
         }),
@@ -75,7 +77,7 @@ export function CreateTournamentEveningModal({ isOpen, onClose, onCreated }: {
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-md sm:items-center sm:p-4">
     <div className="max-h-[96dvh] w-full max-w-xl overflow-hidden rounded-t-[24px] border border-border-soft bg-surface-1 text-text-primary sm:rounded-[24px]">
       <div className="flex items-center justify-between border-b border-border-soft p-4">
-        <div><h3 className="text-lg font-bold">Новый турнирный вечер</h3><p className="mt-0.5 text-xs text-text-secondary">Ровно 10 мест · места получают ответившие «Играю»</p></div>
+        <div><h3 className="text-lg font-bold">Новый турнирный вечер</h3><p className="mt-0.5 text-xs text-text-secondary">10 игроков · запись закрыта до публикации</p></div>
         <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl bg-surface-2"><X className="h-4 w-4" /></button>
       </div>
       <form onSubmit={submit} className="max-h-[calc(96dvh-72px)] space-y-4 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -85,6 +87,7 @@ export function CreateTournamentEveningModal({ isOpen, onClose, onCreated }: {
           <label className="text-xs font-semibold text-text-secondary">Дата и время<input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} className={`${field} mt-1`} /></label>
           <label className="text-xs font-semibold text-text-secondary">Место<input value={venue} onChange={(e) => setVenue(e.target.value)} className={`${field} mt-1`} /></label>
           <label className="text-xs font-semibold text-text-secondary">Судья<select value={judgePlayerId} onChange={(e) => setJudgePlayerId(e.target.value)} className={`${field} mt-1`}><option value="">Выберите судью</option>{players.map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}</select></label>
+          <label className="text-xs font-semibold text-text-secondary">Количество игр<input type="number" min={1} step={1} value={gameCount} onChange={(e) => setGameCount(Number(e.target.value))} className={`${field} mt-1`} /></label>
           <label className="text-xs font-semibold text-text-secondary">Взнос, ₽<input type="number" min={0} step={1} value={entryFee} onChange={(e) => setEntryFee(Math.max(0, Number(e.target.value) || 0))} className={`${field} mt-1 font-mono`} /></label>
           <label className="text-xs font-semibold text-text-secondary">Призовой фонд, ₽<input type="number" min={0} step={1} value={prizeFund} onChange={(e) => setPrizeFund(Math.max(0, Number(e.target.value) || 0))} className={`${field} mt-1 font-mono`} /></label>
         </div>

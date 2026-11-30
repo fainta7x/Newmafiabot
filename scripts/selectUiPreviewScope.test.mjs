@@ -63,3 +63,12 @@ test('evening navigation includes the shared-cache interaction regression', () =
     assert.ok(scope.specs.includes('app-read-cache.spec.mjs'));
   }
 });
+
+test('tournament result UI and export changes retain publication regression', () => {
+  for (const file of [crm('tournaments/TournamentOfficialResults'), crm('tournaments/ResultsImageExportModal'), 'src/lib/tournamentResultsExport.ts', 'src/lib/saveTournamentResultImages.ts']) {
+    const scope = select(file);
+    assert.equal(scope.mode, 'targeted', file);
+    assert.ok(scope.specs.includes('tournament-results-publication.spec.mjs'), file);
+  }
+  assert.ok(existsSync(new URL('../e2e/tests/tournament-results-publication.spec.mjs', import.meta.url)));
+});

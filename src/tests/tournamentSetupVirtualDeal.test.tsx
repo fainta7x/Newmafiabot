@@ -38,7 +38,7 @@ const props = (status: string) => ({ tournamentId: 't1', game, tournamentStatus:
 describe('tournament game start with the virtual deal (owner, 2026-11-07)', () => {
   it('is offered only in a started tournament', () => {
     render(<TournamentGameSetup {...props('draft')} />);
-    expect((screen.getByTestId('tournament-setup-virtual-deal') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('tournament-start-game') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Сначала нажмите «Запустить турнир»/)).toBeDefined();
   });
 
@@ -46,6 +46,7 @@ describe('tournament game start with the virtual deal (owner, 2026-11-07)', () =
     sessionStorage.setItem('role_deal_card_seconds', '0');
     const p = props('active');
     render(<TournamentGameSetup {...p} />);
+    fireEvent.click(screen.getByTestId('tournament-start-game'));
     fireEvent.click(screen.getByTestId('tournament-setup-virtual-deal'));
     // the deal is opened on the server first: its buttons wake up when the cards have arrived
     await waitFor(() => expect((screen.getByRole('button', { name: 'Начать раздачу' }) as HTMLButtonElement).disabled).toBe(false));

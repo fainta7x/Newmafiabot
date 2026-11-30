@@ -5,6 +5,7 @@ import {
   buildOfficialTournamentResultsPresentation,
   formatPoints,
   generateOfficialTournamentResultsSvg,
+  getOfficialScoreComponents,
   getSafeFilenameForOfficial,
 } from '../lib/tournamentResultsExport.ts';
 import type { Tournament, TournamentAwardSlot, TournamentStandingItem } from '../lib/api.ts';
@@ -82,7 +83,8 @@ describe('Official tournament PNG export', () => {
     expect(svg).toContain('2LA NOIRE');
     expect(svg).toContain('ИТОГИ ТУРНИРА');
     expect(svg).toContain('ЧЕМПИОН ТУРНИРА');
-    expect(svg).toContain('ФИНАЛЬНЫЙ РЕЙТИНГ');
+    expect(svg).toContain('ИТОГОВАЯ ТАБЛИЦА');
+    expect(svg).not.toContain('ФИНАЛЬНЫЙ РЕЙТИНГ');
     expect(svg).toContain('НАГРАДЫ ТУРНИРА');
     expect(svg).not.toContain('ОФИЦИАЛЬНЫЕ РЕЗУЛЬТАТЫ');
     expect(svg).not.toContain('КАК ЧИТАТЬ РЕЗУЛЬТАТ');
@@ -103,6 +105,14 @@ describe('Official tournament PNG export', () => {
     expect(svg).not.toContain('Промежуточные результаты');
     expect(svg).not.toContain('Не являются финальным протоколом');
     expect(svg).not.toContain('NewMafia CRM');
+  });
+
+  it('uses the real judge and protocol plus/minus values without counting a deduction twice', () => {
+    const row = { ...makeStanding(1), wins: 3, positive_points: 1.7, positive_judge_points: 1.2, negative_judge_points: 0.2, positive_protocol_points: 0.5, negative_protocol_points: 0.3, game_penalty_points: 0.5, disciplinary_penalty_points: 0.1, best_move_points: 0, ci_points: 0, total_points: 4.1 };
+    const parts = getOfficialScoreComponents(row);
+    expect(parts.map(part => [part.label, part.value])).toEqual(expect.arrayContaining([['Допы', 1.2], ['Допы −', -0.2], ['Протокол +', 0.5], ['Протокол −', -0.3]]));
+    expect(parts.reduce((total, part) => total + part.value, 0)).toBeCloseTo(row.total_points);
+    expect(parts.some(part => part.kind.startsWith('residual'))).toBe(false);
   });
 
   it('keeps point formatting and creates a safe dated filename', () => {

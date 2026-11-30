@@ -32,6 +32,24 @@ describe('TOURNAMENT-EVENING-001', () => {
 
   it('makes the one who creates the tournament its organizer',async()=>{const owner=PRIMARY_ORGANIZER_PLAYER_ID;if(!(await db.get('SELECT id FROM players WHERE id=?',[owner])))await addPlayer(owner,'club','judge');await db.run("UPDATE players SET club_role='organizer' WHERE id=?",[owner]);const id=await createEvening();expect((await db.get<any>('SELECT organizer_player_id FROM tournaments WHERE id=?',[id])).organizer_player_id).toBe(owner);});
 
+  it('publishes a hand-picked tournament without opening public registration or sending open-registration invitations', async () => {
+    const id = await createEvening();
+    await addPlayer('manual');
+    await addPlayer('later');
+    const auth = `Bearer ${organizerToken}`;
+    const added = await request(app).post(`/api/tournaments/evenings/${id}/players/manual/add`).set('Authorization', auth).send({});
+    expect(added.status).toBe(200);
+    const published = await request(app).post(`/api/tournaments/evenings/${id}/publish`).set('Authorization', auth).send({ registration_open: false });
+    expect(published.status).toBe(200);
+    expect(published.body.lifecycle).toBe('registration_closed');
+    expect(published.body.audience.queued).toBe(0);
+    await expect(registerTournamentPlayer(db,id,'later')).rejects.toThrow('REGISTRATION_CLOSED');
+    const opened = await request(app).post(`/api/tournaments/evenings/${id}/registration/open`).set('Authorization', auth);
+    expect(opened.status).toBe(200);
+    expect((await registerTournamentPlayer(db,id,'later')).status).toBe('confirmed');
+    expect((await loadTournamentEvening(db,id))?.confirmed_count).toBe(2);
+  });
+
   it('enforces exact capacity, judge exclusion and real concurrent 10th/11th registration',async()=>{const id=await createEvening();await publish(id);for(let i=1;i<=11;i++)await addPlayer(`p${i}`);const results=await Promise.all(Array.from({length:11},(_,i)=>registerTournamentPlayer(db,id,`p${i+1}`)));expect(results.filter((r:any)=>r.status==='confirmed')).toHaveLength(10);expect(results.filter((r:any)=>r.status==='reserve')).toHaveLength(1);expect((await db.get<any>("SELECT COUNT(*) AS count FROM tournament_registrations WHERE tournament_id=? AND status='confirmed'",[id]))?.count).toBe(10);await expect(registerTournamentPlayer(db,id,'judge')).rejects.toThrow('JUDGE_CANNOT_REGISTER');});
 
   it('keeps registration and canonical participants identical before seating',async()=>{const id=await createEvening();await publish(id);for(let i=1;i<=10;i++){await addPlayer(`p${i}`);await registerTournamentPlayer(db,id,`p${i}`);}const reg=await db.all<any>("SELECT player_id FROM tournament_registrations WHERE tournament_id=? AND status='confirmed' ORDER BY slot_number",[id]);const can=await db.all<any>('SELECT player_id FROM tournament_participants WHERE tournament_id=? ORDER BY participant_number',[id]);expect(can.map(r=>r.player_id)).toEqual(reg.map(r=>r.player_id));});
@@ -41,6 +59,22 @@ describe('TOURNAMENT-EVENING-001', () => {
   it('promotes first reserve exactly once under concurrent cancellation with multiple reserves',async()=>{const id=await createEvening();await publish(id);for(let i=1;i<=13;i++){await addPlayer(`p${i}`);await registerTournamentPlayer(db,id,`p${i}`);}await Promise.all([cancelTournamentRegistration(db,id,'p3'),cancelTournamentRegistration(db,id,'p3')]);const p11=await db.get<any>('SELECT status,slot_number FROM tournament_registrations WHERE tournament_id=? AND player_id=?',[id,'p11']);const reserve=await db.all<any>("SELECT player_id,queue_order FROM tournament_registrations WHERE tournament_id=? AND status='reserve' ORDER BY queue_order",[id]);expect(p11).toMatchObject({status:'confirmed',slot_number:3});expect(reserve.map(r=>r.player_id)).toEqual(['p12','p13']);expect(reserve.map(r=>r.queue_order)).toEqual([1,2]);expect((await db.get<any>("SELECT COUNT(*) AS count FROM tournament_evening_audit WHERE tournament_id=? AND action='promote_from_reserve'",[id]))?.count).toBe(1);});
 
   it('rejects ineligible self-registration and preserves player session identity',async()=>{const id=await createEvening();await publish(id);await addPlayer('club-only','club');expect((await request(app).post(`/api/tournaments/evenings/${id}/register`).set('Cookie',`player_token=${generatePlayerSessionToken('club-only')}`)).status).toBe(403);await addPlayer('eligible');const accepted=await request(app).post(`/api/tournaments/evenings/${id}/register`).set('Cookie',`player_token=${generatePlayerSessionToken('eligible')}`);expect(accepted.status).toBe(200);expect(accepted.body.player_id).toBe('eligible');});
+
+  it('marks the full configured fee as paid without an amount or comment and can undo the payment', async () => {
+    const id = await createEvening();
+    await addPlayer('payer');
+    await organizerAddTournamentPlayer(db,id,'payer','manual','organizer-test');
+    const auth = `Bearer ${organizerToken}`;
+    const url = `/api/tournaments/evenings/${id}/players/payer/payment`;
+    const paid = await request(app).post(url).set('Authorization',auth).send({state:'confirmed'});
+    expect(paid.status).toBe(200);
+    expect(paid.body).toMatchObject({state:'confirmed',confirmed_amount_rub:500});
+    expect((await loadTournamentEvening(db,id))?.payment_totals.confirmed_rub).toBe(500);
+    const unpaid = await request(app).post(url).set('Authorization',auth).send({state:'unpaid'});
+    expect(unpaid.status).toBe(200);
+    expect(unpaid.body).toMatchObject({state:'unpaid',confirmed_amount_rub:null});
+    expect((await loadTournamentEvening(db,id))?.payment_totals.confirmed_rub).toBe(0);
+  });
 
   it('records reported and confirmed actual amounts, supports partial correction and uses actual confirmed total',async()=>{const id=await createEvening();await publish(id);await addPlayer('payer');await registerTournamentPlayer(db,id,'payer');const reported=await reportTournamentPayment(db,id,'payer',300,'частичный перевод');expect(reported).toMatchObject({state:'pending',reported_amount_rub:300});expect((await loadTournamentEvening(db,id))?.payment_totals).toMatchObject({reported_rub:300,confirmed_rub:0,unpaid_count:1});const partial=await reviewTournamentPayment(db,id,'payer','confirmed','organizer-test',300,'подтверждено 300');expect(partial.confirmed_amount_rub).toBe(300);expect((await loadTournamentEvening(db,id))?.payment_totals).toMatchObject({confirmed_rub:300,unpaid_count:1});const corrected=await reviewTournamentPayment(db,id,'payer','confirmed','organizer-test',500,'доплата найдена');expect(corrected.confirmed_amount_rub).toBe(500);expect((await loadTournamentEvening(db,id))?.payment_totals).toMatchObject({confirmed_rub:500,unpaid_count:0});});
 

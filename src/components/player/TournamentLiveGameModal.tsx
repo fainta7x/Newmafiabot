@@ -625,6 +625,7 @@ function TournamentLiveGameModalBody({
             players={legacyPlayers}
             initialJudgeId={10001}
             roleAssignments={roleAssignments}
+            autoStartWithAssignedRoles={payload.protocol.status !== 'completed'}
             rosterIdentity={rosterIdentity}
             readProtocolEvidence={() => {
               try {

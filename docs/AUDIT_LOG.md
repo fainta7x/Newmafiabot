@@ -1,3 +1,7 @@
+## 2026-11-30 — broader CI turnaround (owner request)
+
+- Scope: .github/workflows/ci.yml, UI preview, test groups and verified merge. Existing fast mode accepts a small allowlist; almost all CRM TSX changes run five full Vitest shards and rebuild the combined container. Full main push repeats the work. Owner requests risk-based affected checks, including tiny changes. Plan: reviewed isolated UI and direct test-only changes get related + named domain tests, smoke, typecheck/lint and build as applicable; unknown/shared/backend/game/payment/API/DB/dependency/CI changes fail closed to full; full scheduled and manual CI remains; security and release gate preserved. Status: open; actual timings require CI verification.
+
 ## 2026-11-30 — UI preview scope and slow unrelated checks
 
 - Scope: UI preview on PR #1326, run 46458967671. Layout audit 773 cases / 6.4 min, mobile shard 2 80 cases / 13.7 min; live-game text audit alone ~691 s. The selector treats documentation, unit tests and unmapped CRM files as unknown, so even local changes trigger full checks. Fix: explicit reviewed section mappings and neutral non-rendered changes, preserve full fallback for shared or unknown source and full scheduled/manual run. Status: implementation in branch ci-focus-ui-on-changed-sections; mapping tests added and referenced specs verified against repository tree. Actual Actions run and timing not yet verified.

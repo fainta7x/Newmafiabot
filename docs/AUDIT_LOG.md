@@ -1,3 +1,7 @@
+## 2026-11-30 — UI preview scope and slow unrelated checks
+
+- Scope: UI preview on PR #1326, run 46458967671. Layout audit 773 cases / 6.4 min, mobile shard 2 80 cases / 13.7 min; live-game text audit alone ~691 s. The selector treats documentation, unit tests and unmapped CRM files as unknown, so even local changes trigger full checks. Fix: explicit reviewed section mappings and neutral non-rendered changes, preserve full fallback for shared or unknown source and full scheduled/manual run. Status: open; implementation and CI to follow in this PR.
+
 ## 2026-11-22 — игры с гостями не в зачёт
 
 Прод (GET, вечер 20.11, игры №42–45): в каждой игре гости без профиля «Мария Гость новичок» и «Мария Гость новичок +1», остальным Эло посчитано (например, Гриня −44 в №42, Millourt −49 в №45). Остальные игроки — уровень club/tournament. Сделано: `gameStatsExclusion.ts` (`decideGameStatsExclusion`, `games.stats_excluded`, правило действует с 2026-11-20 МСК). Фильтр стоит в Эло (`prepareCanonicalEloEvents`), в слое «Игра» (`listPlayerGameResults`, `listCompletedGames`, `COMPLETED_GAME_PLAYERS_SQL`), в `loadStatGames`, в достижениях и в таблицах рейтинговых периодов. Сохранение протокола сбрасывает решение. Разовая миграция `2026-11-22-guest-games-no-stats` (решение по сыгранным играм + пересчёт Эло). Поправлены тесты, где игроки, созданные вручную, были новичками (триггер уровня). Тесты: guestGamesNoStats 3; Эло, статистика, достижения, рейтинг, профиль — 316 файлов зелёные. Пометка «не в зачёт» на экранах пока не показывается.

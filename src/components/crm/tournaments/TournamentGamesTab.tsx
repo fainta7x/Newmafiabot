@@ -128,8 +128,6 @@ export const TournamentGamesTab: React.FC<Props> = ({
           </div> : null}
         </div>
 
-        {judgeEditor !== undefined ? <div className="min-w-0 w-full sm:flex-1">{judgeEditor}</div> : null}
-
         {/* Game Action Buttons: two columns on a phone so the card does not grow by one screen */}
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center [&>button]:w-full [&>button]:justify-center [&>button]:text-center sm:[&>button]:w-auto">
           {currentGame.status === 'active' && (
@@ -253,6 +251,8 @@ export const TournamentGamesTab: React.FC<Props> = ({
           </details>
         </div>
       </div>
+
+      {judgeEditor !== undefined ? <div className="min-w-0">{judgeEditor}</div> : null}
 
       {currentGame.status === 'planned' ? (
         <TournamentGameSetup

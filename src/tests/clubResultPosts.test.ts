@@ -319,7 +319,7 @@ describe('posting to the club chat', () => {
     expect(media.map((item: any) => item.media)).toEqual(['attach://p0', 'attach://p1']);
     expect(media[0].caption).toBe('🏁 Итоги вечера «Пятничный вечер» и промежуточная таблица «Осень 2026»');
     // Owner, 2026-11-15: the summary goes to the group's «Новости» topic.
-    expect(calls[1].get('message_thread_id')).toBe('5925');
+    expect(calls[1].get('message_thread_id')).toBe('29081');
     expect((calls[1].get('p1') as Blob).type).toBe('image/png');
   });
 

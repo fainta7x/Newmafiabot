@@ -47,7 +47,7 @@ const meta: Record<DestinationId, { eyebrow: string; route: string; topic: boole
   rating: { eyebrow: 'Закрытый доступ', route: 'RATING + TOURNAMENT', topic: false },
   novice_chat: { eyebrow: 'Новички', route: 'Итоги и MVP → чат группы новичков', topic: true },
   club_chat: { eyebrow: 'Основной клуб', route: 'Итоги и MVP → тема «Чатик»', topic: true },
-  club_mvp: { eyebrow: 'Основной клуб', route: 'MVP обычных вечеров и итоги рейтинга/турниров → тема «Новости»', topic: true },
+  club_mvp: { eyebrow: 'Основной клуб', route: 'Мини-игры, новости бота, MVP и итоги → тема «Инфо от бота»', topic: true },
   novice_mvp: { eyebrow: 'Новички', route: 'MVP вечеров новичков → тема «История»', topic: true },
   rating_chat: { eyebrow: 'Рейтинг и турниры', route: 'Итоги и MVP → чат рейтинга и турниров', topic: true },
 };

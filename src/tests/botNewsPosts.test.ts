@@ -34,7 +34,7 @@ describe('«Новости»: daily word invitation and bot changes digest', () 
     expect(await runDailyWordInvitation(db, fetchImpl, now + 3_600_000)).toBe(0);
     expect(calls).toHaveLength(1);
     expect(calls[0].chat_id).toBe('-1001628595679');
-    expect(calls[0].message_thread_id).toBe(5925);
+    expect(calls[0].message_thread_id).toBe(29081);
     expect(calls[0].text).toContain('Вчера слово было «камень»: отгадали 1 из 2.');
   });
 
@@ -65,7 +65,7 @@ describe('«Новости»: daily word invitation and bot changes digest', () 
     expect(await runSudokuLaunchPost(db, fetchImpl, at('2026-11-16T13:00:00Z'))).toBe(0);
     expect(calls).toHaveLength(1);
     expect(calls[0].text).toBe(SUDOKU_LAUNCH_TEXT);
-    expect(calls[0].message_thread_id).toBe(5925);
+    expect(calls[0].message_thread_id).toBe(29081);
     expect(calls[0].reply_markup.inline_keyboard[0][0].url).toBe('https://club.example/player/sudoku');
     await runBotChangesDigest(db, fetchImpl, at('2026-11-16T15:30:00Z'));
     expect(calls.slice(1).map((c) => c.text).join('\n')).not.toContain('судоку');
@@ -81,7 +81,7 @@ describe('«Новости»: daily word invitation and bot changes digest', () 
     expect(await runTelephoneLaunchPost(db, fetchImpl, at('2026-11-17T08:00:00Z'))).toBe(0);
     expect(calls).toHaveLength(1);
     expect(calls[0].text).toBe(TELEPHONE_LAUNCH_TEXT);
-    expect(calls[0].message_thread_id).toBe(5925);
+    expect(calls[0].message_thread_id).toBe(29081);
     expect(calls[0].reply_markup.inline_keyboard[0][0].url).toBe('https://club.example/player/telephone');
     await runBotChangesDigest(db, fetchImpl, at('2026-11-16T15:30:00Z'));
     expect(calls.slice(1).map((c) => c.text).join('\n')).not.toContain('Испорченный');
@@ -106,7 +106,7 @@ describe('«Новости»: daily word invitation and bot changes digest', () 
     expect(await runBotChangesDigest(db, fetchImpl, at('2026-11-12T10:00:00Z'))).toBe(0); // 13:00 Moscow
     expect(await runBotChangesDigest(db, fetchImpl, at('2026-11-12T15:30:00Z'))).toBe(1);
     expect(calls[0].text).toContain('Что нового в боте клуба');
-    expect(calls[0].message_thread_id).toBe(5925);
+    expect(calls[0].message_thread_id).toBe(29081);
     expect(await runBotChangesDigest(db, fetchImpl, at('2026-11-13T15:30:00Z'))).toBe(0);
     expect(await runBotChangesDigest(db, fetchImpl, at('2026-11-16T15:30:00Z'))).toBe(0); // nothing new
     expect(calls).toHaveLength(1);

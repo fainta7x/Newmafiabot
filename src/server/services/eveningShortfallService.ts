@@ -29,11 +29,14 @@ export const eveningMinimumPlayers = (format: unknown) => (normalizeEveningForma
  * is published by the caller, because it differs (the organizer waits for it, the automatic path only logs a failure).
  */
 export async function commitEveningCancellation(db: DatabaseWrapper, eveningId: string, reason: string, fromStatus: string, at = new Date().toISOString()): Promise<boolean> {
-  const changed = await db.run("UPDATE game_evenings SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = ? AND settled_at IS NULL", [at, eveningId, fromStatus]);
-  if (!changed.changes) return false;
-  await recordEveningCancellation(db, eveningId, reason);
-  await notifyEveningCancelled(db, eveningId, reason);
-  return true;
+  await ensureEveningShortfallSchema(db);
+  return db.transaction(async tx => {
+    const changed = await tx.run("UPDATE game_evenings SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = ? AND settled_at IS NULL", [at, eveningId, fromStatus]);
+    if (!changed.changes) return false;
+    await recordEveningCancellation(tx, eveningId, reason);
+    if (reason !== 'organizer_silent') await notifyEveningCancelled(tx, eveningId, reason);
+    return true;
+  });
 }
 
 export async function cancelEveningForShortfall(db: DatabaseWrapper, eveningId: string, now = Date.now(), automatic = false) {
@@ -197,6 +200,9 @@ export async function recordEveningCancellation(db: DatabaseWrapper, eveningId: 
 
 /** Tell everyone who was coming or still deciding that the evening is cancelled. */
 export async function notifyEveningCancelled(db: DatabaseWrapper, eveningId: string, reason?: string | null) {
+  await ensureEveningShortfallSchema(db);
+  const cancellation = await db.get<{ cancel_reason: string }>('SELECT cancel_reason FROM evening_shortfall_actions WHERE evening_id = ?', [eveningId]);
+  if (cancellation?.cancel_reason === 'organizer_silent') return 0;
   const evening = await db.get<any>('SELECT id, title, starts_at FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
   if (!evening) return 0;
   const when = Number.isFinite(new Date(String(evening.starts_at)).getTime())

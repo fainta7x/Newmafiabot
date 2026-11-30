@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, FileCheck, FileSpreadsheet, Image as ImageIcon, Play, Users } from 'lucide-react';
+import { ArrowLeftRight, FileCheck, FileSpreadsheet, Image as ImageIcon, Play, Users } from 'lucide-react';
 import type { Tournament, TournamentGame, TournamentGameSeat } from '../../../lib/api.ts';
 import { isRoleOptionDisabled } from '../../../lib/tournamentRoleValidation.ts';
 import { PlayerAvatar } from '../../ui/PlayerAvatar.tsx';
@@ -51,50 +51,15 @@ export const TournamentGamesTab: React.FC<Props> = ({
   <div className="space-y-5">
     {/* Selected Game Selector & Navigator */}
 <div className="bg-surface-1 border border-border-soft rounded-3xl p-4 sm:p-5 space-y-4">
-  {/* Game Tabs / Nav */}
-  <div className="flex items-center justify-between gap-2 bg-surface-2 p-1.5 rounded-2xl border border-border-soft">
-    <button
-      onClick={() => setSelectedGameIdx(Math.max(0, selectedGameIdx - 1))}
-      disabled={selectedGameIdx === 0}
-      className="p-2 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
-    >
-      <ChevronLeft className="w-5 h-5" />
-    </button>
-
-    <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-1">
-      {games.map((g, idx) => {
-        const isSel = idx === selectedGameIdx;
-        const isDone = g.status === 'completed';
-        const isRun = g.status === 'active';
-        return (
-          <button
-            key={g.id}
-            ref={isSel ? (node) => { node?.scrollIntoView?.({ block: 'nearest', inline: 'center' }); } : undefined}
-            onClick={() => setSelectedGameIdx(idx)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap ${
-              isSel
-                ? 'bg-accent text-white shadow-sm'
-                : isRun
-                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                : isDone
-                ? 'bg-surface-1 text-text-muted border border-border-soft'
-                : 'bg-surface-1 text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            Игра {g.game_number}
-          </button>
-        );
-      })}
-    </div>
-
-    <button
-      onClick={() => setSelectedGameIdx(Math.min(games.length - 1, selectedGameIdx + 1))}
-      disabled={selectedGameIdx === games.length - 1}
-      className="p-2 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
-    >
-      <ChevronRight className="w-5 h-5" />
-    </button>
-  </div>
+  <nav aria-label="Игры турнира" className="grid grid-cols-5 gap-2 sm:grid-cols-10">
+    {games.map((g, idx) => {
+      const selected = idx === selectedGameIdx;
+      return <button key={g.id} type="button" aria-label={`Игра ${g.game_number}`} aria-pressed={selected}
+        onClick={() => setSelectedGameIdx(idx)} className={`flex min-h-[50px] flex-col items-center justify-center rounded-xl border px-1 text-sm font-bold ${selected ? 'border-accent bg-accent text-white' : 'border-border-soft bg-surface-2 text-text-primary'}`}>
+        <span>{g.game_number}</span><span className="text-[10px] font-medium opacity-80">{g.status === 'completed' ? '✓' : g.status === 'active' ? 'Идёт' : '—'}</span>
+      </button>;
+    })}
+  </nav>
 
   {/* Current Game Details Header */}
   {currentGame && (
@@ -138,7 +103,7 @@ export const TournamentGamesTab: React.FC<Props> = ({
               className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-4 py-2.5 rounded-xl text-sm transition-all flex items-center gap-1.5 min-h-[44px] shadow-sm cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Вести игру (движок)</span>
+              <span>Продолжить игру</span>
             </button>
           )}
 
@@ -256,6 +221,7 @@ export const TournamentGamesTab: React.FC<Props> = ({
 
       {currentGame.status === 'planned' ? (
         <TournamentGameSetup
+          key={currentGame.id}
           tournamentId={tournamentId}
           game={currentGame}
           tournamentStatus={tournament.status}

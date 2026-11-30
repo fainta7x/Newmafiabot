@@ -12,6 +12,7 @@ on:
       - 'preview/**'
       - 'scripts/buildUiPreview.mjs'
       - 'scripts/selectUiPreviewScope.mjs'
+      - 'scripts/selectUiPreviewScope.test.mjs'
       - 'vite.config.ts'
       - 'package*.json'
       - '.github/workflows/ui-preview.yml'
@@ -40,8 +41,10 @@ jobs:
         id: scope
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/selectUiPreviewScope.mjs
-      - if: steps.scope.outputs.preview_skip != 'true'
+        run: |
+          node --test scripts/selectUiPreviewScope.test.mjs
+          node scripts/selectUiPreviewScope.mjs
+      - if: steps.scope.outputs.preview_skip != 'true' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
         uses: actions/setup-node@v4
         with:
           node-version: 24.18.0
@@ -49,29 +52,35 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             e2e/package-lock.json
-      - if: steps.scope.outputs.preview_skip != 'true'
+      - if: steps.scope.outputs.preview_skip != 'true' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
         run: npm ci
-      - if: steps.scope.outputs.preview_skip != 'true'
+      - if: steps.scope.outputs.preview_skip != 'true' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
         run: npm ci
         working-directory: e2e
       - name: Build isolated preview (no database or secrets)
-        if: steps.scope.outputs.preview_skip != 'true'
+        if: steps.scope.outputs.preview_skip != 'true' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
         run: node scripts/buildUiPreview.mjs
       - name: Check mobile screens
-        if: steps.scope.outputs.preview_skip != 'true'
-        run: npx playwright test --config playwright-preview.config.mjs --shard=${{ matrix.shard }}/3
+        if: steps.scope.outputs.preview_skip != 'true' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
+        run: |
+          if [ "$UI_PREVIEW_MODE" = "full" ]; then
+            npx playwright test --config playwright-preview.config.mjs --shard=${{ matrix.shard }}/3
+          else
+            npx playwright test --config playwright-preview.config.mjs
+          fi
         working-directory: e2e
         env:
           UI_PREVIEW_SPECS: ${{ steps.scope.outputs.preview_specs }}
+          UI_PREVIEW_MODE: ${{ steps.scope.outputs.mode }}
       - name: Save web preview
-        if: always() && matrix.shard == 1
+        if: always() && matrix.shard == 1 && steps.scope.outputs.preview_skip == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: ui-preview-site
           path: temp/ui-preview
           retention-days: 14
       - name: Save mobile screenshots
-        if: always()
+        if: always() && steps.scope.outputs.preview_skip == 'false' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
         uses: actions/upload-artifact@v4
         with:
           name: ui-preview-evidence-${{ matrix.shard }}
@@ -90,7 +99,9 @@ jobs:
         id: scope
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/selectUiPreviewScope.mjs
+        run: |
+          node --test scripts/selectUiPreviewScope.test.mjs
+          node scripts/selectUiPreviewScope.mjs
       - if: steps.scope.outputs.audit_skip != 'true'
         uses: actions/setup-node@v4
         with:
@@ -119,7 +130,7 @@ jobs:
         env:
           UI_AUDIT_GREP: ${{ steps.scope.outputs.audit_grep }}
       - name: Save audit screenshots
-        if: always()
+        if: always() && steps.scope.outputs.audit_skip == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: layout-audit-evidence

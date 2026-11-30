@@ -9,6 +9,9 @@
 
 - SC01 (implemented, local tests passed; CI/runtime pending): `CancelEveningSheet.tsx` и `eveningCancelService.ts` всегда отправляют отмену; владелец разрешил выбор отмены без публикаций и личных уведомлений. Проверка: статус cancelled, ни одной доставки, повтор/worker сохраняют тишину.
 - SC02 (implemented; visual CI pending): `OrganizerCRM.tsx` ограничивает внешний фон max-w-7xl (1280px); на скриншоте 1534px видны чёрные полосы по ~127px. Содержимое не обрезано. Исправить внешний фон на всю ширину, сохранить читаемую ширину содержимого.
+## 2026-11-29 — TR01/TR02, скачивание и публикация итогов
+
+Найдены и исправлены blob/timer download в Telegram WebView и недоступный из UI publish endpoint. 25 целевых тестов, typecheck/lint/build проходят; UI/CI и выпуск ожидаются. Production прочитан только публичными GET, посты не отправлялись. Подробности: [аудит](audits/tournament-results-mobile-2026-11-29.md).
 
 ## 2026-11-22 — игры с гостями не в зачёт
 

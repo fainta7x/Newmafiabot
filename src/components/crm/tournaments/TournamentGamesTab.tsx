@@ -25,6 +25,7 @@ type Props = {
   seats: TournamentGameSeat[];
   rights: ReturnType<typeof tournamentGameEditRights>;
   actionLoading: boolean;
+  judgeEditor?: React.ReactNode;
   handleCorrectGame: (gameId: string) => Promise<unknown> | void;
   handleResetGameToPlanned: () => void;
   handleDropLastGame: () => void;
@@ -43,7 +44,7 @@ type Props = {
 export const TournamentGamesTab: React.FC<Props> = ({
   tournament, tournamentId, games, selectedGameIdx, setSelectedGameIdx, currentGame, seats, rights, actionLoading,
   handleCorrectGame, handleResetGameToPlanned, handleDropLastGame, handleAssignRole,
-  setFeedbackMsg, loadDetail, onOpenProtocol, onLiveGame, onImportBlank, onExportResult, onFixRoles, onOpenSwap,
+  setFeedbackMsg, loadDetail, onOpenProtocol, onLiveGame, onImportBlank, onExportResult, onFixRoles, onOpenSwap, judgeEditor,
 }) => {
   const { activeGameInTournament, isAnotherGameActive, roleCounts, isCorrection, canEditCurrentGameJudgeAndRoles, canSwapSeatsCurrentGame, canCorrectCurrentGame } = rights;
   return (
@@ -116,7 +117,7 @@ export const TournamentGamesTab: React.FC<Props> = ({
           </div>
 
           {/* Judge info */}
-          <div className="flex items-center gap-2 mt-1 text-xs text-text-secondary">
+          {judgeEditor === undefined ? <div className="flex items-center gap-2 mt-1 text-xs text-text-secondary">
             <span>Судья:</span>
             {(currentGame.judge_name || tournament.chief_judge_name) && (
               <PlayerAvatar nickname={currentGame.judge_name || tournament.chief_judge_name} size="xs" />
@@ -124,8 +125,10 @@ export const TournamentGamesTab: React.FC<Props> = ({
             <span className="font-semibold text-text-primary">
               {currentGame.judge_name || tournament.chief_judge_name || 'Не указан'}
             </span>
-          </div>
+          </div> : null}
         </div>
+
+        {judgeEditor !== undefined ? <div className="min-w-0 w-full sm:flex-1">{judgeEditor}</div> : null}
 
         {/* Game Action Buttons: two columns on a phone so the card does not grow by one screen */}
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center [&>button]:w-full [&>button]:justify-center [&>button]:text-center sm:[&>button]:w-auto">

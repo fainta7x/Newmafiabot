@@ -18,7 +18,11 @@ const confirmAllStarts = async (db: DatabaseWrapper) => {
 
 const openDatabases: DatabaseWrapper[] = [];
 const previousAutomationFlag = process.env.WEEKLY_EVENING_AUTOMATION_ENABLED;
-beforeEach(() => { process.env.WEEKLY_EVENING_AUTOMATION_ENABLED = 'true'; });
+const previousNoviceFlag = process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED;
+beforeEach(() => {
+  process.env.WEEKLY_EVENING_AUTOMATION_ENABLED = 'true';
+  process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED = 'true';
+});
 const createDb = () => {
   const db = createDatabaseConnection(':memory:');
   openDatabases.push(db);
@@ -26,6 +30,8 @@ const createDb = () => {
 };
 
 afterEach(() => {
+  if (previousNoviceFlag === undefined) delete process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED;
+  else process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED = previousNoviceFlag;
   if (previousAutomationFlag === undefined) delete process.env.WEEKLY_EVENING_AUTOMATION_ENABLED;
   else process.env.WEEKLY_EVENING_AUTOMATION_ENABLED = previousAutomationFlag;
   while (openDatabases.length) {
@@ -270,6 +276,31 @@ describe('weekly Friday evening automation', () => {
     });
     const novice = result.find((item) => item.status === 'error');
     expect(novice?.error).toContain('public');
+  });
+
+  it('pauses novice creation and weekly announcements while keeping club automation running', async () => {
+    const db = createDb();
+    const now = new Date('2026-08-22T10:00:00.000Z');
+    await ensureRollingFridayCalendar(db, now, { noviceFridays: true });
+    const novice = await db.get<any>("SELECT id FROM game_evenings WHERE format='NOVICE' AND substr(starts_at,1,10)='2026-08-28'");
+    expect(novice?.id).toBeTruthy();
+    await confirmAllStarts(db);
+    delete process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED;
+    const before = await db.get<any>("SELECT COUNT(*) AS count FROM game_evenings WHERE format='NOVICE'");
+    await ensureRollingFridayCalendar(db, new Date('2026-09-10T10:00:00.000Z'), { noviceFridays: true });
+    expect(await db.get<any>("SELECT COUNT(*) AS count FROM game_evenings WHERE format='NOVICE'")).toEqual(before);
+    await db.run("UPDATE telegram_destinations SET active=0");
+    const announced: string[] = [];
+    const delivery = {
+      enqueueTelegramChannel: async (_db: DatabaseWrapper, id: string) => { announced.push(id); },
+      enqueueTelegramDm: async (_db: DatabaseWrapper, id: string) => { announced.push(id); },
+      drainTelegram: async () => ({ failed: 0 }),
+      syncVk: async (_db: DatabaseWrapper, id: string) => { announced.push(id); },
+    };
+    await runDueWeeklyAnnouncements(db, { now: new Date('2026-08-24T16:01:00.000Z'), baseUrl: 'https://example.test', delivery });
+    const club = await db.get<any>("SELECT id FROM game_evenings WHERE format='CASUAL' AND substr(starts_at,1,10)='2026-08-28'");
+    expect(announced).toEqual([club.id, club.id, club.id]);
+    expect(announced).not.toContain(novice.id);
   });
 
   it('never replaces a cancelled Friday on later calendar refreshes', async () => {

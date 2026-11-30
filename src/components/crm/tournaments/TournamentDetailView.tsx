@@ -172,6 +172,7 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
               <p className="mt-1 text-[11px] leading-4 text-text-muted">Берёт актуальный состав из турнира. Повторное нажатие обновляет прежний пост в закрытом канале и не меняет игровой статус.</p>
             </div>
           </div>
+          {error ? <div role="alert" className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger">{error}</div> : null}
           {telegramMessage ? <div className="mt-3 rounded-xl bg-success-soft px-3 py-2 text-[11px] font-bold text-success">{telegramMessage}</div> : null}
           <button type="button" disabled={telegramBusy} onClick={() => void publishTelegram()} className="mt-3 min-h-[44px] w-full rounded-xl bg-accent px-4 text-[11px] font-black text-white disabled:opacity-40">
             {telegramBusy ? 'Обновляем Telegram…' : tournament.status === 'completed' ? 'Обновить закрытый анонс' : 'Обновить пост актуальным составом'}

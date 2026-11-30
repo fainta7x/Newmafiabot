@@ -162,13 +162,15 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
   if (evening.status === 'cancelled') {
     const cancelLegs = [(cancelPost as any).telegram_status === 'published' ? 'Telegram ✓' : 'Telegram —', (cancelPost as any).vk_status === 'published' ? 'ВК ✓' : 'ВК —'].join(' · ');
     const unannounced = format === 'CASUAL' && !telegramPosts && !vkPosts && cancelPost.state === 'none';
-    steps.closeout.push(unannounced
+    steps.closeout.push(cancelPost.state === 'skipped'
+      ? { id: 'cancel', title: 'Вечер отменён', detail: 'Без публикаций и личных сообщений', status: 'done' }
+      : unannounced
       ? { id: 'cancel', title: 'Вечер отменён', detail: 'Анонса не было, пост об отмене не нужен', status: 'done' }
       : cancelPost.state === 'published'
       ? { id: 'cancel', title: 'Вечер отменён', detail: `Пост об отмене: ${cancelLegs}`, status: 'done' }
       : { id: 'cancel', title: cancelPost.state === 'none' ? 'Вечер отменён, поста об отмене нет' : 'Пост об отмене дошёл не везде', detail: cancelPost.state === 'none' ? 'Игроки предупреждены. Можно выложить пост в Telegram и ВК' : `${cancelLegs} — можно повторить`, status: 'attention', action: 'cancel_evening' });
   } else if (evening.status === 'published' && !evening.settled_at) {
-    steps.closeout.push({ id: 'cancel', title: 'Отменить вечер', detail: 'Не собрали игроков? Предупредим всех записавшихся и выложим пост в Telegram и ВК', status: 'info', action: 'cancel_evening' });
+    steps.closeout.push({ id: 'cancel', title: 'Отменить вечер', detail: 'Можно сообщить участникам и опубликовать пост или отменить без сообщений', status: 'info', action: 'cancel_evening' });
   }
   if (format === 'NOVICE') {
     steps.gather.push({ id: 'novice-decision', title: 'Решение по вечеру новичков', detail: 'Проверка группы в четверг в 20:00, решение до пятницы 15:00. Автоотмены нет.', status: 'info' });

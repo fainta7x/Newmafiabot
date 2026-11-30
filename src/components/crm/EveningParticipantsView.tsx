@@ -5,13 +5,15 @@ import EveningGameRegistrationDashboard from './EveningGameRegistrationDashboard
 
 interface EveningParticipantsViewProps {
   eveningId: string;
+  active?: boolean;
+  refreshKey?: number;
   onBack: () => void;
   onOpenPlayerCard?: (id: string) => void;
   initialAddOpen?: boolean;
   onInitialAddHandled?: () => void;
 }
 
-export const EveningParticipantsView: React.FC<EveningParticipantsViewProps> = ({ eveningId }) => {
+export const EveningParticipantsView: React.FC<EveningParticipantsViewProps> = ({ eveningId, active = true, refreshKey: parentRefreshKey = 0 }) => {
   const [refreshKey, setRefreshKey] = useState(0);
   const [showAudience, setShowAudience] = useState(false);
   const refresh = () => setRefreshKey((value) => value + 1);
@@ -19,7 +21,7 @@ export const EveningParticipantsView: React.FC<EveningParticipantsViewProps> = (
   return (
     <div className="min-w-0 space-y-4 overflow-x-hidden">
 
-      <EveningGameRegistrationDashboard eveningId={eveningId} refreshKey={refreshKey} onChanged={refresh} />
+      <EveningGameRegistrationDashboard active={active} eveningId={eveningId} refreshKey={refreshKey + parentRefreshKey} onChanged={refresh} />
 
       <section className="overflow-hidden rounded-[16px] border border-border-soft bg-surface-1">
         <button

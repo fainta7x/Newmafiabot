@@ -4,7 +4,7 @@ import type { DatabaseWrapper } from '../../db/index.ts';
 import { ensureGuestPlayerPlaceholderSchema } from '../../db/ensureGuestPlayerPlaceholderSchema.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { telegramBotUsername } from './playerClaimLinkService.ts';
-import { commitEveningCancellation } from './eveningShortfallService.ts';
+import { commitEveningCancellation, ensureEveningShortfallSchema } from './eveningShortfallService.ts';
 import { sendTelegram, sendVk } from './eveningTodayPostService.ts';
 
 /**
@@ -56,6 +56,9 @@ export async function buildCancelPostDraft(db: DatabaseWrapper, eveningId: strin
 
 export async function loadCancelPost(db: DatabaseWrapper, eveningId: string) {
   await ensureEveningCancelPostSchema(db);
+  await ensureEveningShortfallSchema(db);
+  const cancellation = await db.get<{ cancel_reason: string }>('SELECT cancel_reason FROM evening_shortfall_actions WHERE evening_id = ?', [eveningId]);
+  if (cancellation?.cancel_reason === 'organizer_silent') return { evening_id: eveningId, state: 'skipped' as const };
   await importLegacyPublicationHolds(db);
   const row = await db.get<any>('SELECT * FROM evening_cancel_posts WHERE evening_id = ? LIMIT 1', [eveningId]);
   if (!row) return { evening_id: eveningId, state: 'none' as const };
@@ -66,8 +69,8 @@ export async function loadCancelPost(db: DatabaseWrapper, eveningId: string) {
 
 /** Posts the cancellation once per channel; a failed channel is tried again on the next call. */
 export async function publishCancelPost(db: DatabaseWrapper, eveningId: string, input: { text?: unknown; reason?: string | null } = {}, fetchImpl: typeof fetch = fetch) {
-  await ensureEveningCancelPostSchema(db);
-  await importLegacyPublicationHolds(db);
+  const current = await loadCancelPost(db, eveningId);
+  if (current.state === 'skipped') return current;
   const evening = await db.get<any>('SELECT * FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
   if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
   if (normalizeEveningFormat(evening.format) === 'CASUAL') {
@@ -111,14 +114,14 @@ export async function retryCancelPosts(db: DatabaseWrapper, fetchImpl: typeof fe
 }
 
 /** The organizer's cancellation: status, player notices, VK announcement update, and the group posts. */
-export async function cancelEveningByOrganizer(db: DatabaseWrapper, eveningId: string, input: { text?: unknown; reason?: string | null } = {}, fetchImpl: typeof fetch = fetch) {
+export async function cancelEveningByOrganizer(db: DatabaseWrapper, eveningId: string, input: { text?: unknown; reason?: string | null; silent?: boolean } = {}, fetchImpl: typeof fetch = fetch) {
   await ensureGuestPlayerPlaceholderSchema(db);
   const evening = await db.get<any>('SELECT id, status, settled_at FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
   if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
   // An evening cancelled earlier (here or by the old PATCH) gets the post retried on the legs that are not published yet.
   if (evening.status === 'cancelled') {
     const current = await loadCancelPost(db, eveningId);
-    if (current.state === 'published') return current;
+    if (current.state === 'published' || current.state === 'skipped') return current;
     const started = await db.get<any>('SELECT starts_at FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
     if (Date.now() - new Date(String(started?.starts_at)).getTime() > 12 * 3_600_000) throw Object.assign(new Error('Вечер уже прошёл'), { statusCode: 409 });
     return publishCancelPost(db, eveningId, { text: input.text, reason: input.reason || 'organizer' }, fetchImpl);
@@ -126,8 +129,9 @@ export async function cancelEveningByOrganizer(db: DatabaseWrapper, eveningId: s
   if (!isOpenEvening(evening)) throw Object.assign(new Error('Отменить можно только открытый вечер: он опубликован или идёт и ещё не закрыт'), { statusCode: 409 });
   const games = await db.get<any>('SELECT 1 AS present FROM games WHERE evening_id = ? AND archived_at IS NULL LIMIT 1', [eveningId]);
   if (games) throw Object.assign(new Error('По вечеру уже есть игры'), { statusCode: 409 });
-  const reason = input.reason || 'organizer';
+  const reason = input.silent === true ? 'organizer_silent' : input.reason || 'organizer';
   if (!await commitEveningCancellation(db, eveningId, reason, String(evening.status))) return loadCancelPost(db, eveningId);
+  if (input.silent === true) return loadCancelPost(db, eveningId);
   // The old announcements stay as they were: the cancellation is a new message (owner, 2026-10-02).
   return publishCancelPost(db, eveningId, { text: input.text, reason }, fetchImpl);
 }

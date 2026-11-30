@@ -71,13 +71,18 @@ async function hasRecentTournamentGames(db: DatabaseWrapper, now: number): Promi
   }
 }
 
-/** Keys of the Elo notes that need no work: routed to an outbox row that exists, disabled, or sent under an old suffixed key. */
-async function loadSettledEloNoteKeys(db: DatabaseWrapper): Promise<Set<string>> {
+/** No-channel notes are checked in this one bulk read; linking a channel makes them eligible next scan.
+ * Keys of the Elo notes that need no work: routed to an outbox row that exists, disabled, or sent under an old suffixed key. */
+export async function loadSettledEloNoteKeys(db: DatabaseWrapper): Promise<Set<string>> {
   const settled = new Set<string>();
   try {
     const rows = await db.all<{ notification_key: string; settled: number }>(`
       SELECT d.notification_key,
              (d.status = 'disabled'
+              OR (d.status = 'unroutable' AND (
+                   EXISTS (SELECT 1 FROM player_notification_preferences pref WHERE pref.player_id = d.player_id AND pref.personal_enabled = 0)
+                   OR (NOT EXISTS (SELECT 1 FROM players p WHERE p.id = d.player_id AND COALESCE(p.telegram_user_id, '') <> '')
+                       AND NOT EXISTS (SELECT 1 FROM player_external_identities i WHERE i.player_id = d.player_id AND i.platform = 'vk' AND i.external_user_id <> ''))))
               OR (d.status = 'queued' AND d.selected_channel = 'telegram'
                   AND EXISTS (SELECT 1 FROM telegram_message_outbox o WHERE o.message_key = d.notification_key))
               OR (d.status = 'pending_channel' AND d.selected_channel = 'vk'

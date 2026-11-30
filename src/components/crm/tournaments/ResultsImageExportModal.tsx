@@ -1,3 +1,4 @@
+import { saveTournamentResultImages } from '../../../lib/saveTournamentResultImages.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -123,16 +124,6 @@ export const canShareExportFiles = (
   } catch {
     return false;
   }
-};
-
-const triggerDownload = (url: string, fileName: string) => {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = 'noopener';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
 };
 
 const renderPages = async (pages: ExportSvgPage[], baseFileName: string): Promise<PreviewPage[]> => {
@@ -344,22 +335,19 @@ export const ResultsImageExportModal: React.FC<ResultsImageExportModalProps> = (
     }
   };
 
-  const handleDownloadAll = async () => {
-    if (!pages.length || downloadBusyRef.current) return;
+  const handleDownload = async (selectedPages: PreviewPage[]) => {
+    if (!selectedPages.length || downloadBusyRef.current) return;
     downloadBusyRef.current = true;
     setDownloading(true);
     setActionError(null);
     try {
-      pages.forEach((page, index) => {
-        window.setTimeout(() => triggerDownload(page.url, page.fileName), index * 120);
-      });
+      await saveTournamentResultImages(selectedPages, (image, fileName) =>
+        api.createTournamentSeatingImageLink(tournament.id, image, fileName));
     } catch (err: any) {
-      setActionError(err?.message || 'Не удалось скачать изображения');
+      if (err?.name !== 'AbortError') setActionError(err?.message || 'Не удалось скачать изображения');
     } finally {
-      window.setTimeout(() => {
-        downloadBusyRef.current = false;
-        if (mountedRef.current) setDownloading(false);
-      }, Math.max(0, pages.length - 1) * 120 + 50);
+      downloadBusyRef.current = false;
+      if (mountedRef.current) setDownloading(false);
     }
   };
 
@@ -411,7 +399,7 @@ export const ResultsImageExportModal: React.FC<ResultsImageExportModalProps> = (
       </button>
       <button
         type="button"
-        onClick={() => void handleDownloadAll()}
+        onClick={() => void handleDownload(pages)}
         disabled={downloading}
         className="min-h-[48px] rounded-[13px] border border-border-soft bg-surface-2 px-3 text-[12px] font-bold text-text-primary inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
       >
@@ -498,7 +486,7 @@ export const ResultsImageExportModal: React.FC<ResultsImageExportModalProps> = (
 
             <div className="px-3 sm:px-6 space-y-2">
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => triggerDownload(pages[activePage].url, pages[activePage].fileName)} className="min-h-[42px] rounded-xl border border-border-soft bg-surface-2 px-3 text-[11px] font-bold text-text-secondary inline-flex items-center justify-center gap-1.5">
+                <button type="button" disabled={downloading} onClick={() => void handleDownload([pages[activePage]])} className="min-h-[42px] rounded-xl border border-border-soft bg-surface-2 px-3 text-[11px] font-bold text-text-secondary inline-flex items-center justify-center gap-1.5">
                   <FileDown className="h-4 w-4" /> Скачать это изображение
                 </button>
                 {canShareCurrent && !canShareAll ? (

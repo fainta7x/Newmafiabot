@@ -132,7 +132,7 @@ describe('Official tournament PNG export', () => {
     expect(modalSource).not.toContain('window.location.href');
     expect(modalSource).not.toContain('renderSvgToPngDataUrl');
     expect(officialSource).toContain('Посмотреть итоговый результат');
-    expect(officialSource).not.toContain('publishTournamentResults');
+    expect(officialSource).toContain('publishTournamentResults');
     expect(officialSource).not.toContain('public_token');
     expect(officialSource).not.toContain('Скопировать ссылку');
   });

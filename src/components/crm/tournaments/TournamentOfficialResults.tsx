@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { appNotice } from '../../../lib/appConfirm.ts';
+import { appConfirm, appNotice } from '../../../lib/appConfirm.ts';
 import {
   Trophy,
   AlertCircle,
@@ -27,6 +27,8 @@ export const TournamentOfficialResults: React.FC<TournamentOfficialResultsProps>
   refreshTrigger,
 }) => {
   const [tournament, setTournament] = useState<any>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publicationError, setPublicationError] = useState<string | null>(null);
   const [showOfficialExport, setShowOfficialExport] = useState(false);
 
   const [readiness, setReadiness] = useState<any>(null);
@@ -66,6 +68,21 @@ export const TournamentOfficialResults: React.FC<TournamentOfficialResultsProps>
   useEffect(() => {
     loadData();
   }, [tournamentId, refreshTrigger]);
+
+  const handlePublish = async () => {
+    if (publishing || !await appConfirm('Опубликовать итоги турнира в настроенных каналах и уведомить участников?')) return;
+    setPublishing(true);
+    setPublicationError(null);
+    try {
+      await api.publishTournamentResults(tournamentId);
+      await loadData();
+      onResolve();
+    } catch (err: any) {
+      setPublicationError(err?.message || 'Не удалось опубликовать итоги');
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const handleOpenStandingsTie = (tie: any) => {
     setActiveStandingsTie(tie);
@@ -175,7 +192,7 @@ export const TournamentOfficialResults: React.FC<TournamentOfficialResultsProps>
     <div className="space-y-4">
       {/* Status Panel */}
       <div className="bg-surface-1 border border-border-soft rounded-3xl p-4 sm:p-5 space-y-3 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Trophy className="w-5 h-5 text-amber-400" />
             <h3 className="text-base font-extrabold text-text-primary">Официальные итоги</h3>
@@ -229,6 +246,12 @@ export const TournamentOfficialResults: React.FC<TournamentOfficialResultsProps>
               Посмотреть итоговый результат
             </button>
           ) : null}
+          {tournament?.status === 'completed' && isReady ? (
+            <button type="button" onClick={() => void handlePublish()} disabled={publishing || Boolean(tournament.results_published_at)} className="min-h-[48px] w-full sm:w-auto sm:self-start rounded-xl border border-border-soft bg-surface-2 px-5 py-3 text-xs font-bold text-text-primary disabled:opacity-50">
+              {publishing ? 'Публикуем…' : tournament.results_published_at ? 'Итоги переданы на публикацию' : 'Опубликовать итоги'}
+            </button>
+          ) : null}
+          {publicationError ? <p role="alert" className="text-xs text-danger">{publicationError}</p> : null}
         </div>
       </div>
 

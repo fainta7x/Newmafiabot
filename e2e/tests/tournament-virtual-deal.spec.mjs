@@ -15,7 +15,7 @@ for(const [width,height] of [[360,640],[390,844],[1366,768],[1440,900]])test(`to
   await expect(deal).toHaveCount(0);
   const roles=await page.evaluate(()=>window.__savedVirtualRoles);expect(roles).toHaveLength(10);
   expect(roles.filter(r=>r.role==='mafia')).toHaveLength(2);expect(roles.filter(r=>r.role==='don')).toHaveLength(1);expect(roles.filter(r=>r.role==='sheriff')).toHaveLength(1);expect(roles.filter(r=>r.role==='citizen')).toHaveLength(6);
-  await page.getByRole('button',{name:'Запустить Игру 🚀',exact:true}).click();
+  // A complete, saved deck now starts the engine without a second roster confirmation.
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mafia_live_session')||'null')?.phase)).toBe('zero_night');
   const actual=await page.evaluate(()=>JSON.parse(localStorage.getItem('mafia_live_session')).activePlayers.map(p=>({seat_number:p.slot_num,role:p.role})));
   expect(actual).toEqual(roles.slice().sort((a,b)=>a.seat_number-b.seat_number));

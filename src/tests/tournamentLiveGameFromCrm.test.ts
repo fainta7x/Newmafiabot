@@ -6,12 +6,12 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 describe('conducting a tournament game in the Live Game engine from the CRM', () => {
   const base = read('../components/crm/tournaments/TournamentDetailViewBase.tsx');
 
-  it('offers «Вести игру (движок)» for the active game and opens the same engine modal as the judge cabinet', () => {
+  it('offers «Продолжить игру» for the active game and opens the same engine modal as the judge cabinet', () => {
     expect(base).toContain("import TournamentLiveGameModal from '../../player/TournamentLiveGameModal.tsx'");
     // the game actions live in the «Игры» tab of the card since it was split (2026-10-26)
     const gamesTab = read('../components/crm/tournaments/TournamentGamesTab.tsx');
-    expect(gamesTab).toContain('Вести игру (движок)');
-    const button = gamesTab.slice(gamesTab.indexOf('data-testid="tournament-live-game-button"') - 200, gamesTab.indexOf('Вести игру (движок)'));
+    expect(gamesTab).toContain('Продолжить игру');
+    const button = gamesTab.slice(gamesTab.indexOf('data-testid="tournament-live-game-button"') - 200, gamesTab.indexOf('Продолжить игру'));
     expect(button).toContain("currentGame.status === 'active'");
     expect(base).toContain("liveGame && liveGame.status === 'active' ? (");
   });

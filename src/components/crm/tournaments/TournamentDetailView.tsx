@@ -1,5 +1,5 @@
 import { organizerHeaders } from '../../../lib/organizerAuth.ts';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Send } from 'lucide-react';
 import { api, type Player } from '../../../lib/api.ts';
 import { JudgeAssignmentFields, type JudgeIdentityMode } from '../JudgeAssignmentFields.tsx';
@@ -25,16 +25,92 @@ interface TournamentDetailViewProps {
   onBack: () => void;
 }
 
-export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tournamentId, onBack }) => {
-  const [tournament, setTournament] = useState<any>(null);
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [selectedGameId, setSelectedGameId] = useState('');
+function GameJudgeEditor({ tournamentId, selectedGame, fallbackJudge, players, canEdit, onChanged }: { tournamentId: string; selectedGame: any; fallbackJudge?: string | null; players: Player[]; canEdit: boolean; onChanged: () => void }) {
   const [mode, setMode] = useState<JudgeIdentityMode>('external');
   const [judgePlayerId, setJudgePlayerId] = useState('');
   const [judgeName, setJudgeName] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectedGame) return;
+    if (selectedGame.judge_player_id) {
+      setMode('linked');
+      setJudgePlayerId(selectedGame.judge_player_id);
+      setJudgeName('');
+    } else {
+      setMode('external');
+      setJudgePlayerId('');
+      setJudgeName(selectedGame.judge_name || '');
+    }
+    setMessage(null);
+    setError(null);
+  }, [selectedGame?.id, selectedGame?.judge_player_id, selectedGame?.judge_name]);
+
+  const save = async () => {
+    if (!selectedGame || !canEdit || saving || (mode === 'linked' && !judgePlayerId)) return;
+    setSaving(true); setError(null); setMessage(null);
+    try {
+      const response = await fetch(`/api/tournaments/${encodeURIComponent(tournamentId)}/games/${encodeURIComponent(selectedGame.id)}/judge`, {
+        method: 'PATCH', credentials: 'include', headers: organizerHeaders(),
+        body: JSON.stringify({
+          judge_player_id: mode === 'linked' ? judgePlayerId : null,
+          judge_name: mode === 'external' ? (judgeName.trim() || null) : null,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || body.message || 'Не удалось сохранить судью');
+      setMessage(body.judge_player_id ? `Судья из клуба: ${body.judge_name}` : `Сохранён как внешний судья: ${body.judge_name || 'не указан'}`);
+      onChanged();
+    } catch (err: any) {
+      setError(err.message || 'Не удалось сохранить судью');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      {selectedGame ? (
+        <details className="min-w-0 rounded-[18px] border border-border-soft bg-surface-1" data-testid="tournament-judge-assignment">
+          <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3">
+            <div className="min-w-0">
+              <h3 className="text-[12px] font-black uppercase tracking-wider text-text-primary">Сменить судью игры</h3>
+              <p className="mt-0.5 truncate text-[10px] text-text-muted">
+                {`Игра №${selectedGame.game_number} · ${selectedGame.judge_name || fallbackJudge || 'судья не указан'}`}
+              </p>
+            </div>
+            <span className="shrink-0 text-[10px] font-bold text-accent">Сменить</span>
+          </summary>
+          <div className="space-y-3 border-t border-border-soft p-3.5">
+            <p className="text-[11px] leading-4 text-text-muted">Судьёй из клуба можно выбрать только игрока со званием «Судья». Судью со стороны можно просто вписать по имени.</p>
+            <JudgeAssignmentFields
+              mode={mode}
+              players={players}
+              judgePlayerId={judgePlayerId}
+              judgeName={judgeName}
+              disabled={!canEdit || saving}
+              onModeChange={(nextMode) => { setMode(nextMode); if (nextMode === 'external') setJudgePlayerId(''); }}
+              onJudgePlayerIdChange={setJudgePlayerId}
+              onJudgeNameChange={setJudgeName}
+            />
+            {!canEdit ? <p className="text-[11px] text-text-muted">Для этой игры изменение судьи сейчас недоступно.</p> : null}
+            {message ? <div className="rounded-xl border border-success/20 bg-success-soft px-3 py-2 text-[11px] font-bold text-success">{message}</div> : null}
+            {error ? <div className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-[11px] font-bold text-danger">{error}</div> : null}
+            <button type="button" disabled={!canEdit || saving || (mode === 'linked' && !judgePlayerId)} onClick={() => void save()} className="min-h-[46px] w-full rounded-xl bg-accent px-4 text-xs font-black text-white disabled:opacity-40">
+              {saving ? 'Сохраняем…' : 'Сохранить судью'}
+            </button>
+          </div>
+        </details>
+      ) : null}
+    </>
+  );
+
+}
+
+export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tournamentId, onBack }) => {
+  const [tournament, setTournament] = useState<any>(null);
+  const [players, setPlayers] = useState<Player[]>([]);
   const [revision, setRevision] = useState(0);
   const [telegramBusy, setTelegramBusy] = useState(false);
   const [telegramMessage, setTelegramMessage] = useState<string | null>(null);
@@ -52,69 +128,13 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
           .filter((player) => (player as any).judge_level === 'judge')
           .slice()
           .sort((a, b) => a.nickname.localeCompare(b.nickname, 'ru')));
-        setSelectedGameId((current) => {
-          if (current) return current;
-          const list: any[] = nextTournament.games || [];
-          // The game being played, or the next one to play, not game 1.
-          return (list.find((game) => game.status === 'active') || list.find((game) => game.status !== 'completed') || list[0])?.id || '';
-        });
       })
       .catch(() => { if (!cancelled) setLoadError(true); });
     return () => { cancelled = true; };
   }, [tournamentId, revision]);
 
   const games = tournament?.games || [];
-  const selectedGame = useMemo(() => games.find((game: any) => game.id === selectedGameId) || null, [games, selectedGameId]);
-
-  useEffect(() => {
-    if (!selectedGame) return;
-    if (selectedGame.judge_player_id) {
-      setMode('linked');
-      setJudgePlayerId(selectedGame.judge_player_id);
-      setJudgeName('');
-    } else {
-      setMode('external');
-      setJudgePlayerId('');
-      setJudgeName(selectedGame.judge_name || '');
-    }
-    setMessage(null);
-    setError(null);
-  }, [selectedGame?.id, selectedGame?.judge_player_id, selectedGame?.judge_name]);
-
-  const canEdit = useMemo(() => {
-    if (!tournament || !selectedGame || tournament.status === 'completed') return false;
-    if (tournament.status === 'correction' && selectedGame.status === 'completed') return true;
-    if (selectedGame.status === 'planned') return tournament.status === 'draft' || tournament.status === 'active';
-    // A judge who cannot continue can be replaced in the running game until its protocol is completed (audit 2026-10-04).
-    if (tournament.status === 'active' && selectedGame.status === 'active') return selectedGame.protocol_status !== 'completed';
-    if (tournament.status === 'correction' && selectedGame.status === 'active') {
-      const otherActive = games.some((game: any) => game.id !== selectedGame.id && game.status === 'active');
-      return selectedGame.protocol_status === 'draft' && !otherActive;
-    }
-    return false;
-  }, [games, selectedGame, tournament]);
-
-  const save = async () => {
-    if (!selectedGame || !canEdit || saving || (mode === 'linked' && !judgePlayerId)) return;
-    setSaving(true); setError(null); setMessage(null);
-    try {
-      const response = await fetch(`/api/tournaments/${encodeURIComponent(tournamentId)}/games/${encodeURIComponent(selectedGame.id)}/judge`, {
-        method: 'PATCH', credentials: 'include', headers: organizerHeaders(),
-        body: JSON.stringify({
-          judge_player_id: mode === 'linked' ? judgePlayerId : null,
-          judge_name: mode === 'external' ? (judgeName.trim() || null) : null,
-        }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || body.message || 'Не удалось сохранить судью');
-      setMessage(body.judge_player_id ? `Судья из клуба: ${body.judge_name}` : `Сохранён как внешний судья: ${body.judge_name || 'не указан'}`);
-      setRevision((value) => value + 1);
-    } catch (err: any) {
-      setError(err.message || 'Не удалось сохранить судью');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const [error, setError] = useState<string | null>(null);
 
   const publishTelegram = async () => {
     if (telegramBusy) return;
@@ -152,6 +172,7 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
               <p className="mt-1 text-[11px] leading-4 text-text-muted">Берёт актуальный состав из турнира. Повторное нажатие обновляет прежний пост в закрытом канале и не меняет игровой статус.</p>
             </div>
           </div>
+          {error ? <div role="alert" className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger">{error}</div> : null}
           {telegramMessage ? <div className="mt-3 rounded-xl bg-success-soft px-3 py-2 text-[11px] font-bold text-success">{telegramMessage}</div> : null}
           <button type="button" disabled={telegramBusy} onClick={() => void publishTelegram()} className="mt-3 min-h-[44px] w-full rounded-xl bg-accent px-4 text-[11px] font-black text-white disabled:opacity-40">
             {telegramBusy ? 'Обновляем Telegram…' : tournament.status === 'completed' ? 'Обновить закрытый анонс' : 'Обновить пост актуальным составом'}
@@ -160,49 +181,6 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
       ) : null}
     </>
   );
-  const judgeSection = (
-    <>
-      {tournament && games.length ? (
-        <details className="min-w-0 rounded-[18px] border border-border-soft bg-surface-1" data-testid="tournament-judge-assignment">
-          <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3">
-            <div className="min-w-0">
-              <h3 className="text-[12px] font-black uppercase tracking-wider text-text-primary">Сменить судью игры</h3>
-              <p className="mt-0.5 truncate text-[10px] text-text-muted">
-                {selectedGame ? `Игра №${selectedGame.game_number} · ${selectedGame.judge_name || 'судья не указан'}` : 'Настройка судьи'}
-              </p>
-            </div>
-            <span className="shrink-0 text-[10px] font-bold text-accent">Сменить</span>
-          </summary>
-          <div className="space-y-3 border-t border-border-soft p-3.5">
-            <p className="text-[11px] leading-4 text-text-muted">Судьёй из клуба можно выбрать только игрока со званием «Судья». Судью со стороны можно просто вписать по имени.</p>
-            <label className="block min-w-0 text-[10px] font-black uppercase tracking-wide text-text-muted">
-              Игра
-              <select value={selectedGameId} onChange={(event) => setSelectedGameId(event.target.value)} className="mt-1 min-h-[44px] w-full min-w-0 rounded-xl border border-border-soft bg-surface-2 px-3 text-sm text-text-primary">
-                {games.map((game: any) => <option key={game.id} value={game.id}>Игра №{game.game_number} · {game.status === 'completed' ? 'завершена' : game.status === 'active' ? 'идёт' : 'запланирована'}</option>)}
-              </select>
-            </label>
-            <JudgeAssignmentFields
-              mode={mode}
-              players={players}
-              judgePlayerId={judgePlayerId}
-              judgeName={judgeName}
-              disabled={!canEdit || saving}
-              onModeChange={(nextMode) => { setMode(nextMode); if (nextMode === 'external') setJudgePlayerId(''); }}
-              onJudgePlayerIdChange={setJudgePlayerId}
-              onJudgeNameChange={setJudgeName}
-            />
-            {!canEdit ? <p className="text-[11px] text-text-muted">Для этой игры изменение судьи сейчас недоступно. Завершённая игра редактируется только после перевода турнира в режим корректировки.</p> : null}
-            {message ? <div className="rounded-xl border border-success/20 bg-success-soft px-3 py-2 text-[11px] font-bold text-success">{message}</div> : null}
-            {error ? <div className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-[11px] font-bold text-danger">{error}</div> : null}
-            <button type="button" disabled={!canEdit || saving || (mode === 'linked' && !judgePlayerId)} onClick={() => void save()} className="min-h-[46px] w-full rounded-xl bg-accent px-4 text-xs font-black text-white disabled:opacity-40">
-              {saving ? 'Сохраняем…' : 'Сохранить судью'}
-            </button>
-          </div>
-        </details>
-      ) : null}
-    </>
-  );
-
   // One screen in four steps for every tournament (owner, 2026-09-29; for old tournaments too since 2026-10-06, when they were
   // moved to the same format by `applyUnifiedTournamentFlowMigration`).
   const participantsCount = tournament?.participants?.length ?? 0;
@@ -248,19 +226,19 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
 
         <AppConfirmHost />
         {currentStep === 'setup' ? (
-          <TournamentEveningSettingsPanel tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
+          <TournamentEveningSettingsPanel section="settings" tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
         ) : null}
         {currentStep === 'players' ? (
           <>
             <TournamentParticipantsPanel tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
-            <TournamentSeatMessagesCard tournamentId={tournamentId} status={String(tournament.status)} games={games} tournament={tournament as any} onChanged={() => setRevision((value) => value + 1)} />
+            <TournamentEveningSettingsPanel section="registration" tournamentId={tournamentId} onChanged={() => setRevision((value) => value + 1)} />
             {telegramSection}
+            <TournamentSeatMessagesCard tournamentId={tournamentId} status={String(tournament.status)} games={games} tournament={tournament as any} onChanged={() => setRevision((value) => value + 1)} />
           </>
         ) : null}
         {currentStep === 'games' ? (
           <>
-            <TournamentDetailViewBase revision={revision} tournamentId={tournamentId} onBack={onBack} hideHeader stacked tabs={['organization', 'games']} />
-            {judgeSection}
+            <TournamentDetailViewBase revision={revision} tournamentId={tournamentId} onBack={onBack} hideHeader stacked tabs={['organization', 'games']} renderGameJudge={(game, canEdit, fallbackJudge) => <GameJudgeEditor key={game.id} tournamentId={tournamentId} selectedGame={game} fallbackJudge={fallbackJudge} players={players} canEdit={canEdit} onChanged={() => setRevision((value) => value + 1)} />} />
           </>
         ) : null}
         {currentStep === 'results' ? (

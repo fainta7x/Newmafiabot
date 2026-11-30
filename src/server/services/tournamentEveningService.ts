@@ -361,13 +361,13 @@ export async function reportTournamentPayment(db:DatabaseWrapper,tournamentId:st
 
 export async function reviewTournamentPayment(db:DatabaseWrapper,tournamentId:string,playerId:string,state:TournamentPaymentState,actorId:string|null,amountRub?:unknown,note?:string|null){
   return db.transaction(async db => {
-    await assertManagedTournamentEvening(db,tournamentId);const actor=requireOrganizerActor(actorId);
+    const tournament=await assertManagedTournamentEvening(db,tournamentId);const actor=requireOrganizerActor(actorId);
     if(!['confirmed','rejected','waived','refunded','unpaid'].includes(state))throw new Error('INVALID_PAYMENT_STATE');
     const registration=await db.get<any>('SELECT id FROM tournament_registrations WHERE tournament_id=? AND player_id=? LIMIT 1',[tournamentId,playerId]);if(!registration)throw new Error('NOT_REGISTERED');
     const current=await db.get<any>('SELECT * FROM tournament_payment_claims WHERE tournament_id=? AND player_id=? LIMIT 1',[tournamentId,playerId]);
     const cleanNote=note?.trim().slice(0,250)||null;
     let confirmedAmount:number|null=current?.confirmed_amount_rub==null?null:Number(current.confirmed_amount_rub);
-    if(state==='confirmed') { const parsed=integerRubles(amountRub); if(parsed==null)throw new Error('INVALID_PAYMENT_AMOUNT'); confirmedAmount=parsed; }
+    if(state==='confirmed') { const parsed=integerRubles(amountRub === undefined ? tournament.entry_fee_rub : amountRub); if(parsed==null)throw new Error('INVALID_PAYMENT_AMOUNT'); confirmedAmount=parsed; }
     if(state==='waived') confirmedAmount=0;
     if(state==='rejected'||state==='unpaid') confirmedAmount=null;
     if(state==='refunded'&&amountRub!==undefined){const parsed=integerRubles(amountRub);if(parsed==null)throw new Error('INVALID_PAYMENT_AMOUNT');confirmedAmount=parsed;}

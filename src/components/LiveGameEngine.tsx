@@ -127,7 +127,7 @@ import { buildVotingFarewellQueue, determineLiveWinner } from "../lib/liveGameFl
 import { teamOfPlayer } from '../shared/gameRoles.ts';
 import { CLUB_ZERO_ROUND_BREAK_SPEECH_SECONDS, isZeroRoundRule, type ZeroRoundRule } from '../shared/zeroRoundRule.ts';
 
-export default function LiveGameEngine({ players, initialJudgeId, onGameFinished, onCancel, onPhaseChange, rolesHidden, sessionKey, trainingRoles, roleAssignments, rosterIdentity, readProtocolEvidence, zeroRoundRule: initialZeroRoundRule = 'tournament' }: LiveGameEngineProps) {
+export default function LiveGameEngine({ players, initialJudgeId, onGameFinished, onCancel, onPhaseChange, rolesHidden, sessionKey, trainingRoles, roleAssignments, autoStartWithAssignedRoles = false, rosterIdentity, readProtocolEvidence, zeroRoundRule: initialZeroRoundRule = 'tournament' }: LiveGameEngineProps) {
   // The «поднять / оставить» selection: seat taps and seat digits mark voters while it is active.
   const tableDecisionSelectionLive = useTableDecisionSelection();
   const [judgeId, setJudgeId] = useState(initialJudgeId);
@@ -716,6 +716,18 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setZeroNightMusicState('pending');
     setPhase('zero_night');
   };
+
+  // Tournament preparation has already saved the roster and validated the complete deck.
+  // Never overwrite an existing local/server-restored session or auto-start again after Undo.
+  const autoStartedAssignedGame = useRef(false);
+  useEffect(() => {
+    if (!autoStartWithAssignedRoles || trainingRoles || !roleAssignments || phase !== 'setup' || autoStartedAssignedGame.current) return;
+    if (restorableSession || readRestorableLiveSession(undefined, tableSize, sessionKey)) return;
+    if (getSetupStartValidationError(judgeId, activePlayers)) return;
+    if (!activePlayers.every(player => player.role === roleAssignments[player.slot_num])) return;
+    autoStartedAssignedGame.current = true;
+    validateSetupAndStart();
+  }, [autoStartWithAssignedRoles, trainingRoles, roleAssignments, phase, restorableSession, activePlayers, judgeId, tableSize, sessionKey]);
 
   const handleNominateCandidate = (slot: number) => {
     const player = activePlayers.find((p) => p.slot_num === slot);

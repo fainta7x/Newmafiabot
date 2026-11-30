@@ -55,14 +55,15 @@ const paymentLabels: Record<PaymentState, string> = {
   refunded: 'Возврат',
 };
 const organizerPaymentStates: PaymentState[] = ['unpaid', 'confirmed', 'rejected', 'waived', 'refunded'];
+const matchesPlayer = (player: Player, query: string) => `${player.nickname} ${player.full_name || ''}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'));
 
 export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onChanged }) => {
   const [detail, setDetail] = useState<TournamentDetail | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
-  const [selectedPlayerId, setSelectedPlayerId] = useState('');
   const [replaceFromPlayerId, setReplaceFromPlayerId] = useState('');
   const [replaceToPlayerId, setReplaceToPlayerId] = useState('');
-  const [reason, setReason] = useState('');
+  const [playerQuery, setPlayerQuery] = useState('');
+  const [replacementQuery, setReplacementQuery] = useState('');
   const [reserveOrder, setReserveOrder] = useState<Registration[]>([]);
   const [busyKey, setBusyKey] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -130,75 +131,45 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
     }
   };
 
-  // The comment is optional (owner, 2026-09-30): the organizer just puts players into the roster.
-  const requireReason = () => true;
-
-  const addPlayer = async () => {
-    if (!selectedPlayerId || !requireReason()) return;
-    await mutate('add', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(selectedPlayerId)}/add`, 'POST', { reason: reason.trim() }, 'Игрок добавлен в турнир.');
-    setSelectedPlayerId('');
+  const addPlayer = async (playerId: string) => {
+    if (!playerId) return;
+    await mutate('add', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/add`, 'POST', { reason: 'Изменено организатором' }, 'Игрок добавлен в турнир.');
+    setPlayerQuery('');
   };
 
   const removePlayer = async (playerId: string) => {
-    if (!requireReason()) return;
-    await mutate(`remove:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/remove`, 'POST', { reason: reason.trim() }, 'Игрок снят с турнира.');
+    await mutate(`remove:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/remove`, 'POST', { reason: 'Изменено организатором' }, 'Игрок снят с турнира.');
   };
 
   const replacePlayer = async () => {
-    if (!replaceFromPlayerId || !replaceToPlayerId || !requireReason()) return;
+    if (!replaceFromPlayerId || !replaceToPlayerId) return;
     await mutate(
       `replace:${replaceFromPlayerId}`,
       `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(replaceFromPlayerId)}/replace`,
       'POST',
-      { replacement_player_id: replaceToPlayerId, reason: reason.trim() },
+      { replacement_player_id: replaceToPlayerId, reason: 'Изменено организатором' },
       'Игрок заменён. Его место в подготовленной рассадке сохранено.',
     );
     setReplaceFromPlayerId('');
     setReplaceToPlayerId('');
+    setReplacementQuery('');
   };
 
   const promote = async (playerId: string) => {
-    if (!requireReason()) return;
-    await mutate(`promote:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/promote`, 'POST', { reason: reason.trim() }, 'Игрок получил место в составе.');
+    await mutate(`promote:${playerId}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/promote`, 'POST', { reason: 'Изменено организатором' }, 'Игрок получил место в составе.');
   };
 
   const saveReserveOrder = async () => {
-    if (!requireReason()) return;
     await mutate('reserve-order', `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/reserve-order`, 'PUT', {
-      registration_ids: reserveOrder.map((row) => row.id), reason: reason.trim(),
+      registration_ids: reserveOrder.map((row) => row.id), reason: 'Изменено организатором',
     }, 'Порядок очереди сохранён.');
   };
 
   const updatePayment = async (row: Registration, state: PaymentState) => {
     if (state === 'pending') return;
-    const payload: { state: PaymentState; amount_rub?: number; note?: string } = { state };
-    if (state === 'confirmed' || state === 'refunded') {
-      const defaultAmount = state === 'confirmed'
-        ? row.reported_amount_rub ?? row.confirmed_amount_rub ?? detail?.entry_fee_rub ?? 0
-        : row.confirmed_amount_rub ?? row.reported_amount_rub ?? 0;
-      const rawAmount = window.prompt(
-        state === 'confirmed' ? 'Фактически подтверждённая сумма, ₽' : 'Сумма возврата, ₽',
-        String(defaultAmount),
-      );
-      if (rawAmount === null) return;
-      const amount = Number(rawAmount);
-      if (!Number.isInteger(amount) || amount < 0) {
-        setError('Сумма должна быть неотрицательным целым числом рублей.');
-        return;
-      }
-      const note = window.prompt('Комментарий / причина изменения суммы', row.organizer_note || '');
-      if (note === null) return;
-      if (!note.trim()) {
-        setError('Для изменения подтверждённой суммы укажите комментарий.');
-        return;
-      }
-      payload.amount_rub = amount;
-      payload.note = note.trim();
-    } else {
-      const note = window.prompt('Комментарий организатора (необязательно)', row.organizer_note || '');
-      if (note === null) return;
-      if (note.trim()) payload.note = note.trim();
-    }
+    // Confirming a payment means the full configured tournament fee. The server
+    // resolves the amount at the time of the action; no amount or comment dialog.
+    const payload = { state };
     await mutate(`payment:${row.player_id}`, `/api/tournaments/evenings/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(row.player_id)}/payment`, 'POST', payload, `Статус оплаты: ${paymentLabels[state]}.`);
   };
 
@@ -224,7 +195,7 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Users className="h-5 w-5" /></span>
         <div className="min-w-0 flex-1">
           <h3 className="text-[12px] font-black uppercase tracking-wider text-text-primary">Участники · 10 мест</h3>
-          <p className="mt-1 text-[11px] leading-4 text-text-muted">Место получают ответившие «Играю» по очереди. Взнос — до срока за 3 дня; кто не оплатил, становится «Готов подменить», место уходит следующему. Освободившееся место сначала получают ждущие «Играю», потом «Готов подменить».</p>
+          <p className="mt-1 text-[11px] leading-4 text-text-muted">Добавляйте турнирных игроков вручную или принимайте заявки.</p>
         </div>
       </div>
 
@@ -244,14 +215,16 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
 
       {fullEdit ? (
         <div className="mt-3 space-y-2 rounded-xl border border-border-soft bg-surface-2 p-3">
-          <label className="block text-[10px] font-black uppercase tracking-wide text-text-muted">Комментарий к изменению (необязательно)</label>
-          <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Например: регистрация по телефону / замена игрока" className="min-h-[42px] w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
-          <div className="flex gap-2">
-            <select value={selectedPlayerId} onChange={(event) => setSelectedPlayerId(event.target.value)} className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary">
-              <option value="">Выбрать турнирного игрока…</option>
-              {eligiblePlayers.map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}
-            </select>
-            <button type="button" disabled={!selectedPlayerId || !!busyKey} onClick={() => void addPlayer()} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent text-white disabled:opacity-40" aria-label="Добавить игрока"><UserPlus className="h-4 w-4" /></button>
+          <input aria-label="Поиск турнирного игрока" value={playerQuery} onChange={(event) => setPlayerQuery(event.target.value)} placeholder="Ник или имя игрока" className="min-h-12 w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
+          <div className="max-h-52 space-y-1 overflow-y-auto" aria-label="Турнирные игроки">
+            {eligiblePlayers.filter(player => matchesPlayer(player, playerQuery)).map(player => (
+              <button key={player.id} type="button" disabled={!!busyKey} onClick={() => void addPlayer(player.id)}
+                aria-label={`Добавить ${player.nickname}`} className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl bg-surface-1 px-3 py-2 text-left disabled:opacity-50">
+                <span className="min-w-0"><span className="block truncate text-sm font-bold text-text-primary">{player.nickname}</span>{player.full_name ? <span className="block truncate text-xs text-text-muted">{player.full_name}</span> : null}</span>
+                <UserPlus className="h-5 w-5 shrink-0 text-accent" />
+              </button>
+            ))}
+            {!eligiblePlayers.some(player => matchesPlayer(player, playerQuery)) ? <p className="px-2 py-3 text-sm text-text-muted">Игроки не найдены</p> : null}
           </div>
         </div>
       ) : null}
@@ -263,14 +236,14 @@ export const TournamentParticipantsPanel: React.FC<Props> = ({ tournamentId, onC
             <option value="">Кого заменить…</option>
             {(detail?.confirmed || []).slice().sort((a, b) => Number(a.slot_number || 99) - Number(b.slot_number || 99)).map((row) => <option key={row.id} value={row.player_id}>№{row.slot_number} · {row.nickname}</option>)}
           </select>
+          <input aria-label="Поиск игрока на замену" value={replacementQuery} onChange={(event) => { setReplacementQuery(event.target.value); setReplaceToPlayerId(''); }} placeholder="Ник или имя игрока" className="min-h-12 w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
           <select value={replaceToPlayerId} onChange={(event) => setReplaceToPlayerId(event.target.value)} className="min-h-[44px] w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary">
             <option value="">На кого заменить…</option>
-            {replacementPlayers.map((player) => {
+            {replacementPlayers.filter(player => matchesPlayer(player, replacementQuery)).map((player) => {
               const reserve = detail?.reserves.find((row) => row.player_id === player.id);
               return <option key={player.id} value={player.id}>{player.nickname}{reserve ? ' · ждёт места' : ''}</option>;
             })}
           </select>
-          <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Причина / комментарий (необязательно)" className="min-h-[42px] w-full rounded-xl border border-border-soft bg-surface-1 px-3 text-sm text-text-primary" />
           <button type="button" disabled={!replaceFromPlayerId || !replaceToPlayerId || !!busyKey} onClick={() => void replacePlayer()} className="min-h-[44px] w-full rounded-xl bg-accent px-4 text-xs font-black text-white disabled:opacity-40">{busyKey.startsWith('replace:') ? 'Заменяем…' : 'Заменить игрока'}</button>
           <p className="text-[10px] leading-4 text-text-muted">Оплата не переносится автоматически: у снятого и нового игрока остаются свои статусы оплаты. Оплату снятого игрока можно скорректировать ниже.</p>
         </div>

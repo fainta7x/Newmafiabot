@@ -33,6 +33,7 @@ interface TournamentDetailViewProps {
   tabs?: TournamentTab[];
   /** Step screen: every listed tab is shown one after another, with no second row of tabs (owner, 2026-11-08). */
   stacked?: boolean;
+  renderGameJudge?: (game: TournamentGame, canEdit: boolean, fallbackJudge?: string | null) => React.ReactNode;
 }
 
 const ALL_TABS: TournamentTab[] = ['organization', 'games', 'standings', 'nominations'];
@@ -56,6 +57,7 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
   hideHeader = false,
   tabs = ALL_TABS,
   stacked = false,
+  renderGameJudge,
 }) => {
   // The card's own message line is owned by the actions below; a failed silent refresh reports through it.
   const reportRef = useRef<(message: string) => void>(() => undefined);
@@ -220,6 +222,7 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
         <TournamentGamesTab
           tournament={tournament} tournamentId={tournamentId} games={games} selectedGameIdx={selectedGameIdx} setSelectedGameIdx={setSelectedGameIdx}
           currentGame={currentGame} seats={seats} rights={rights} actionLoading={actionLoading}
+          judgeEditor={currentGame && renderGameJudge ? renderGameJudge(currentGame, rights.canEditJudgeInline, tournament.chief_judge_name) : undefined}
           handleCorrectGame={handleCorrectGame} handleResetGameToPlanned={handleResetGameToPlanned}
           handleDropLastGame={handleDropLastGame} handleAssignRole={handleAssignRole} setFeedbackMsg={setFeedbackMsg} loadDetail={() => loadDetail()}
           onOpenProtocol={(gameId) => { setProtocolGameId(gameId); setShowGameProtocolModal(true); }}

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
@@ -13,6 +13,9 @@ describe('premium player profile API', () => {
   let p2Cookie: string;
 
   beforeEach(async () => {
+    // Fixed fixture season; real timers remain enabled for HTTP and SQLite.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T12:00:00.000Z'));
     db = createDatabaseConnection(':memory:');
     app = await createApp(db);
     await db.run(`INSERT INTO players (
@@ -24,7 +27,9 @@ describe('premium player profile API', () => {
     p2Cookie = `player_token=${generatePlayerSessionToken('p2')}`;
   });
 
-  afterEach(() => { try { db.sqlite.close(); } catch {} });
+  afterEach(() => {
+    try { db?.sqlite.close(); } finally { vi.useRealTimers(); }
+  });
 
   it('requires a linked player session and exposes private identity only to the owner', async () => {
     expect((await request(app).get('/api/player/profiles/p1/summary')).status).toBe(401);

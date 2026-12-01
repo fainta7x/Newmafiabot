@@ -21,11 +21,12 @@ Output: temp/ui-preview. The allowlisted pages include evening roster/payments, 
 
 PR runs select checks automatically from the exact diff. Recognized CRM areas (analytics, dashboard, players, events, tournaments and project board) run the layout audit for their affected pages and the associated browser scenarios, not the unrelated club live-game text audit. Changes across multiple areas combine their checks. Documentation and ordinary unit/integration test files do not broaden a visual audit. Shared source, global styles, engine code, browser fixtures, detector changes and unknown modules still trigger full coverage. Manual runs and the existing Sunday schedule always run the full suite. Functional CI, CodeQL, Gitleaks and the UI preview merge gate stay mandatory as before.
 
-The selector is covered by `node --test scripts/selectUiPreviewScope.test.mjs`, which runs before browser setup. A focused PR uses one browser job; the full run keeps the three existing shards. The same layout rules and target viewports apply. A newly affected or shared component needs a reviewed mapping rather than a blanket exclusion.
+The selector is covered by `node --test scripts/selectUiPreviewScope.test.mjs`, which runs before browser setup. A focused PR uses one browser job; the full run keeps the three existing shards, but each runner executes its ordinary preview shard and an independent live-game audit shard. The latter uses `fullyParallel` only for isolated viewport tests. `verify-preview-shards.mjs` enumerates the real Playwright test lists and checks exact coverage (including duplicates and focused mode); no test assertions or real-time waits are removed. The same layout rules and target viewports apply. A newly affected or shared component needs a reviewed mapping rather than a blanket exclusion.
 
 Artifacts (14 days):
 - ui-preview-site: exact built pages and source revision.
-- ui-preview-evidence-1 through ui-preview-evidence-3: mobile screenshots and failure traces from the three parallel shards.
+- ui-preview-evidence-1 through ui-preview-evidence-3: ordinary mobile screenshots and failure traces.
+- live-audit-evidence-1 through live-audit-evidence-3: full-run live-game layout screenshots and failure traces from the independently sharded spec.
 
 The Telegram viewport matrix covers representative Android narrow portrait, iOS portrait and Telegram landscape content-safe-area combinations plus a browser fallback. It checks Player Cabinet, Organizer CRM, the canonical player profile and its tabs/filters/invitations, real modal/overlay screens and Live Game. Automated assertions include horizontal overflow, fixed navigation inside horizontal content-safe insets, reachable modal content/actions and duplicate CRM primary-heading regressions. These checks complement, rather than replace, the broader CRM/Live Game interaction suites.
 

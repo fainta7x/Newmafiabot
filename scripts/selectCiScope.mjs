@@ -13,13 +13,15 @@ const reviewedUi = file => {
   return scope.mode === 'targeted' && !scope.auditSkip;
 };
 const domainPatterns = [
+  [/\/OrganizerDebtsPanel\.tsx$/, /debt|payment|organizer|crmPay/i],
+  [/\/PublicationRecoveryQueue\.tsx$/, /publication|organizer|agenda/i],
   [/\/tournaments\//, /tournament|nomination|resultExport|seating|judgeIdentity|officialResults/i],
   [/\/(Evening|EveningsList|OwnerEvening|PlayerEvening|PlayerEventSlot)/, /evening|organizer|seating|registration|payment|participant/i],
   [/\/(Players|PlayerAccess|PlayerAccount|PlayerActivity|PlayerAwards|PlayerProfile|PlayerService|PlayerToken|Leads)/, /player|leads|organizer/i],
   [/\/(AnalyticsCRM|analyticsShared)/, /analytics|metrics|stats/i],
   [/\/(ProjectBoardCRM)/, /projectBoard|projectContext|projectNavigate/i],
   [/\/(GiftCollectionCRM|ActiveGiftCollectionsHome)/, /gift|birthday/i],
-  [/\/(CRMOverview|OrganizerAgenda|WeekEventsPanel|MonthBirthdaysHome|TodayPostSheet|crmOverviewCanonical)/, /crm|organizer|weekEvents|birthday|agenda|eventDisplay/i],
+  [/\/(CRMOverview|OrganizerAgenda|WeekEventsPanel|MonthBirthdaysHome|TodayPostSheet|crmOverviewCanonical)/, /crm|organizer|weekEvents|birthday|agenda|eventDisplay|debt|publication|followup/i],
   [/\/PlayerDailyWord/, /dailyWord/i],
   [/\/(PlayerDailySudoku|dailySudoku)/, /sudoku/i],
   [/\/(PlayerDrawingTelephone|drawingTelephone)/, /drawingTelephone/i],

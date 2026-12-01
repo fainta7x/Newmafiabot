@@ -56,3 +56,18 @@ test('manual scheduled and unresolvable diff runs fail closed', () => {
   }
   assert.equal(classifyCi([analytics], { fullRun: true }).botNeeded, true);
 });
+
+test('reviewed debt and publication UI keep domain, smoke and source checks, but backend changes stay full', () => {
+  const debt = 'src/components/crm/OrganizerDebtsPanel.tsx';
+  const publication = 'src/components/crm/PublicationRecoveryQueue.tsx';
+  const cases = [smoke, 'src/tests/debtActions.test.ts', 'src/tests/playerDebtConsistency.integration.test.ts', 'src/tests/publicationRecoveryRoutes.test.ts', 'src/tests/poker.test.ts'];
+  for (const [file, expected] of [[debt, cases.slice(0, 3)], [publication, [smoke, cases[3]]]]) {
+    const scope = classifyCi([file]);
+    assert.equal(scope.mode, 'fast');
+    assert.equal(scope.buildNeeded, true);
+    assert.equal(scope.codeChecks, true);
+    assert.deepEqual(selectFocusedTests(scope, cases), expected);
+  }
+  assert.equal(classifyCi([debt, 'src/server/services/paymentService.ts']).mode, 'full');
+  assert.equal(classifyCi([publication, 'src/server/services/publicationRecoveryService.ts']).mode, 'full');
+});

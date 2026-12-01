@@ -52,7 +52,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
 
       - name: Production dependency security audit
         run: npm audit --omit=dev --audit-level=high
@@ -103,7 +103,7 @@ jobs:
           node-version: 24.18.0
           cache: npm
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
       - name: Run smoke, domain and affected component tests
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
@@ -131,7 +131,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
 
       - name: Tests
         run: npm test -- --pool=forks --maxWorkers=1 --shard=${{ matrix.shard }}/5

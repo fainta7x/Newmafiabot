@@ -72,3 +72,27 @@ test('tournament result UI and export changes retain publication regression', ()
   }
   assert.ok(existsSync(new URL('../e2e/tests/tournament-results-publication.spec.mjs', import.meta.url)));
 });
+
+test('debt and publication UI use their dedicated scenarios, while agenda retains both', () => {
+  for (const [component, page, spec] of [
+    ['OrganizerDebtsPanel', 'organizer-crm', 'organizer-debts-hygiene.spec.mjs'],
+    ['PublicationRecoveryQueue', 'publication-recovery', 'publication-recovery.spec.mjs'],
+    ['OrganizerAgenda', 'organizer-crm', 'publication-recovery.spec.mjs'],
+  ]) {
+    const scope = select(crm(component));
+    assert.equal(scope.mode, 'targeted', component);
+    assert.ok(scope.pages.includes(page), component);
+    assert.ok(scope.specs.includes(spec), component);
+    assert.ok(existsSync(new URL('../e2e/tests/' + spec, import.meta.url)), spec);
+  }
+  assert.ok(select(crm('OrganizerAgenda')).specs.includes('organizer-debts-hygiene.spec.mjs'));
+});
+
+test('removed or renamed browser/production source falls back to full rather than empty targeted coverage', () => {
+  for (const file of [crm('AnalyticsCRM'), 'e2e/tests/publication-recovery.spec.mjs']) {
+    const scope = selectUiPreviewScope([file], { missing: [file] });
+    assert.equal(scope.mode, 'full');
+    assert.equal(scope.auditSkip, false);
+    assert.equal(scope.previewSkip, false);
+  }
+});

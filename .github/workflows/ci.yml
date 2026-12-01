@@ -54,6 +54,14 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline
 
+      - name: Verify focused planner against legacy Vitest CLI
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: |
+          if [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD || ! git diff --quiet "$BASE_SHA" HEAD -- scripts/focusedCiPlan.mjs scripts/runFocusedCi.mjs scripts/verifyFocusedCiPlan.mjs scripts/selectCiScope.mjs scripts/selectCiScope.test.mjs vitest.config.ts package.json package-lock.json; then
+            node scripts/verifyFocusedCiPlan.mjs
+          fi
+
       - name: Production dependency security audit
         run: npm audit --omit=dev --audit-level=high
 

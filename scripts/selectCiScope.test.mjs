@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyCi, selectFocusedTests } from './selectCiScope.mjs';
+import { mergeTestFiles, repositoryTestPath } from './focusedCiPlan.mjs';
+import { resolve } from 'node:path';
 const analytics = 'src/components/crm/AnalyticsCRM.tsx';
 const tournament = 'src/components/crm/tournaments/TournamentParticipantsPanel.tsx';
 const smoke = 'src/tests/botHealth.test.ts';
@@ -70,4 +72,18 @@ test('reviewed debt and publication UI keep domain, smoke and source checks, but
   }
   assert.equal(classifyCi([debt, 'src/server/services/paymentService.ts']).mode, 'full');
   assert.equal(classifyCi([publication, 'src/server/services/publicationRecoveryService.ts']).mode, 'full');
+});
+
+test('focused plan union retains explicit-only, graph-only and shared test files once', () => {
+  const explicit = ['src/tests/a.test.ts', 'src/tests/shared.test.ts'];
+  const related = ['src/tests/shared.test.ts', 'tests/b.test.ts', 'src/tests/shared.test.ts'];
+  assert.deepEqual(mergeTestFiles(explicit, related), ['src/tests/a.test.ts', 'src/tests/shared.test.ts', 'tests/b.test.ts']);
+  assert.deepEqual(mergeTestFiles(explicit, []), explicit);
+});
+
+test('Vitest module IDs are normalized without allowing outside-repository paths', () => {
+  const root = resolve('repo');
+  assert.equal(repositoryTestPath(resolve(root, 'src/tests/a.test.ts'), root), 'src/tests/a.test.ts');
+  assert.equal(repositoryTestPath('tests/b.test.ts', root), 'tests/b.test.ts');
+  assert.throws(() => repositoryTestPath('../other.test.ts', root));
 });

@@ -34,6 +34,7 @@ export function AnalyticsCRM() {
   const [period,setPeriod] = useState('30d');
   const overview = useAnalyticsQuery<Awaited<ReturnType<typeof loadClubOverview>>>('/api/analytics/overview?period='+period);
   const finance = useAnalyticsQuery<Awaited<ReturnType<typeof loadClubFinance>>>('/api/analytics/finance?period='+period,owner && tab==='finance');
+  // A stored finance tab must not become the visible tab for a non-owner.
   const effectiveTab = tab==='finance' && !owner ? 'club' : tab;
   useEffect(()=>{ try { sessionStorage.setItem('club-analytics-tab',effectiveTab); } catch { /* optional memory */ } },[effectiveTab]);
   const data = overview.data;

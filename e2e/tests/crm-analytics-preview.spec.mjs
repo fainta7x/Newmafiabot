@@ -14,8 +14,18 @@ for(const width of [360,390]) test(`analytics all tabs at ${width}px`,async({pag
   expect(controls.y).toBeLessThanOrEqual(header.y+header.height+16);
   await scrollPage(0);
   for(const name of ['Клуб','Деньги','Сейчас','Игры и люди']) {
-    await analytics.getByRole('tab',{name,exact:true}).click();
-    await expect(analytics.getByRole('tabpanel')).toBeVisible();
+    const selected = analytics.getByRole('tab',{name,exact:true});
+    await selected.click();
+    const panel = analytics.getByRole('tabpanel');
+    await expect(panel).toBeVisible();
+    await expect(selected).toHaveAttribute('aria-selected','true');
+    await expect(analytics.getByRole('tab',{selected:true})).toHaveCount(1);
+    const panelId = await selected.getAttribute('aria-controls');
+    const tabId = await selected.getAttribute('id');
+    expect(panelId).toBeTruthy();
+    expect(tabId).toBeTruthy();
+    await expect(panel).toHaveAttribute('id',panelId);
+    await expect(panel).toHaveAttribute('aria-labelledby',tabId);
     if(name==='Деньги') await expect(analytics.getByText('Поступило в период',{exact:true})).toBeVisible();
     if(name==='Игры и люди') await expect(analytics.getByText(/нет игр с журналом/)).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

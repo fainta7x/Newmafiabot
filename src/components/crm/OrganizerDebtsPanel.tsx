@@ -34,7 +34,7 @@ export default function OrganizerDebtsPanel({ enabled, refreshKey, onOpenPlayer,
       setDebtors(rows); setError(''); onCount?.(rows.length);
     } catch (e: any) { setError(e?.message || 'Не удалось загрузить долги'); }
   }, [onCount]);
-  // Old amounts never show while payments are being refreshed (the Today screen hides every amount until the read is fresh).
+  // A disabled panel clears the amounts. When enabled, refresh the data without unmounting the existing list.
   useEffect(() => { if (enabled) void load(); else { setDebtors(null); onCount?.(0); } }, [enabled, refreshKey, load, onCount]);
 
   const pay = async (debtor: Debtor, eveningId: string | null) => {

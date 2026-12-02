@@ -10,6 +10,42 @@ const FRESH_ONLY = /(?:^|\/)(?:auth|test-environment|health|closeout|games|live[
 type Entry = { body: string; status: number; statusText: string; headers: [string, string][]; at: number };
 type Pending = { generation: number; response: Promise<Response> };
 
+// Content-Length may be missing or describe compressed bytes. Stop copying as
+// soon as the decoded response exceeds the cache budget. Cancelling a cloned
+// (tee'd) stream can wait for the caller's branch, so never await cancellation.
+async function readCacheBody(response: Response): Promise<string | null> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let complete = false;
+  try {
+    reader = response.clone().body?.getReader();
+    if (!reader) return null;
+    const decoder = new TextDecoder();
+    let body = '';
+    let received = 0;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) { complete = true; break; }
+      received += chunk.value.byteLength;
+      if (received > MAX_RESPONSE_BYTES) return null;
+      body += decoder.decode(chunk.value, { stream: true });
+      if (body.length * 2 > MAX_RESPONSE_BYTES) return null;
+    }
+    body += decoder.decode();
+    if (body.length * 2 > MAX_RESPONSE_BYTES) return null;
+    JSON.parse(body);
+    return body;
+  } catch {
+    // The cache is optional: preserve the network response for its consumer.
+    // Malformed/truncated JSON is not retained and is still observable there.
+    return null;
+  } finally {
+    if (reader) {
+      if (!complete) void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+}
+
 export function createAppReadCache(network: typeof fetch, origin: string, options: {
   now?: () => number;
   onInvalidate?: () => void;
@@ -78,9 +114,8 @@ export function createAppReadCache(network: typeof fetch, origin: string, option
         && !/no-store|no-cache/i.test(response.headers.get('cache-control') || '')) {
         const declared = Number(response.headers.get('content-length') || 0);
         if (declared <= MAX_RESPONSE_BYTES) {
-          const body = await response.clone().text();
-          try { JSON.parse(body); } catch { return response; }
-          if (epoch === generation && pending.get(key) === item && !writes && body.length * 2 <= MAX_RESPONSE_BYTES) {
+          const body = await readCacheBody(response);
+          if (body !== null && epoch === generation && pending.get(key) === item && !writes) {
             while (entries.size >= MAX_ENTRIES || bytes + body.length * 2 > MAX_BYTES) {
               const first = entries.keys().next().value;
               if (!first) break;

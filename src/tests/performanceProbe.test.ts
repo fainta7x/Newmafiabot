@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import express from 'express';
+import { EventEmitter } from 'node:events';
 import request from 'supertest';
 import { createDatabaseConnection } from '../db/index.ts';
 import {
@@ -82,6 +83,19 @@ describe('the record of what made the server slow', () => {
     expect(everything).toContain('GET (no route)');
     expect(during.body.running_now.map((item: { route: string }) => item.route)).toContain('GET /api/integrations/vk/public/broadcast/:token');
     expect(requestRouteLabel({ method: 'GET', baseUrl: '/x', route: undefined } as any)).toBe('GET (no route)');
+  });
+
+  it('records a prematurely closed response as aborted, not a successful 200, and only once', () => {
+    setSlowRequestThresholdForTesting(0);
+    const req = { method: 'GET', baseUrl: '/api', route: { path: '/slow' } };
+    const res = Object.assign(new EventEmitter(), { statusCode: 200, writableFinished: false });
+    performanceMiddleware(req as any, res as any, () => {});
+    res.emit('close');
+    res.emit('finish');
+    expect(performanceSnapshot().slow_requests).toEqual([
+      expect.objectContaining({ route: 'GET /api/slow', status: 499 }),
+    ]);
+    expect(performanceSnapshot().running_now).toEqual([]);
   });
 
   it('records a transaction that waits behind another one', async () => {

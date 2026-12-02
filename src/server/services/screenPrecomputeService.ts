@@ -23,14 +23,14 @@ export const screenChangingRequest = (method: string, path: string) => !['GET', 
   && !IGNORED_WRITES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`));
 
 type Entry = { value: unknown; generation: number; computedAt: number };
-type DbState = { generation: number; entries: Map<string, Entry>; inflight: Map<string, { generation: number; promise: Promise<unknown> }>; warmedGeneration: number; warmedAt: number };
+type DbState = { generation: number; entries: Map<string, Entry>; inflight: Map<string, { generation: number; promise: Promise<unknown> }>; warmedGeneration: number; warmedAt: number; failedScreens: Set<string>; warming?: Promise<void> };
 
 const states = new WeakMap<DatabaseWrapper, DbState>();
 const computers = new Map<string, (db: DatabaseWrapper) => Promise<unknown>>();
 
 const stateOf = (db: DatabaseWrapper) => {
   let state = states.get(db);
-  if (!state) { state = { generation: 0, entries: new Map(), inflight: new Map(), warmedGeneration: -1, warmedAt: 0 }; states.set(db, state); }
+  if (!state) { state = { generation: 0, entries: new Map(), inflight: new Map(), warmedGeneration: -1, warmedAt: 0, failedScreens: new Set() }; states.set(db, state); }
   return state;
 };
 
@@ -63,25 +63,50 @@ export async function cachedScreen<T>(db: DatabaseWrapper, key: string, fn: (db:
   return compute(db, key, fn) as Promise<T>;
 }
 
-/** Recomputes every registered screen, one after another (SQLite blocks the server while it reads); one failing screen does not stop the others. */
-export async function warmScreens(db: DatabaseWrapper, now = Date.now()) {
+/** A single warm-up per database, including the startup run and scheduled checks. */
+function warm(db: DatabaseWrapper, now: number, retryOnly: boolean): Promise<void> {
   const state = stateOf(db);
-  state.warmedGeneration = state.generation;
-  state.warmedAt = now;
-  for (const [key, fn] of computers) {
-    await compute(db, key, fn).catch((error) => {
-      console.warn(`[SCREENS] ${key} warm-up failed:`, error instanceof Error ? error.message : String(error));
-    });
-  }
+  if (state.warming) return state.warming;
+  const generation = state.generation;
+  const work = [...computers].filter(([key]) => !retryOnly || state.failedScreens.has(key));
+  const failures = new Set<string>();
+  const promise = (async () => {
+    for (const [key, fn] of work) {
+      // A newer change invalidates this generation. The next check warms it,
+      // rather than continuing to calculate screens for an obsolete pass.
+      if (state.generation !== generation) return;
+      try {
+        await compute(db, key, fn);
+      } catch (error) {
+        failures.add(key);
+        console.warn(`[SCREENS] ${key} warm-up failed:`, error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (state.generation === generation) {
+      state.warmedGeneration = generation;
+      if (!retryOnly) state.warmedAt = now;
+      state.failedScreens = failures;
+    }
+  })().finally(() => {
+    if (state.warming === promise) state.warming = undefined;
+  });
+  state.warming = promise;
+  return promise;
 }
 
-/** The minute check: recompute only after a change, or when the stored screens are about to be too old. */
+/** Recomputes registered screens sequentially; one failure does not stop the rest. */
+export function warmScreens(db: DatabaseWrapper, now = Date.now()) {
+  return warm(db, now, false);
+}
+
+/** Retry failed screens on the next minute, without repeating successful work. */
 export async function warmScreensIfNeeded(db: DatabaseWrapper, now = Date.now()) {
   const state = stateOf(db);
+  if (state.warming) return false;
   const changed = state.warmedGeneration !== state.generation;
   const ageing = now - state.warmedAt >= SCREEN_MAX_AGE_MS - CHECK_EVERY_MS;
-  if (!changed && !ageing) return false;
-  await warmScreens(db, now);
+  if (!changed && !ageing && !state.failedScreens.size) return false;
+  await warm(db, now, !changed && !ageing);
   return true;
 }
 
@@ -107,12 +132,10 @@ export function screenInvalidationMiddleware(req: Request, res: Response, next: 
 
 /** Keeps the club database's screens ready, whether anyone opens them or not: a check every minute. */
 export function startScreenPrecomputeWorker(db: DatabaseWrapper) {
-  void warmScreens(db);
-  let running = false;
+  const reportFailure = (error: unknown) => console.warn('[SCREENS] warm-up failed:', error instanceof Error ? error.message : String(error));
+  void warmScreens(db).catch(reportFailure);
   const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    void warmScreensIfNeeded(db).finally(() => { running = false; });
+    void warmScreensIfNeeded(db).catch(reportFailure);
   }, CHECK_EVERY_MS);
   timer.unref?.();
   return () => clearInterval(timer);

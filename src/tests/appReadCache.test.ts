@@ -70,6 +70,61 @@ describe('shared CRM and Player read transport', () => {
     for (let i = 0; i < 6; i += 1) await cache.fetch('/api/players');
     expect(network).toHaveBeenCalledTimes(5);
   });
+  it('stops copying a large JSON response without waiting for the remainder and never caches it', async () => {
+    const encoder = new TextEncoder();
+    const prefix = '{"value":"' + 'x'.repeat(512 * 1024);
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(new ReadableStream<Uint8Array>({
+      start(controller) { stream = controller; controller.enqueue(encoder.encode(prefix)); },
+    }), { headers: { 'Content-Type': 'application/json' } });
+    const network = vi.fn<typeof fetch>().mockResolvedValueOnce(response).mockImplementation(async () => json({ fresh: true }));
+    const cache = createAppReadCache(network, origin);
+    const pending = cache.fetch('/api/players');
+    // If the cache waits for the full body, this read cannot finish before close.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('cache waited for oversized tail')), 1000); }),
+      ]);
+      stream.enqueue(encoder.encode('"}'));
+      stream.close();
+      expect((await result.json()).value.length).toBe(512 * 1024);
+      expect(await (await cache.fetch('/api/players')).json()).toEqual({ fresh: true });
+      expect(network).toHaveBeenCalledTimes(2);
+    } finally {
+      clearTimeout(timer);
+      try { stream.close(); } catch { /* Already closed. */ }
+    }
+  });
+
+  it('caches valid small JSON with a UTF-8 character split across chunks', async () => {
+    const bytes = new TextEncoder().encode('{"name":"😀"}');
+    const network = vi.fn<typeof fetch>().mockImplementation(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 10));
+        controller.enqueue(bytes.slice(10));
+        controller.close();
+      },
+    }), { headers: { 'Content-Type': 'application/json' } }));
+    const cache = createAppReadCache(network, origin);
+    expect(await (await cache.fetch('/api/players')).json()).toEqual({ name: '😀' });
+    expect(await (await cache.fetch('/api/players')).json()).toEqual({ name: '😀' });
+    expect(network).toHaveBeenCalledTimes(1);
+  });
+
+  it('a broken body is not cached and can be retried', async () => {
+    const broken = new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.error(new Error('disconnected')); },
+    }), { headers: { 'Content-Type': 'application/json' } });
+    const network = vi.fn<typeof fetch>().mockResolvedValueOnce(broken).mockImplementation(async () => json({ recovered: true }));
+    const cache = createAppReadCache(network, origin);
+    const result = await cache.fetch('/api/players');
+    await expect(result.json()).rejects.toThrow();
+    expect(await (await cache.fetch('/api/players')).json()).toEqual({ recovered: true });
+    expect(network).toHaveBeenCalledTimes(2);
+  });
+
   it('clears all response data after revoked access or a different session identity', async () => {
     let player = 'a'; let denied = false;
     const network = vi.fn<typeof fetch>().mockImplementation(async url => String(url).includes('/auth/me') ? json({ player: { id: player } }) : json({}, denied ? 403 : 200));

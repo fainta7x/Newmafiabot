@@ -77,6 +77,7 @@ export default function PlayerEventSlotDetail({
   const [seatTables, setSeatTables] = useState<Array<{ id: string; name: string }>>([]);
   const [draft, setDraft] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [responseBusy, setResponseBusy] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -128,6 +129,7 @@ export default function PlayerEventSlotDetail({
     setRegistrationLocked(false);
     setSaveError(null);
     setBusy(false);
+    setResponseBusy(false);
     savePending.current = false;
     scope.current += 1;
     void load();
@@ -151,10 +153,10 @@ export default function PlayerEventSlotDetail({
   }, [draft, plan]);
   const changed = Boolean(plan && (draft.length !== plan.selection.slot_ids.length || draft.some((id) => !plan.selection.slot_ids.includes(id))));
 
-  useUnsavedChanges(changed || busy, busy ? 'Сохранение записи ещё не подтверждено. Выйти со страницы?' : 'Изменения записи не сохранены. Выйти и отбросить их? Чтобы сохранить, нажмите «Отмена» и затем «Сохранить мой план».');
+  useUnsavedChanges(changed || busy || responseBusy, busy || responseBusy ? 'Сохранение записи ещё не подтверждено. Выйти со страницы?' : 'Изменения записи не сохранены. Выйти и отбросить их? Чтобы сохранить, нажмите «Отмена» и затем «Сохранить мой план».');
 
   const save = async (selection = draft) => {
-    if (registrationLocked || savePending.current || !plan || (selection.length === plan.selection.slot_ids.length && selection.every(id => plan.selection.slot_ids.includes(id)))) return;
+    if (registrationLocked || responseBusy || savePending.current || !plan || (selection.length === plan.selection.slot_ids.length && selection.every(id => plan.selection.slot_ids.includes(id)))) return;
     const saveScope = scope.current;
     savePending.current = true;
     setBusy(true);
@@ -195,15 +197,15 @@ export default function PlayerEventSlotDetail({
   const ratingEvening = normalizeEveningFormat(plan?.event.format || event.format) === 'RATING';
   const price = ratingEvening ? plan?.pricing?.rating_entry ?? plan?.event.price_per_game ?? plan?.slots[0]?.price ?? 0 : plan?.slots[0]?.price ?? 0;
   const requiredSlots = plan?.event.required_slots;
-  const selectionLocked = registrationLocked || busy;
+  const selectionLocked = registrationLocked || busy || responseBusy;
   const maxEveningPrice = Number(plan?.event.max_evening_price || 0);
   const hasBooking = Boolean(plan?.selection.slot_ids.length);
   const workspaceFirst = (plan?.event.status || event.status) === 'active' || (plan?.event.status || event.status) === 'completed';
-  const workspace = <PlayerEveningWorkspace eveningId={event.id} onOpenGame={(key, id) => { if (confirmPageLeave()) onOpenGame?.(key, id); }} onCanChangeSelection={(allowed) => setRegistrationLocked(!allowed)} refreshKey={workspaceRefreshKey} />;
+  const workspace = <PlayerEveningWorkspace eveningId={event.id} onOpenGame={(key, id) => { if (confirmPageLeave()) onOpenGame?.(key, id); }} onCanChangeSelection={(allowed) => setRegistrationLocked(!allowed)} refreshKey={workspaceRefreshKey} responseDisabled={changed || busy} onResponseBusyChange={setResponseBusy} onResponseChanged={() => { setSaved(false); void load(); onSaved(); }} />;
 
   const openedSlot = plan?.slots.find(slot => slot.id === openedSlotId);
   const enrollOpenedSlot = async (): Promise<boolean> => {
-    if (!openedSlot || !plan || busy || registrationLocked || changed) return false;
+    if (!openedSlot || !plan || busy || responseBusy || registrationLocked || changed) return false;
     if (plan.selection.slot_ids.includes(openedSlot.id)) return true;
     setBusy(true);
     try {
@@ -274,7 +276,7 @@ export default function PlayerEventSlotDetail({
             <section className="sticky top-16 z-20 mt-3 rounded-[24px] border border-white/10 bg-[#15171d] p-3 shadow-[0_14px_40px_rgba(0,0,0,0.22)]">
               <div className="flex items-center justify-between gap-3">
                 <div className="shrink-0"><div className="text-[11px] text-white/55">{countGames(draft.length)}</div><div className="text-lg font-semibold">{formatRubles(total)}</div></div>
-                <button disabled={busy || !changed || registrationLocked} type="button" onClick={() => { if (hasBooking && draft.length === 0) { setSaveError(null); setCancelOpen(true); } else void save(); }} className="min-h-12 flex-1 rounded-xl bg-white px-3 text-xs font-semibold text-black disabled:bg-white/[0.07] disabled:text-white/50">{registrationLocked ? 'Запись закрыта' : busy ? 'Сохраняю…' : changed ? draft.length ? 'Сохранить мой план' : 'Отменить запись' : 'Изменений нет'}</button>
+                <button disabled={busy || responseBusy || !changed || registrationLocked} type="button" onClick={() => { if (hasBooking && draft.length === 0) { setSaveError(null); setCancelOpen(true); } else void save(); }} className="min-h-12 flex-1 rounded-xl bg-white px-3 text-xs font-semibold text-black disabled:bg-white/[0.07] disabled:text-white/50">{registrationLocked ? 'Запись закрыта' : busy ? 'Сохраняю…' : changed ? draft.length ? 'Сохранить мой план' : 'Отменить запись' : 'Изменений нет'}</button>
               </div>
               {maxEveningPrice > 0 && plan.slots.filter((slot) => draft.includes(slot.id)).reduce((sum, slot) => sum + slot.price, 0) > total && (
                 <div className="mt-2 text-right text-[11px] text-emerald-200/60">Лимит клубного вечера применён: не больше {formatRubles(maxEveningPrice)}</div>

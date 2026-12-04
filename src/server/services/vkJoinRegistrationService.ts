@@ -1,3 +1,4 @@
+import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { isOpenEvening } from '../../lib/eveningStatus.ts';
 import crypto from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
@@ -113,10 +114,11 @@ export async function saveVkJoinResponse(db: DatabaseWrapper, eveningId: string,
   const participant = await db.get<any>(`
     SELECT * FROM evening_participants WHERE evening_id=? AND player_id=? LIMIT 1
   `, [eveningId, playerId]);
-  if (isParticipantResponseLockedAfterAttendance(participant)) {
+  if (isParticipantResponseLockedAfterAttendance(participant, evening.format)) {
     throw Object.assign(new Error('Явка уже отмечена. Изменить ответ после этого может только организатор.'), { statusCode: 409, code: 'attendance_locked' });
   }
-  const amountDue = ['going', 'late'].includes(responseStatus) ? Number(evening.default_price || 0) : 0;
+  const isCasual = normalizeEveningFormat(evening.format) === 'CASUAL';
+  const amountDue = !isCasual && ['going', 'late'].includes(responseStatus) ? Number(evening.default_price || 0) : 0;
 
   if (!participant) {
     await db.run(`
@@ -124,9 +126,9 @@ export async function saveVkJoinResponse(db: DatabaseWrapper, eveningId: string,
         id, evening_id, player_id, table_id, response_status, registration_status,
         attendance_status, arrival_status, payment_status, amount_due, amount_paid, notes,
         registered_at, confirmed_at, checked_in_at, created_at, updated_at
-      ) VALUES (?, ?, ?, NULL, ?, ?, 'pending', 'unknown', 'unpaid', ?, 0, NULL, ?, ?, NULL, ?, ?)
+      ) VALUES (?, ?, ?, NULL, ?, ?, 'pending', 'unknown', ?, ?, 0, NULL, ?, ?, NULL, ?, ?)
     `, [
-      crypto.randomUUID(), eveningId, playerId, responseStatus, responseStatus, amountDue, now,
+      crypto.randomUUID(), eveningId, playerId, responseStatus, responseStatus, isCasual ? 'waived' : 'unpaid', amountDue, now,
       ['going', 'late'].includes(responseStatus) ? now : null, now, now,
     ]);
     const created = await db.get<{ id: string }>('SELECT id FROM evening_participants WHERE evening_id=? AND player_id=? LIMIT 1', [eveningId, playerId]);
@@ -136,7 +138,7 @@ export async function saveVkJoinResponse(db: DatabaseWrapper, eveningId: string,
     }
   } else {
     await setParticipantResponse(db, String(participant.id), responseStatus, { byPlayer: true, source: 'vk_join' });
-    if (Number(participant.amount_paid || 0) === 0 && String(participant.payment_status || 'unpaid') === 'unpaid') {
+    if (!isCasual && Number(participant.amount_paid || 0) === 0 && String(participant.payment_status || 'unpaid') === 'unpaid') {
       await db.run('UPDATE evening_participants SET amount_due=?, updated_at=? WHERE id=?', [amountDue, now, participant.id]);
     }
   }

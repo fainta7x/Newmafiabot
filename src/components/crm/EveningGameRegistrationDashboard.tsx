@@ -76,7 +76,7 @@ const slotTime = (value: string) => new Date(value).toLocaleTimeString('ru-RU', 
   timeZone: 'Europe/Moscow',
 });
 
-const operational = (row: Row) => getEveningOperationalStatus({ ...row.participant, response_status: row.responseStatus });
+const operational = (row: Row) => getEveningOperationalStatus({ ...row.participant, response_status: row.responseStatus, registration_status: row.responseStatus });
 const isPresent = (row: Row) => operational(row) === 'present';
 const isExpected = (row: Row) => Boolean(row.participant && operational(row) === 'expected');
 const isWorking = (row: Row) => Boolean(row.participant && operational(row) !== 'declined');

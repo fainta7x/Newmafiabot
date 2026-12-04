@@ -12,10 +12,10 @@ describe('Telegram evening RSVP contracts', () => {
 
     expect(source).toContain("import { loadEveningSlotPlan } from '../services/eveningSlotPlanningService.ts';");
     expect(source).toContain("import { replacePlayerSlotSelection } from '../services/eveningSlotWritesService.ts';");
-    expect(source).toContain("if (responseStatus === 'going')");
-    expect(source).toContain('plan.slots.map((slot) => slot.id)');
-    expect(source).toContain("await replacePlayerSlotSelection(db, String(evening.id), String(player.id), [], { notifyOrganizer: false, source: 'telegram_quick_rsvp' });");
-    expect(source).toContain("await setParticipantResponse(db, String(participant.id), responseStatus as any, { source: 'telegram_quick_rsvp' });");
+    expect(source).toContain("const slotIds = responseStatus === 'going'");
+    expect(source).toContain(".slots.filter(slot => slot.status === 'open').map(slot => String(slot.id))");
+    expect(source).toContain("responseStatus === 'late' ? lateSlotIds : []");
+    expect(source).toContain("source: 'telegram_quick_rsvp', explicitResponse: responseStatus");
   });
 
   it('uses the actual player slot PUT endpoint when saving exact games', () => {

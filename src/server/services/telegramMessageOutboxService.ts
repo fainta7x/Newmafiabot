@@ -162,7 +162,11 @@ async function deliverOne(db: DatabaseWrapper, row: any, fetchImpl: typeof fetch
   if (messageKeysInFlight.has(key)) return { sent: 0, failed: 0 };
   messageKeysInFlight.add(key);
   try {
-    const current = await db.get<any>('SELECT status, retry_count FROM telegram_message_outbox WHERE message_key = ?', [key]);
+    // A batch may have been selected before another drain scheduled a retry.
+    // Re-check the due predicate under the per-message in-flight guard.
+    const current = await db.get<any>(`SELECT status, retry_count FROM telegram_message_outbox WHERE message_key = ?
+      AND status IN ('pending', 'failed') AND retry_count < ?
+      AND next_attempt_at IS NOT NULL AND datetime(next_attempt_at) <= datetime('now')`, [key, MAX_RETRIES]);
     if (!current || current.status === 'sent' || Number(current.retry_count || 0) >= MAX_RETRIES) return { sent: 0, failed: 0 };
     const attemptAt = nowIso();
     const cancellation = row.event_type === 'evening_cancelled' || row.event_type === 'evening_shortfall';
@@ -218,15 +222,15 @@ export async function expireStaleEveningNotices(db: DatabaseWrapper, table: 'tel
   const now = new Date().toISOString();
   // A read first: an UPDATE takes the write lock even when nothing matches, and this runs every few seconds.
   const stale = await db.get(
-    `SELECT 1 FROM ${table} WHERE status IN ('pending', 'failed') AND event_type IN ('evening_cancelled', 'evening_shortfall') AND created_at < ? LIMIT 1`,
-    [cutoff],
+    `SELECT 1 FROM ${table} WHERE status IN ('pending', 'failed') AND retry_count < ? AND event_type IN ('evening_cancelled', 'evening_shortfall') AND created_at < ? LIMIT 1`,
+    [maxRetries, cutoff],
   );
   if (!stale) return;
   await db.run(
     `UPDATE ${table}
         SET status = 'failed', retry_count = ?, last_error = 'Устарело: не отправлено после паузы публикаций', updated_at = ?
-      WHERE status IN ('pending', 'failed') AND event_type IN ('evening_cancelled', 'evening_shortfall') AND created_at < ?`,
-    [maxRetries, now, cutoff],
+      WHERE status IN ('pending', 'failed') AND retry_count < ? AND event_type IN ('evening_cancelled', 'evening_shortfall') AND created_at < ?`,
+    [maxRetries, now, maxRetries, cutoff],
   );
 }
 

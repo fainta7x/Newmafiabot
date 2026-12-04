@@ -44,7 +44,7 @@ const protocol = {
 const activePlayers = roleRu.map((role, index) => {
   const slot = index + 1;
   const black = role === 'Мафия' || role === 'Дон';
-  const killed = deathMode && slot === 2;
+  const killed = (deathMode || mode === 'exit-target') && slot === 2;
   return {
     slot_num: slot,
     user_id: slot,

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectKilledSeatTarget } from './support/killedSeatTarget.mjs';
 
 test('Live Game keeps compact proven mobile table geometry', async ({ page }, info) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -242,5 +243,17 @@ for (const width of [360, 1440]) {
     expect(actual.protocol.winner_team).toBe('red');
     expect(actual.live_seat_bindings).toHaveLength(10);
     expect(actual.player_results).toHaveLength(10);
+  });
+}
+
+for (const viewport of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  test(`Judge killed-seat target is centered and fully visible at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/e2e/tournament-live-game.html?mode=exit-target');
+    await page.getByRole('button', { name: 'Восстановить', exact: true }).click();
+    const card = page.locator('.evening-live-seatgrid .live-seat-card--grid[data-seat="2"][data-exit="killed"]');
+    await expectKilledSeatTarget(card);
+    await expect(page.locator('.live-seat-card[data-seat="1"]')).not.toHaveAttribute('data-exit', 'killed');
+    await card.screenshot({ path: info.outputPath(`judge-killed-seat-${viewport.width}.png`) });
   });
 }

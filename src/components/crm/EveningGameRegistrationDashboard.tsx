@@ -6,6 +6,7 @@ import { weeklyAnnouncementDueMs } from '../../lib/weeklyAnnouncementDue.ts';
 import { Check, MessageCircle, RefreshCw, Search } from 'lucide-react';
 import { api, type EveningParticipant } from '../../lib/api.ts';
 import { guestContactHref } from '../../lib/guestContact.ts';
+import { getEveningOperationalStatus } from '../../lib/eveningParticipantView.ts';
 import { getEveningResponse } from '../../lib/eveningResponse.ts';
 import { formatRubles } from '../../lib/formatRubleAmount.ts';
 import { appConfirm } from '../../lib/appConfirm.ts';
@@ -75,9 +76,12 @@ const slotTime = (value: string) => new Date(value).toLocaleTimeString('ru-RU', 
   timeZone: 'Europe/Moscow',
 });
 
-const isPresent = (row: Row) => row.participant?.attendance_status === 'attended' && !row.participant?.left_at;
-const isExpected = (row: Row) => row.state === 'games' && Boolean(row.participant && (row.participant.attendance_status || 'pending') === 'pending');
-const isWorking = (row: Row) => Boolean(row.participant && (row.state === 'games' || row.state === 'unknown' || (row.participant.attendance_status || 'pending') !== 'pending'));
+const operational = (row: Row) => getEveningOperationalStatus({ ...row.participant, response_status: row.responseStatus });
+const isPresent = (row: Row) => operational(row) === 'present';
+const isExpected = (row: Row) => Boolean(row.participant && operational(row) === 'expected');
+const isWorking = (row: Row) => Boolean(row.participant && operational(row) !== 'declined');
+const matchesResponseFilter = (row: Row, filter: RegistrationState, unified: boolean) => !unified ? row.state === filter : filter === 'games' ? ['expected','present'].includes(operational(row)) : operational(row) === filter;
+const operationalOrder = ['present','expected','thinking','unknown','declined','absent','left'];
 const attendanceLabel = (row: Row) => row.participant?.attendance_status === 'no_show' ? 'Не пришёл' : row.participant?.attendance_status === 'attended' ? (row.participant.left_at ? 'Ушёл' : 'На месте') : 'Явка не отмечена';
 
 export default function EveningGameRegistrationDashboard({ eveningId, refreshKey = 0, active = true, onChanged, unified = false, onOpenPlayerCard, onEditGuest }: { eveningId: string; refreshKey?: number; active?: boolean; onChanged?: () => void; unified?: boolean; onOpenPlayerCard?: (id: string) => void; onEditGuest?: (participant: EveningParticipant) => void }) {
@@ -193,7 +197,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
         };
       }).sort((a, b) => {
         const priority: Record<RegistrationState, number> = { unknown: 0, thinking: 1, games: 2, declined: 3 };
-        return priority[a.state] - priority[b.state] || a.nickname.localeCompare(b.nickname, 'ru');
+        return (unified ? operationalOrder.indexOf(operational(a)) - operationalOrder.indexOf(operational(b)) : priority[a.state] - priority[b.state]) || a.nickname.localeCompare(b.nickname, 'ru');
       });
 
       const dueMs = weeklyAnnouncementDueMs(String((evening as any).starts_at || ''));
@@ -222,28 +226,28 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
   }, [eveningId, refreshKey, active]);
 
   const counts = useMemo(() => ({
-    games: rows.filter((row) => row.state === 'games').length,
-    thinking: rows.filter((row) => row.state === 'thinking').length,
-    declined: rows.filter((row) => row.state === 'declined').length,
-    unknown: rows.filter((row) => row.state === 'unknown').length,
-  }), [rows]);
+    games: rows.filter(row => matchesResponseFilter(row, 'games', unified)).length,
+    thinking: rows.filter(row => matchesResponseFilter(row, 'thinking', unified)).length,
+    declined: rows.filter(row => matchesResponseFilter(row, 'declined', unified)).length,
+    unknown: rows.filter(row => matchesResponseFilter(row, 'unknown', unified)).length,
+  }), [rows, unified]);
 
-  const deliveryFailed = (row: Row) => row.eligibleNow && row.state === 'unknown' && !row.firstSentAt && row.deliveryStatus === 'failed';
+  const deliveryFailed = (row: Row) => row.eligibleNow && matchesResponseFilter(row, 'unknown', unified) && !row.firstSentAt && row.deliveryStatus === 'failed';
   const failedCount = rows.filter(deliveryFailed).length;
   const sentCount = rows.filter((row) => row.eligibleNow && Boolean(row.firstSentAt)).length;
-  const notSentCount = rows.filter((row) => row.eligibleNow && row.state === 'unknown' && !row.firstSentAt && row.deliveryStatus !== 'failed').length;
+  const notSentCount = rows.filter((row) => row.eligibleNow && matchesResponseFilter(row, 'unknown', unified) && !row.firstSentAt && row.deliveryStatus !== 'failed').length;
   const visibleRows = useMemo(() => rows.filter((row) => {
     const query = search.trim().toLocaleLowerCase('ru-RU');
     if (query && !row.nickname.toLocaleLowerCase('ru-RU').includes(query)) return false;
     if (deliveryFilter === 'delivery' && !deliveryFailed(row)) return false;
-    if (deliveryFilter === 'not_sent' && !(row.eligibleNow && row.state === 'unknown' && !row.firstSentAt && row.deliveryStatus !== 'failed')) return false;
+    if (deliveryFilter === 'not_sent' && !(row.eligibleNow && matchesResponseFilter(row, 'unknown', unified) && !row.firstSentAt && row.deliveryStatus !== 'failed')) return false;
     if (query && unified) return true;
     if (filter === 'working') return isWorking(row);
     if (filter === 'expected') return isExpected(row);
     if (filter === 'present') return isPresent(row);
     if (filter === 'absent') return row.participant?.attendance_status === 'no_show';
     if (filter === 'left') return Boolean(row.participant?.left_at);
-    return filter === 'all' || row.state === filter;
+    return filter === 'all' || matchesResponseFilter(row, filter, unified);
   }), [filter, deliveryFilter, rows, search, unified]);
 
   const chatUrlFor = (row: Row) => {
@@ -399,7 +403,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
     ...(unified ? [{ id: 'working' as const, label: 'Состав', count: rows.filter(isWorking).length }, { id: 'expected' as const, label: 'Ожидаем', count: rows.filter(isExpected).length }, { id: 'present' as const, label: 'На месте', count: rows.filter(isPresent).length }, { id: 'absent' as const, label: 'Не пришли', count: rows.filter(row => row.participant?.attendance_status === 'no_show').length }, { id: 'left' as const, label: 'Ушли', count: rows.filter(row => row.participant?.left_at).length }] : []),
     { id: 'unknown', label: 'Нет ответа', count: counts.unknown },
     { id: 'thinking', label: 'Думают', count: counts.thinking },
-    { id: 'games', label: 'Идут', count: counts.games },
+    { id: 'games', label: unified ? 'Идут / на месте' : 'Идут', count: counts.games },
     { id: 'declined', label: 'Не будут', count: counts.declined },
     { id: 'all', label: 'Все', count: rows.length },
   ];
@@ -466,9 +470,9 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
               <div className="min-w-0 flex-1">
                 {unified && row.participant && (row.isGuest ? onEditGuest && !readonly : onOpenPlayerCard) ? <button type="button" className="block min-h-11 max-w-full break-words text-left text-[13px] font-bold text-text-primary" onClick={() => row.isGuest ? onEditGuest?.(row.participant!) : onOpenPlayerCard?.(row.playerId)}>{row.nickname}{row.isGuest ? ' · гость' : ''}</button> : <strong className="block truncate text-[13px] font-bold text-text-primary">{row.nickname}</strong>}
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <span className={`rounded-[7px] px-2 py-1 text-[11px] font-semibold ${row.state === 'games' ? 'bg-success-soft text-success' : row.state === 'declined' ? 'bg-danger-soft text-danger' : row.state === 'unknown' ? 'bg-warning-soft text-warning' : 'bg-surface-1 text-text-secondary'}`}>{row.responseStatus === 'late' ? 'Придёт позже' : STATE_LABELS[row.state]}</span>
+                  {unified && row.participant && ['present','left','absent'].includes(operational(row)) ? <span className={`rounded-[7px] px-2 py-1 text-[12px] font-bold ${isPresent(row) ? 'bg-success-soft text-success' : operational(row) === 'absent' ? 'bg-danger-soft text-danger' : 'bg-surface-1 text-text-secondary'}`}>{attendanceLabel(row)}</span> : <span className={`rounded-[7px] px-2 py-1 text-[11px] font-semibold ${row.state === 'games' ? 'bg-success-soft text-success' : row.state === 'declined' ? 'bg-danger-soft text-danger' : row.state === 'unknown' ? 'bg-warning-soft text-warning' : 'bg-surface-1 text-text-secondary'}`}>{row.responseStatus === 'late' ? 'Придёт позже' : unified && operational(row) === 'expected' ? 'Ожидаем' : STATE_LABELS[row.state]}</span>}
                   {showDelivery ? <span className={`text-[11px] ${deliveryFailed(row) ? 'text-danger' : 'text-text-muted'}`}>{deliveryLabel(row)}</span> : null}
-                  {unified && row.participant ? <span className={`text-[12px] font-semibold ${isPresent(row) ? 'text-success' : row.participant.attendance_status === 'no_show' ? 'text-danger' : 'text-text-secondary'}`}>{attendanceLabel(row)}</span> : null}
+                  {unified && row.participant ? <span className="text-[11px] text-text-muted">{['present','left','absent'].includes(operational(row)) ? `Ответ: ${row.responseStatus === 'late' ? 'Придёт позже' : STATE_LABELS[row.state]}` : attendanceLabel(row)}</span> : null}
                 </div>
                 {showDelivery && row.lastDeliveryError && deliveryFailed(row) ? <p className="mt-1 break-words text-[11px] text-danger">Причина: {row.lastDeliveryError}</p> : null}
                 {row.slots.length ? <p className="mt-1 text-[11px] text-text-muted">{unified ? 'План игр:' : 'Игры:'} {row.slots.map((slot) => `${slot.slot_number} (${slotTime(slot.starts_at)})`).join(' · ')}</p> : null}
@@ -492,7 +496,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
               <div className="space-y-1">
                 {([
                   ['going', 'Иду', 'На весь вечер'], ['late', 'Приду позже', 'Точные игры можно выбрать отдельно'],
-                  ['thinking', 'Пока думаю', 'Решение ещё не принято'], ['declined', 'Не иду', 'Не учитывать в сборе'],
+                  ['thinking', 'Пока думаю', 'Решение ещё не принято'], ['declined', 'Не иду', 'Отменить предварительный план, не явку'],
                   ['unanswered', 'Нет ответа', 'Сбросить записанный ответ'],
                 ] as const).map(([status, label, hint]) => <button key={status} type="button" aria-label={label} aria-pressed={row.responseStatus === status} disabled={busy || readonly} onClick={() => void setStatus(row, status)} className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left disabled:opacity-40 ${row.responseStatus === status ? 'bg-accent/10 text-accent' : 'text-text-secondary hover:bg-surface-2'}`}>
                   <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${row.responseStatus === status ? 'border-accent bg-accent text-white' : 'border-border-soft'}`}>{row.responseStatus === status && <Check className="h-3.5 w-3.5" />}</span>

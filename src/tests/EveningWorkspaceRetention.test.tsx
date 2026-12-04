@@ -7,7 +7,8 @@ import { EveningWorkspace } from '../components/crm/EveningWorkspace.tsx';
 vi.mock('../components/crm/EveningHeaderBar.tsx', () => ({ EveningHeaderBar: () => null }));
 vi.mock('../components/crm/EveningNextStepBanner.tsx', () => ({ default: () => null }));
 vi.mock('../components/crm/EveningGamesView.tsx', () => ({ EveningGamesView: () => null }));
-vi.mock('../components/crm/EveningManagementView.tsx', () => ({ EveningManagementView: () => null }));
+vi.mock('../components/crm/EveningStaffCard.tsx', () => ({ default: () => null }));
+vi.mock('../components/crm/EveningPaymentsPanel.tsx', () => ({ default: () => null }));
 function Screen({ label, eveningId, active, refreshKey }: any) {
   const [value, setValue] = useState('');
   const [loads, setLoads] = useState(0);
@@ -20,15 +21,19 @@ afterEach(cleanup);
 it('retains the visited route and answers while refreshing only the active view', async () => {
   render(<EveningWorkspace eveningId="one" onBack={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'route' }), { target: { value: 'opened-stage' } });
-  fireEvent.click(screen.getByRole('button', { name: /^Участники/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Вечер/ }));
   fireEvent.change(screen.getByRole('textbox', { name: 'answers' }), { target: { value: 'nickname' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Оплата' }));
+  expect(screen.queryByRole('textbox', { name: 'answers' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Участники' }));
+  expect((screen.getByRole('textbox', { name: 'answers' }) as HTMLInputElement).value).toBe('nickname');
   fireEvent.click(screen.getByRole('button', { name: /^Маршрут/ }));
   expect((screen.getByRole('textbox', { name: 'route' }) as HTMLInputElement).value).toBe('opened-stage');
   expect(screen.queryByRole('textbox', { name: 'answers' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /^Участники/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Вечер/ }));
   expect((screen.getByRole('textbox', { name: 'answers' }) as HTMLInputElement).value).toBe('nickname');
   fireEvent(window, new Event(APP_DATA_CHANGED));
-  await waitFor(() => expect(screen.getByText('answers:one:3')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('answers:one:4')).toBeTruthy());
   expect(screen.getByText('route:one:2')).toBeTruthy();
 });
 it('never retains another evening’s draft values', () => {

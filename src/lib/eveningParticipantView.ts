@@ -9,6 +9,7 @@ export type EveningParticipantViewInput = {
   registration_status?: unknown;
   attendance_status?: unknown;
   arrival_status?: unknown;
+  left_at?: unknown;
 };
 
 /**
@@ -28,3 +29,14 @@ export const isInOrganizerWorkingRoster = (participant: EveningParticipantViewIn
  */
 export const needsEveningCloseoutAttendance = (participant: EveningParticipantViewInput): boolean =>
   participant.attendance_status === 'pending' && isAttendingResponse(participant);
+
+/** Operational status is factual first; the invitation answer stays unchanged. */
+export type EveningOperationalStatus = 'present' | 'left' | 'absent' | 'expected' | 'thinking' | 'declined' | 'unknown';
+export const getEveningOperationalStatus = (participant: EveningParticipantViewInput): EveningOperationalStatus => {
+  if (participant.attendance_status === 'attended') return participant.left_at ? 'left' : 'present';
+  if (participant.attendance_status === 'no_show') return 'absent';
+  const answer = getEveningResponse(participant);
+  if (answer === 'going' || answer === 'late') return 'expected';
+  if (answer === 'thinking' || answer === 'declined') return answer;
+  return 'unknown';
+};

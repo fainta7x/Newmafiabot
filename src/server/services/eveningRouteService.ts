@@ -3,6 +3,7 @@ import type { DatabaseWrapper } from '../../db/index.ts';
 import { loadEveningPeople } from './eveningPeopleService.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { getEveningResponse } from '../../lib/eveningResponse.ts';
+import { getEveningOperationalStatus } from '../../lib/eveningParticipantView.ts';
 import { isUnfinishedEveningGame } from './eveningCloseoutService.ts';
 import { loadAnnouncementOverview } from './eveningAnnouncementTrackingService.ts';
 import { loadGatheredPost } from './eveningGatheredPostService.ts';
@@ -69,11 +70,6 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
   const format = normalizeEveningFormat(evening.format);
 
   const participants = await loadEveningPeople(db, eveningId, true);
-  const answers = { going: 0, late: 0, thinking: 0, declined: 0, unanswered: 0 };
-  for (const participant of participants) {
-    const answer = getEveningResponse(participant) as keyof typeof answers;
-    if (answer in answers) answers[answer] += 1; else answers.unanswered += 1;
-  }
   const rosterParticipants = participants.filter((person) => !person.is_staff_only);
   const attended = rosterParticipants.filter((item: any) => item.attendance_status === 'attended').length;
   const pendingExpected = rosterParticipants.filter((item: any) => ['going', 'late'].includes(getEveningResponse(item)) && item.attendance_status === 'pending').length;
@@ -139,16 +135,23 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
     { id: 'invites', title: 'Личная рассылка анонса', detail: invitesSent ? `Доставлено: ${invitesSent}` : 'Пока не отправлена', status: invitesSent ? 'done' : published ? 'attention' : 'todo', target: 'participants' },
   );
 
-  const coming = answers.going + answers.late;
-  // «Молчат» is everyone invited who has not answered, not only players already in the roster.
+  const present = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'present').length;
+  const left = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'left').length;
+  const absent = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'absent').length;
+  const coming = present + pendingExpected;
+  const thinking = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'thinking').length;
+  const declined = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'declined').length;
+  // Actual arrival/departure/absence is not an unanswered invitation. Keep raw
+  // mailing history unchanged; the operational route excludes resolved people.
   const overview = await loadAnnouncementOverview(db, eveningId).catch(() => null);
-  const silent = overview ? Number(overview.summary.unanswered || 0) + Number(overview.summary.not_sent || 0) + Number(overview.summary.failed || 0) : answers.unanswered;
+  const resolvedIds = new Set(rosterParticipants.filter(item => ['present','left','absent'].includes(getEveningOperationalStatus(item))).map(item => String(item.player_id || '')));
+  const silent = overview ? overview.players.filter((p: any) => p.eligible_now && ['unanswered','failed','not_sent'].includes(p.attention_status) && !resolvedIds.has(String(p.id))).length : rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'unknown').length;
   const todayPost = await loadTodayPost(db, eveningId);
   // The organizer's own decision to play (the «Сегодня играем» post went out, or «Не публикуем») settles the gathering (owner, 2026-10-02).
   const decidedToPlay = Boolean((todayPost as any).telegram_status === 'published' || (todayPost as any).vk_status === 'published' || todayPost.skipped_at);
   steps.gather.push(
     // «Думаю» is an answer too: the step is done once nobody is silent (owner, 2026-10-02).
-    { id: 'answers', title: 'Ответы игроков', detail: `Идут: ${coming} · думают: ${answers.thinking} · не идут: ${answers.declined} · молчат: ${silent}`, status: (assembled || decidedToPlay || (slots.length > 0 && fullSlots.length >= neededSlots)) ? 'done' : silent ? 'attention' : coming + answers.thinking + answers.declined ? 'done' : 'todo', target: 'participants' },
+    { id: 'answers', title: 'Участники вечера', detail: `Идут: ${coming} (ожидаем: ${pendingExpected}, на месте: ${present}) · ушли: ${left} · не пришли: ${absent} · думают: ${thinking} · не идут: ${declined} · молчат: ${silent}`, status: (assembled || decidedToPlay || (slots.length > 0 && fullSlots.length >= neededSlots)) ? 'done' : silent ? 'attention' : coming + thinking + declined + left + absent ? 'done' : 'todo', target: 'participants' },
     {
       id: 'shortfall',
       title: !slots.length ? 'Набор на игры' : assembled ? `Вечер собран: ${fullSlots.length} из ${slots.length} ${russianPlural(slots.length, 'игры', 'игр', 'игр')} набраны` : decidedToPlay ? `Играем: набрано ${fullSlots.length} из ${neededSlots} игр, решение организатора` : `Недобор: набрано ${fullSlots.length} из ${neededSlots} нужных игр`,
@@ -216,7 +219,7 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
           ? { id: 'gathered', title: 'Пост «Мы собрались» пропущен', detail: 'Можно выложить позже', status: 'attention', action: 'gathered_post' }
           // Owner, 2026-10-12: the photo is taken once the evening is running (best before the 2nd–3rd game), not before it, and it does not hold the games.
           : { id: 'gathered', title: 'Пост «Мы собрались»', detail: games.length ? 'Фото в Telegram и ВК — сделайте, пока все за столами' : 'Фото в Telegram и ВК — лучше перед 2–3-й игрой; игры от него не зависят', status: evening.status === 'active' && games.length ? 'attention' : 'info', action: evening.status === 'active' ? 'gathered_post' : undefined },
-    { id: 'attendance', title: 'Отметить пришедших', detail: `Пришли: ${attended}${pendingExpected ? ` · ждём ещё ${players(pendingExpected)}` : ''}`, status: attended && !pendingExpected ? 'done' : attended ? 'attention' : 'todo', target: 'participants' },
+    { id: 'attendance', title: 'Отметить пришедших', detail: `Пришли: ${attended} · на месте: ${present} · ушли: ${left}${pendingExpected ? ` · ждём ещё ${players(pendingExpected)}` : ''}`, status: attended && !pendingExpected ? 'done' : attended ? 'attention' : 'todo', target: 'participants' },
     { id: 'play', title: 'Игры вечера', detail: games.length ? `Сыграно: ${games.length - unfinishedGames}${unfinishedGames ? ` · идут/не завершены: ${unfinishedGames}` : ''}` : 'Ещё не начаты', status: games.length && !unfinishedGames ? 'done' : games.length ? 'attention' : 'todo', target: 'games' },
   );
 

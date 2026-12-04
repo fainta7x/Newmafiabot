@@ -34,6 +34,28 @@ const setup = (failDelivery = false) => {
 };
 
 describe('one organizer response and delivery worklist', () => {
+  it('counts a walk-in as present instead of unanswered and preserves a departed visit', async () => {
+    setup();
+    vi.spyOn(api, 'getEvening').mockResolvedValue({ id:'evening-1', status:'active', participants: [
+      { id:'ep-p-failed', player_id:'p-failed', nickname:'Не доставлено Ирина', response_status:'unanswered', attendance_status:'attended' },
+      { id:'ep-p-going', player_id:'p-going', nickname:'Будет Антон', response_status:'going', attendance_status:'attended', left_at:'2026-12-04T20:00:00Z' },
+      { id:'ep-p-thinking', player_id:'p-thinking', nickname:'Думает Пётр', response_status:'going', attendance_status:'pending' },
+    ] } as any);
+    render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
+    const walkin = await screen.findByTestId('evening-answer-row-p-failed');
+    expect(within(walkin).getByText('На месте')).toBeDefined();
+    expect(within(walkin).getByText('Ответ: Нет ответа')).toBeDefined();
+    expect(screen.getByRole('button',{name:'1 На месте'})).toBeDefined();
+    expect(screen.getByRole('button',{name:'1 Ожидаем'})).toBeDefined();
+    fireEvent.click(screen.getByRole('button',{name:/Другие фильтры/}));
+    expect(screen.getByRole('button',{name:'2 Идут / на месте'})).toBeDefined();
+    fireEvent.click(screen.getByRole('button',{name:'1 Ушли'}));
+    expect(screen.getByTestId('evening-answer-row-p-going')).toBeDefined();
+    expect(screen.queryByTestId('evening-answer-row-p-failed')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'1 Нет ответа'}));
+    expect(screen.getByTestId('evening-answer-row-p-unsent')).toBeDefined();
+    expect(screen.queryByTestId('evening-answer-row-p-failed')).toBeNull();
+  });
   it('keeps the main work filters immediately available and remembers a collapsed secondary filter', async () => {
     setup();
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
@@ -105,7 +127,7 @@ describe('one organizer response and delivery worklist', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Все$/ }));
     const guest = await screen.findByTestId('evening-answer-row-guest:g1');
     fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
-    expect(within(guest).getByText('Идёт')).toBeDefined();
+    expect(within(guest).getByText('Ожидаем')).toBeDefined();
     expect(within(guest).getByText('Гость · записан организатором')).toBeDefined();
     expect(within(guest).getByText(/План игр: 1 /)).toBeDefined();
     expect(within(guest).getByRole('link', { name: 'Написать Екатерина' }).getAttribute('href')).toBe('https://vk.com/kitten64');

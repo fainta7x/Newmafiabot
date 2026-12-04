@@ -23,7 +23,7 @@ for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: width === 360 ? 640 : 713 });
     await page.goto('/e2e/crm-evening-roster.html');
     // Follow the real navigation to the unified roster, then isolate the expected players.
-    await page.getByRole('button', { name: 'Участники', exact: true }).click();
+    await page.getByRole('button', { name: 'Вечер', exact: true }).click();
     await page.getByRole('button', { name: /^\d+ Ожидаем$/ }).click();
     const arrive = page.getByRole('button', { name: 'Пришёл', exact: true });
     await expect(arrive).toBeVisible();

@@ -8,7 +8,10 @@ const answer = (body: string, status = 200) => vi.stubGlobal('fetch', vi.fn(() =
 
 describe('«Продолжить игру» offers only a real server copy', () => {
   it('an empty or foreign answer starts the game as usual', async () => {
-    for (const body of ['null', '{}', '<!doctype html>']) {
+    for (const body of ['null', '{}', '<!doctype html>',
+      JSON.stringify({ session: '{"phase":"day_speeches"}', saved_at: '2026-11-03T18:00:00.000Z' }),
+      JSON.stringify({ session: JSON.stringify({ phase: 'day_speeches', activePlayers: [], sessionKey: 'tournament:other' }), saved_at: '2026-11-03T18:00:00.000Z', revision: 'r2' }),
+    ]) {
       answer(body);
       render(<LiveGameContinueGate gameKey="tournament:7" enabled><div>Игра</div></LiveGameContinueGate>);
       await waitFor(() => expect(screen.getByText('Игра')).toBeDefined());
@@ -18,7 +21,7 @@ describe('«Продолжить игру» offers only a real server copy', () 
   });
 
   it('a copy with a session is offered', async () => {
-    answer(JSON.stringify({ session: '{"phase":"day_speeches"}', saved_at: '2026-11-03T18:00:00.000Z' }));
+    answer(JSON.stringify({ session: JSON.stringify({ phase: 'day_speeches', activePlayers: [], sessionKey: 'tournament:7' }), saved_at: '2026-11-03T18:00:00.000Z', revision: 'r1' }));
     render(<LiveGameContinueGate gameKey="tournament:7" enabled><div>Игра</div></LiveGameContinueGate>);
     await waitFor(() => expect(screen.getByText(/Найдена незавершённая игра/)).toBeDefined());
   });

@@ -1,5 +1,5 @@
 import { organizerHeaders } from './organizerAuth.ts';
-import { readJsonResponse } from './requestJson.ts';
+import { readJsonResponse, RequestJsonError } from './requestJson.ts';
 import { clubLiveDeathProtocolKey, clubLiveEvidenceKey, clubLiveProtocolNotesKey, clubLiveSessionKey, LEGACY_LIVE_SESSION_KEY } from './liveClubSession.ts';
 import { parseGameKey, type GameKey } from '../shared/game.ts';
 
@@ -71,11 +71,35 @@ export const writeLiveGameCheckpoint = (key: GameKey, checkpoint: LiveGameCheckp
 
 const url = (key: GameKey) => `/api/live-checkpoints/${encodeURIComponent(key)}`;
 
+// Unlike legacy JSON callers, a checkpoint must never treat an empty or
+// malformed successful HTTP response as a confirmed save or restorable copy.
+const validRevision = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= 100;
+
 export const liveGameCheckpointApi = {
-  save: async (key: GameKey, checkpoint: LiveGameCheckpointPayload, expectedRevision: string | null = null) => readJsonResponse<{ ok: true; revision: string }>(await fetch(url(key), {
-    method: 'PUT', credentials: 'include', signal: AbortSignal.timeout(12_000), headers: { ...organizerHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ...checkpoint, expected_revision: expectedRevision }),
-  }), 'Не удалось сохранить игру на сервере'),
-  load: async (key: GameKey) => readJsonResponse<ServerLiveGameCheckpoint>(await fetch(url(key), {
-    credentials: 'include', signal: AbortSignal.timeout(12_000), headers: organizerHeaders(),
-  }), 'Сохранения игры на сервере нет'),
+  save: async (key: GameKey, checkpoint: LiveGameCheckpointPayload, expectedRevision: string | null = null) => {
+    const response = await fetch(url(key), {
+      method: 'PUT', credentials: 'include', signal: AbortSignal.timeout(12_000), headers: { ...organizerHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ...checkpoint, expected_revision: expectedRevision }),
+    });
+    const answer = await readJsonResponse<{ ok: true; revision: string }>(response, 'Не удалось сохранить игру на сервере');
+    if (answer?.ok !== true || !validRevision(answer.revision)) {
+      throw new RequestJsonError('Сервер не подтвердил сохранение игры', response.status);
+    }
+    return answer;
+  },
+  load: async (key: GameKey) => {
+    const response = await fetch(url(key), {
+      credentials: 'include', signal: AbortSignal.timeout(12_000), headers: organizerHeaders(),
+    });
+    const copy = await readJsonResponse<ServerLiveGameCheckpoint>(response, 'Сохранения игры на сервере нет');
+    let session: any;
+    try { session = typeof copy?.session === 'string' ? JSON.parse(copy.session) : null; } catch { session = null; }
+    if (!copy || !validRevision(copy.revision) || typeof copy.saved_at !== 'string'
+      || !session?.phase || session.phase === 'setup' || !Array.isArray(session.activePlayers)
+      || (key.startsWith('tournament:') && session.sessionKey !== key)
+      || [copy.evidence, copy.death_protocols, copy.notes].some(value => value != null && typeof value !== 'string')) {
+      throw new RequestJsonError('Сервер вернул некорректную копию игры', response.status);
+    }
+    return copy;
+  },
 };

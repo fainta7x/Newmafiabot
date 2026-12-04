@@ -30,7 +30,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
   onSectionChange,
 }) => {
   const [section, setSection] = useState<EveningSection>(initialAddOpen ? 'participants' : initialSection);
-  const [visited, setVisited] = useState({ eveningId, route: initialSection === 'overview', answers: initialSection === 'participants' });
+  const [visited, setVisited] = useState({ eveningId, route: initialSection === 'overview', answers: initialAddOpen || initialSection === 'participants' });
   const [headerKey, setHeaderKey] = useState(0);
   const [eveningStatus, setEveningStatus] = useState<string | null>(null);
   useEffect(() => {
@@ -43,7 +43,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
 
   useEffect(() => {
     setSection(initialAddOpen ? 'participants' : initialSection);
-    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || initialSection === 'overview', answers: (current.eveningId === eveningId && current.answers) || initialSection === 'participants' }));
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || initialSection === 'overview', answers: (current.eveningId === eveningId && current.answers) || initialAddOpen || initialSection === 'participants' }));
   }, [eveningId, initialAddOpen, initialSection]);
 
   const openSection = (next: EveningSection) => {
@@ -79,7 +79,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
                 type="button"
                 onClick={() => openSection(tab.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[10px] px-1 text-[13px] font-semibold leading-tight transition-colors sm:flex-row sm:gap-1.5 sm:text-[14px] ${active ? 'bg-accent text-white' : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'}`}
+                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[10px] px-0.5 text-[12px] font-semibold leading-tight transition-colors sm:flex-row sm:gap-1.5 sm:text-[14px] ${active ? 'bg-accent text-white' : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'}`}
               >
                 {tab.icon}
                 <span className="truncate sm:hidden">{tab.mobileLabel}</span><span className="hidden truncate sm:inline">{tab.label}</span>

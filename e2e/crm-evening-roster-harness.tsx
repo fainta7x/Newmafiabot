@@ -17,7 +17,7 @@ const participants = [
 ] as any[];
 
 const players = [
-  { id: 'bogdan', nickname: 'Богдан' }, { id: 'matroskina', nickname: 'Матроскина' }, { id: 'pristan', nickname: 'Пристань' }, { id: 'vid', nickname: 'Вид' }, { id: 'manual', nickname: 'Ручной Игрок С Очень Длинным Ником' },
+  { id: 'bogdan', nickname: 'Богдан' }, { id: 'matroskina', nickname: 'Матроскина' }, { id: 'pristan', nickname: 'Пристань' }, { id: 'vid', nickname: 'Вид' }, { id: 'manual', nickname: 'Ручной Игрок С Очень Длинным Ником' }, { id: 'visitor', nickname: 'Иногородний игрок', from_other_city: 1, game_level: 'club', club_stage: 'CLUB_PLAYER' },
 ] as any[];
 
 const getEveningFixture = () => ({
@@ -28,7 +28,12 @@ api.getEvening = async () => getEveningFixture();
 api.updateParticipant = async (participantId: string, data: any) => {
   const participant = participants.find((item) => item.id === participantId);
   if (!participant) throw new Error('Participant not found');
-  Object.assign(participant, data, { updated_at: new Date().toISOString() });
+  const { attendance_fact: fact, left, ...rest } = data;
+  Object.assign(participant, rest, { updated_at: new Date().toISOString() });
+  if (fact === 'attended_on_time' || fact === 'attended_late') { participant.attendance_status = 'attended'; participant.arrival_status = fact === 'attended_late' ? 'late' : 'on_time'; }
+  else if (fact === 'pending' || fact === 'no_show') { participant.attendance_status = fact; participant.arrival_status = 'unknown'; }
+  if (left !== undefined) participant.left_at = left ? new Date().toISOString() : null;
+  if (data.response_status) participant.registration_status = data.response_status;
   return { ...participant } as any;
 };
 api.bulkUpdateParticipants = async (_eveningId: string, updates: any[]) => {

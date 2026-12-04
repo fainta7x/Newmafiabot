@@ -21,11 +21,11 @@ for (const width of [360, 390]) {
       await page.goto('/e2e/crm-evening-roster.html');
       await page.evaluate(() => document.fonts.ready);
       const roster = page.getByTestId('evening-active-roster');
+      const answers = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Участники вечера', exact: true }) }).last();
       const nav = page.getByRole('navigation', { name: 'Рабочие разделы вечера' });
-      await expect(roster).toBeVisible();
+      await expect(nav).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Организатор вечера' })).not.toBeVisible();
-      await expect(roster.getByTestId('evening-active-row-ep-pristan')).toHaveCount(0);
-      await expect(nav.getByRole('button', { name: 'Состав', exact: true })).toBeVisible();
+      await expect(nav.getByRole('button', { name: 'Состав', exact: true })).toHaveCount(0);
       await expect(nav.getByRole('button', { name: 'Оплата', exact: true })).toBeVisible();
       await expect(nav.getByRole('button', { name: 'Ещё', exact: true })).toBeVisible();
       await expect(nav.getByRole('button', { name: 'Задачи', exact: true })).toHaveCount(0);
@@ -34,19 +34,21 @@ for (const width of [360, 390]) {
       await expect(nav.getByRole('button', { name: 'Задачи', exact: true })).toBeVisible();
       await expect(nav.getByRole('button', { name: 'Столы', exact: true })).toBeVisible();
       await expect(nav.getByRole('button', { name: 'Закрытие', exact: true })).toBeVisible();
-      await nav.getByRole('button', { name: 'Состав', exact: true }).click();
+      await page.getByRole('button', { name: 'Участники', exact: true }).click();
+      await expect(roster).toBeVisible();
+      await expect(answers.getByTestId('evening-answer-row-pristan')).toHaveCount(0);
       await expectNoHorizontalOverflow(page, 'roster');
       await attachViewport(page, testInfo, `crm-active-roster-${width}.png`);
 
-      await roster.getByRole('button', { name: '1 Ожидаем', exact: true }).click();
-      await expect(roster.getByTestId('evening-active-row-ep-bogdan')).toBeVisible();
-      await expect(roster.getByTestId('evening-active-row-ep-vid')).toHaveCount(0);
-      await roster.getByRole('textbox', { name: 'Найти участника вечера' }).fill('ВИД');
-      await expect(roster.getByTestId('evening-active-row-ep-vid')).toBeVisible();
-      await roster.getByRole('button', { name: 'Очистить поиск' }).click();
-      await expect(roster.getByRole('button', { name: '1 Ожидаем', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await roster.getByRole('button', { name: 'Пришёл', exact: true }).click();
-      await expect(roster.getByText('Все участники уже пришли.')).toBeVisible();
+      await answers.getByRole('button', { name: '1 Ожидаем', exact: true }).click();
+      await expect(answers.getByTestId('evening-answer-row-bogdan')).toBeVisible();
+      await expect(answers.getByTestId('evening-answer-row-vid')).toHaveCount(0);
+      await answers.getByRole('textbox', { name: 'Найти игрока', exact: true }).fill('ВИД');
+      await expect(answers.getByTestId('evening-answer-row-vid')).toBeVisible();
+      await answers.getByRole('textbox', { name: 'Найти игрока', exact: true }).fill('');
+      await expect(answers.getByRole('button', { name: '1 Ожидаем', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await answers.getByTestId('evening-answer-row-bogdan').getByRole('button', { name: 'Пришёл', exact: true }).click();
+      await expect(answers.getByText('Все ожидаемые игроки сверены.')).toBeVisible();
 
       await roster.getByRole('button', { name: 'Добавить игрока на вечер' }).click();
       const sheet = page.getByRole('dialog', { name: 'Добавить в состав вечера' });
@@ -60,18 +62,39 @@ for (const width of [360, 390]) {
       await sheet.getByRole('button', { name: 'Добавить в состав · 1', exact: true }).click();
       // The manually added player is arrived, so open the matching filter before inspecting them.
       await expect(sheet).not.toBeVisible();
-      await roster.getByRole('button', { name: /^\d+ Пришли$/, exact: true }).click();
-      const manualRow = roster.getByTestId('evening-active-row-ep-manual');
+      await answers.getByRole('button', { name: /^\d+ На месте$/, exact: true }).click();
+      const manualRow = answers.getByTestId('evening-answer-row-manual');
       await expect(manualRow).toBeVisible();
-      await expect(manualRow).toContainText('В составе');
-      // Owner, 2026-11-02: a player added by hand at the evening is there; the answer (here none) stays as it was.
-      await expect(manualRow).toContainText('Ответ: Нет ответа');
-      await expect(manualRow).toContainText('Явка: на месте');
+      // An explicit arrival leaves the original answer unchanged.
+      await expect(manualRow).toContainText('Нет ответа');
+      await expect(manualRow).toContainText('На месте');
       const manualBody = await page.evaluate(() => JSON.parse(document.body.dataset.bulkParticipantBody || '{}'));
       expect(manualBody.response_status).toBe('unanswered');
       expect(manualBody.registration_status).toBe('invited');
       await attachViewport(page, testInfo, `crm-manual-rsvp-${width}.png`);
 
+      // A different player is booked in advance, not marked as arrived, even during the evening.
+      await roster.getByRole('button', { name: 'Добавить игрока на вечер' }).click();
+      await sheet.getByRole('button', { name: 'Записать заранее', exact: true }).click();
+      await sheet.getByRole('button', { name: /Иногородний игрок/ }).click();
+      await sheet.getByRole('button', { name: 'Добавить в состав · 1', exact: true }).click();
+      await expect(sheet).not.toBeVisible();
+      await answers.getByRole('button', { name: '1 Ожидаем', exact: true }).click();
+      const visitor = answers.getByTestId('evening-answer-row-visitor');
+      await expect(visitor).toContainText('Идёт');
+      await expect(visitor).toContainText('Явка не отмечена');
+      await expect(visitor.getByRole('button', { name: 'Пришёл', exact: true })).toBeVisible();
+      // Arrival can be corrected in the same list, with RSVP unchanged.
+      await visitor.getByRole('button', { name: 'Пришёл', exact: true }).click();
+      await answers.getByRole('button', { name: /^\d+ На месте$/, exact: true }).click();
+      await visitor.getByRole('button', { name: /^Явка/ }).click();
+      await visitor.getByRole('button', { name: 'Снять отметку', exact: true }).click();
+      await answers.getByRole('button', { name: '1 Ожидаем', exact: true }).click();
+      await expect(visitor).toContainText('Идёт');
+      await expect(visitor).toContainText('Явка не отмечена');
+      await expectNoHorizontalOverflow(page, 'unified participants');
+      await attachViewport(page, testInfo, `crm-advance-booking-${width}.png`);
+      await page.getByRole('button', { name: 'Вечер', exact: true }).click();
       await nav.getByRole('button', { name: 'Оплата', exact: true }).click();
       const payments = page.getByTestId('evening-payments-panel');
       await expect(payments).toBeVisible();

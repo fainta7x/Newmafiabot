@@ -76,7 +76,7 @@ const slotTime = (value: string) => new Date(value).toLocaleTimeString('ru-RU', 
 });
 
 const isPresent = (row: Row) => row.participant?.attendance_status === 'attended' && !row.participant?.left_at;
-const isExpected = (row: Row) => row.state === 'games' && (!row.participant || row.participant.attendance_status === 'pending');
+const isExpected = (row: Row) => row.state === 'games' && Boolean(row.participant && (row.participant.attendance_status || 'pending') === 'pending');
 const isWorking = (row: Row) => Boolean(row.participant && (row.state === 'games' || row.state === 'unknown' || row.participant.attendance_status !== 'pending'));
 const attendanceLabel = (row: Row) => row.participant?.attendance_status === 'no_show' ? 'Не пришёл' : row.participant?.attendance_status === 'attended' ? (row.participant.left_at ? 'Ушёл' : 'На месте') : 'Явка не отмечена';
 
@@ -426,7 +426,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
       </div>
 
       <div className="mt-3" role="group" aria-label="Фильтр по ответу">
-        <p className="mb-2 text-[12px] font-semibold text-text-secondary">Ответ игрока</p>
+        <p className="mb-2 text-[12px] font-semibold text-text-secondary">{unified ? 'Ответ и явка' : 'Ответ игрока'}</p>
         <div className="flex flex-wrap gap-1.5">
           {filterItems.map((item) => <button key={item.id} type="button" aria-label={`${item.count} ${item.label}`} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-11 rounded-[10px] px-3 text-[12px] font-semibold ${filter === item.id ? 'bg-accent text-white' : 'bg-surface-2 text-text-secondary'}`}>{item.label} <span className="ml-1 opacity-70">{item.count}</span></button>)}
         </div>
@@ -457,14 +457,14 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
           return <div key={row.playerId} data-testid={`evening-answer-row-${row.playerId}`} className="rounded-[13px] bg-surface-2 p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                {unified && row.participant && (row.isGuest ? onEditGuest && !readonly : onOpenPlayerCard) ? <button type="button" className="block min-h-11 max-w-full truncate text-left text-[13px] font-bold text-text-primary" onClick={() => row.isGuest ? onEditGuest?.(row.participant!) : onOpenPlayerCard?.(row.playerId)}>{row.nickname}{row.isGuest ? ' · гость' : ''}</button> : <strong className="block truncate text-[13px] font-bold text-text-primary">{row.nickname}</strong>}
+                {unified && row.participant && (row.isGuest ? onEditGuest && !readonly : onOpenPlayerCard) ? <button type="button" className="block min-h-11 max-w-full break-words text-left text-[13px] font-bold text-text-primary" onClick={() => row.isGuest ? onEditGuest?.(row.participant!) : onOpenPlayerCard?.(row.playerId)}>{row.nickname}{row.isGuest ? ' · гость' : ''}</button> : <strong className="block truncate text-[13px] font-bold text-text-primary">{row.nickname}</strong>}
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <span className={`rounded-[7px] px-2 py-1 text-[11px] font-semibold ${row.state === 'games' ? 'bg-success-soft text-success' : row.state === 'declined' ? 'bg-danger-soft text-danger' : row.state === 'unknown' ? 'bg-warning-soft text-warning' : 'bg-surface-1 text-text-secondary'}`}>{row.responseStatus === 'late' ? 'Придёт позже' : STATE_LABELS[row.state]}</span>
                   {showDelivery ? <span className={`text-[11px] ${deliveryFailed(row) ? 'text-danger' : 'text-text-muted'}`}>{deliveryLabel(row)}</span> : null}
                   {unified && row.participant ? <span className={`text-[12px] font-semibold ${isPresent(row) ? 'text-success' : row.participant.attendance_status === 'no_show' ? 'text-danger' : 'text-text-secondary'}`}>{attendanceLabel(row)}</span> : null}
                 </div>
                 {showDelivery && row.lastDeliveryError && deliveryFailed(row) ? <p className="mt-1 break-words text-[11px] text-danger">Причина: {row.lastDeliveryError}</p> : null}
-                {row.slots.length ? <p className="mt-1 text-[11px] text-text-muted">Игры: {row.slots.map((slot) => `${slot.slot_number} (${slotTime(slot.starts_at)})`).join(' · ')}</p> : null}
+                {row.slots.length ? <p className="mt-1 text-[11px] text-text-muted">{unified ? 'План игр:' : 'Игры:'} {row.slots.map((slot) => `${slot.slot_number} (${slotTime(slot.starts_at)})`).join(' · ')}</p> : null}
               </div>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2">
@@ -521,7 +521,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
             </div> : null}
           </div>;
         })}
-        {!visibleRows.length ? <p className="py-5 text-center text-[12px] text-text-muted">{search.trim() ? 'По запросу никого не найдено.' : 'В этой группе пока никого.'}</p> : null}
+        {!visibleRows.length ? <p className="py-5 text-center text-[12px] text-text-muted">{search.trim() ? 'По запросу никого не найдено.' : filter === 'expected' ? 'Все ожидаемые игроки сверены.' : 'В этой группе пока никого.'}</p> : null}
       </div> : null}
     </section>
   );

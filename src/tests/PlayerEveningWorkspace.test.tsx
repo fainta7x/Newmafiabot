@@ -55,7 +55,7 @@ describe('PlayerEveningWorkspace', () => {
     });
     render(<PlayerEveningWorkspace eveningId="eve" />);
     fireEvent.click(await screen.findByRole('button',{name:/Ответ: Пока нет записи/}));
-    fireEvent.click(screen.getByRole('button',{name:'Иду',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:/^Иду$/}));
     await screen.findByRole('button',{name:/Ответ: Иду/});
     expect(screen.getByText('Присутствие отмечено')).toBeTruthy();
     expect(send).toHaveBeenCalledWith('/api/player/evenings/eve/respond',expect.objectContaining({method:'POST',body:JSON.stringify({response_status:'going'})}));

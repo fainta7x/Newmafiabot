@@ -138,7 +138,9 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
   const present = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'present').length;
   const left = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'left').length;
   const absent = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'absent').length;
-  const coming = present + pendingExpected;
+  // A separately assigned judge is included once in gathering, not in attendance blockers.
+  const staffOnly = participants.filter(person => person.is_staff_only && getEveningOperationalStatus(person) === 'expected').length;
+  const coming = present + pendingExpected + staffOnly;
   const thinking = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'thinking').length;
   const declined = rosterParticipants.filter(item => getEveningOperationalStatus(item) === 'declined').length;
   // Actual arrival/departure/absence is not an unanswered invitation. Keep raw
@@ -151,7 +153,7 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
   const decidedToPlay = Boolean((todayPost as any).telegram_status === 'published' || (todayPost as any).vk_status === 'published' || todayPost.skipped_at);
   steps.gather.push(
     // «Думаю» is an answer too: the step is done once nobody is silent (owner, 2026-10-02).
-    { id: 'answers', title: 'Участники вечера', detail: `Идут: ${coming} (ожидаем: ${pendingExpected}, на месте: ${present}) · ушли: ${left} · не пришли: ${absent} · думают: ${thinking} · не идут: ${declined} · молчат: ${silent}`, status: (assembled || decidedToPlay || (slots.length > 0 && fullSlots.length >= neededSlots)) ? 'done' : silent ? 'attention' : coming + thinking + declined + left + absent ? 'done' : 'todo', target: 'participants' },
+    { id: 'answers', title: 'Участники вечера', detail: `Идут: ${coming} (ожидаем: ${pendingExpected}, на месте: ${present}${staffOnly ? `, назначен судья: ${staffOnly}` : ''}) · ушли: ${left} · не пришли: ${absent} · думают: ${thinking} · не идут: ${declined} · молчат: ${silent}`, status: (assembled || decidedToPlay || (slots.length > 0 && fullSlots.length >= neededSlots)) ? 'done' : silent ? 'attention' : coming + thinking + declined + left + absent ? 'done' : 'todo', target: 'participants' },
     {
       id: 'shortfall',
       title: !slots.length ? 'Набор на игры' : assembled ? `Вечер собран: ${fullSlots.length} из ${slots.length} ${russianPlural(slots.length, 'игры', 'игр', 'игр')} набраны` : decidedToPlay ? `Играем: набрано ${fullSlots.length} из ${neededSlots} игр, решение организатора` : `Недобор: набрано ${fullSlots.length} из ${neededSlots} нужных игр`,

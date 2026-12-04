@@ -19,6 +19,7 @@ export async function ensureEveningSeatingSchema(db: DatabaseWrapper): Promise<v
       player_id TEXT NOT NULL REFERENCES players(id),
       locked INTEGER NOT NULL DEFAULT 1,
       started INTEGER NOT NULL DEFAULT 0,
+      requested_starts_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       UNIQUE(evening_id, slot_id, table_id, seat_number),
@@ -27,6 +28,13 @@ export async function ensureEveningSeatingSchema(db: DatabaseWrapper): Promise<v
     CREATE INDEX IF NOT EXISTS idx_evening_seat_plans_player
       ON evening_seat_plans(evening_id, player_id);
   `);
+  const columns = await db.all<{name:string}>('PRAGMA table_info(evening_seat_plans)');
+  if (!columns.some(column => column.name === 'requested_starts_at')) {
+    try { await db.run('ALTER TABLE evening_seat_plans ADD COLUMN requested_starts_at TEXT'); }
+    catch (error) {
+      if (!(await db.all<{name:string}>('PRAGMA table_info(evening_seat_plans)')).some(column => column.name === 'requested_starts_at')) throw error;
+    }
+  }
 }
 
 /** Return the same plan to a player and CRM; player reads are filtered server-side. */
@@ -67,7 +75,7 @@ export async function saveEveningSeatBooking(
       assertPlayerSelfRegistration(player, evening.format);
     }
     if ((await eveningJudgeId(tx, eveningId)) === playerId) fail('Судья вечера не занимает место игрока за столом');
-    const slot = await tx.get<any>('SELECT id, slot_number, status FROM evening_game_slots WHERE id = ? AND evening_id = ?', [input.slotId, eveningId]);
+    const slot = await tx.get<any>('SELECT id, slot_number, status, starts_at FROM evening_game_slots WHERE id = ? AND evening_id = ?', [input.slotId, eveningId]);
     if (!slot || slot.status !== 'open') fail('Игра недоступна', 409);
     const table = await tx.get<any>('SELECT id, capacity FROM evening_tables WHERE id = ? AND evening_id = ?', [input.tableId, eveningId]);
     if (!table) fail('Стол не принадлежит этому вечеру', 400);
@@ -110,13 +118,13 @@ export async function saveEveningSeatBooking(
     }
     const now = new Date().toISOString();
     if (prior) {
-      await tx.run('UPDATE evening_seat_plans SET table_id=?, seat_number=?, locked=1, updated_at=? WHERE id=?',
-        [input.tableId, input.seat, now, prior.id]);
+      await tx.run('UPDATE evening_seat_plans SET table_id=?, seat_number=?, locked=1, requested_starts_at=COALESCE(requested_starts_at,?), updated_at=? WHERE id=?',
+        [input.tableId, input.seat, slot.starts_at, now, prior.id]);
     } else {
       await tx.run(`INSERT INTO evening_seat_plans
-        (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,1,0,?,?)`,
-        [randomUUID(),eveningId,input.slotId,input.tableId,input.seat,playerId,now,now]);
+        (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,requested_starts_at,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,1,0,?,?,?)`,
+        [randomUUID(),eveningId,input.slotId,input.tableId,input.seat,playerId,slot.starts_at,now,now]);
     }
     return { saved: true, warnings, displacedPlayerId: generatedOccupant ? String(generatedOccupant.player_id) : null };
     });

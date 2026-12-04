@@ -64,6 +64,24 @@ describe('published evening reschedule notices', () => {
     expect(sendVk).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps public correction explicitly skipped, including retries of failed personal delivery',async()=>{
+    db=createDatabaseConnection(':memory:');
+    const now=new Date().toISOString();
+    await db.run("INSERT INTO game_evenings (id,title,starts_at,timezone,format,status,capacity,default_price,created_at,updated_at) VALUES ('move-one','Клубная пятница','2026-10-16T21:00:00+03:00','Europe/Moscow','CASUAL','published',20,100,?,?)",[now,now]);
+    await db.run("INSERT INTO players (id,nickname,created_at,updated_at) VALUES ('p1','Игрок',?,?)",[now,now]);
+    await db.run("INSERT INTO evening_participants (id,evening_id,player_id,registration_status,response_status,attendance_status,payment_status,created_at,updated_at) VALUES ('ep1','move-one','p1','going','going','pending','waived',?,?)",[now,now]);
+    vi.mocked(queuePersonalNotification).mockRejectedValueOnce(new Error('temporary queue failure'));
+    const result=await notifyEveningRescheduled(db,'move-one','2026-10-16T20:00:00+03:00','2026-10-16T21:00:00+03:00',undefined,{publishPost:false});
+    expect(result).toMatchObject({changed:true,telegram:'skipped',vk:'skipped'});
+    expect(await loadLatestEveningRescheduleNotice(db,'move-one')).toMatchObject({telegram_status:'skipped',vk_status:'skipped',personal_status:'failed'});
+    await retryEveningRescheduleNotice(db,'move-one');
+    await retryEveningRescheduleNotice(db,'move-one');
+    expect(await loadLatestEveningRescheduleNotice(db,'move-one')).toMatchObject({telegram_status:'skipped',vk_status:'skipped',personal_status:'queued'});
+    expect(queuePersonalNotification).toHaveBeenCalledTimes(2);
+    expect(sendTelegram).not.toHaveBeenCalled();
+    expect(sendVk).not.toHaveBeenCalled();
+  });
+
   it('plain-language notice names both Moscow-local times', () => {
     const text = buildEveningRescheduleText('Пятница', '2026-10-16T21:00:00+03:00', '2026-10-17T19:00:00+03:00');
     expect(text).toContain('21:00');

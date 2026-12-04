@@ -114,7 +114,7 @@ export async function importLegacyPublicationHolds(db: DatabaseWrapper) {
           await hold('club:'+row.post_key,row.evening_id||row.game_id||'',row.kind,row.post_key.includes('-vk:')?'vk':'telegram','До обновления: проверьте исходный канал',row.last_error||'Исход отправки до обновления не подтверждён');
           await tx.run("UPDATE club_result_posts SET status='uncertain' WHERE post_key=?",[row.post_key]);
         } else if(source==='evening_reschedule_notices') {
-          for(const channel of ['telegram','vk'])if(['failed','sending','uncertain'].includes(row[channel+'_status']) || (row.sending_until && row[channel+'_status']!=='published'))
+          for(const channel of ['telegram','vk'])if(['failed','sending','uncertain'].includes(row[channel+'_status']) || (row.sending_until && !['published','skipped'].includes(row[channel+'_status'])))
             await hold(`reschedule:${row.id}:${channel}`,row.evening_id,'reschedule',channel,'До обновления: проверьте исходный канал',`Перенос вечера: ${row.old_starts_at} → ${row.new_starts_at}`);
         } else if(source.startsWith('evening_')) {
           const kind=source==='evening_today_posts'?'today':'cancel';

@@ -144,7 +144,7 @@ export async function loadPlayerEveningWorkspace(db: any, eveningId: string, vie
       arrival_status: String(self?.arrival_status || 'unknown'),
       attendance_status: String(self?.attendance_status || 'pending'),
       table_id: self?.table_id ? String(self.table_id) : null,
-      can_change_selection: !isCompleted && String(self?.attendance_status || 'pending') === 'pending',
+      can_change_selection: !isCompleted && (String(evening.format) === 'CASUAL' || String(evening.format) === 'STANDARD' || String(self?.attendance_status || 'pending') === 'pending'),
     },
     roster,
     tables: tableRows.map((row: any) => ({

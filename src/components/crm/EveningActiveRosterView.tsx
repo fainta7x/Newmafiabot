@@ -37,6 +37,8 @@ export default function EveningActiveRosterView({
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [showAdd, setShowAdd] = useState(initialAddOpen);
   const [addMode, setAddMode] = useState<AddMode>('players');
+  const [addIntent, setAddIntent] = useState<'booking' | 'arrival' | null>(null);
+  const arrivalMode = addIntent === 'arrival' || (addIntent === null && evening?.status === 'active');
   const [addSearch, setAddSearch] = useState('');
   const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>([]);
   const [guest, setGuest] = useState<GuestDraft>({ ...EMPTY_GUEST });
@@ -99,15 +101,15 @@ export default function EveningActiveRosterView({
   // Only people who are in the working roster are hidden from the picker. Those who answered
   // «Не буду»/«Пока думаю» or were marked «не пришёл» stay addable and are brought back to the roster.
   const existingPlayerIds = useMemo(
-    () => new Set(participants.map((participant) => String(participant.player_id))),
-    [participants],
+    () => new Set(participants.filter(p => arrivalMode ? p.attendance_status === 'attended' : ['going', 'late'].includes(getEveningResponse(p))).map(p => String(p.player_id))),
+    [participants, arrivalMode],
   );
   const inactiveByPlayerId = useMemo(() => {
     const map = new Map<string, EveningParticipant>();
-    (evening?.participants || []).filter((participant) => !isActiveEveningParticipant(participant))
+    (evening?.participants || []).filter((participant) => !existingPlayerIds.has(String(participant.player_id)))
       .forEach((participant) => map.set(String(participant.player_id), participant));
     return map;
-  }, [evening]);
+  }, [evening, existingPlayerIds]);
   const availablePlayers = useMemo(() => {
     const query = addSearch.trim().toLocaleLowerCase('ru-RU');
     return allPlayers
@@ -192,18 +194,19 @@ export default function EveningActiveRosterView({
           body: JSON.stringify({
             player_ids: freshIds,
             table_id: null,
-            response_status: 'unanswered',
-            registration_status: 'invited',
+            response_status: arrivalMode ? 'unanswered' : 'going',
+            registration_status: arrivalMode ? 'invited' : 'going',
             amount_due: evening.default_price,
           }),
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body?.error || body?.details || 'Не удалось добавить игроков');
         const added = (Array.isArray(body?.participants) ? body.participants : []) as EveningParticipant[];
-        await markArrived(added.filter((participant) => freshIds.includes(String(participant.player_id))).map((participant) => participant.id));
+        if (arrivalMode) await markArrived(added.filter((participant) => freshIds.includes(String(participant.player_id))).map((participant) => participant.id));
       }
       // Those who came back keep their answer: only the attendance is set.
-      await markArrived(revived.map((participant) => participant.id));
+      if (arrivalMode) await markArrived(revived.map((participant) => participant.id));
+      else for (const participant of revived) await api.updateParticipant(participant.id, { response_status: 'going' });
       setSelectedPlayerIds([]);
       setAddSearch('');
       setShowAdd(false);
@@ -241,12 +244,12 @@ export default function EveningActiveRosterView({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ player_ids: [created.id], table_id: null, response_status: 'unanswered', registration_status: 'invited', amount_due: evening.default_price }),
+        body: JSON.stringify({ player_ids: [created.id], table_id: null, response_status: arrivalMode ? 'unanswered' : 'going', registration_status: arrivalMode ? 'invited' : 'going', amount_due: evening.default_price }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body?.error || body?.details || 'Профиль создан, но добавить в состав не удалось — найдите его в списке игроков');
       const added = (Array.isArray(body?.participants) ? body.participants : []) as EveningParticipant[];
-      await markArrived(added.filter((participant) => String(participant.player_id) === String(created.id)).map((participant) => participant.id));
+      if (arrivalMode) await markArrived(added.filter((participant) => String(participant.player_id) === String(created.id)).map((participant) => participant.id));
       setNewPlayer({ nickname: '', telegram: '', phone: '' });
       setShowAdd(false);
       await load(true);
@@ -350,7 +353,7 @@ export default function EveningActiveRosterView({
       open={showAdd}
       onClose={() => setShowAdd(false)}
       title="Добавить в состав вечера"
-      subtitle={addMode === 'guest' ? 'Гость записывается без профиля: имя и способ связи с ним сохраняются на этом вечере.' : addMode === 'new' ? 'Создаётся настоящий профиль игрока (с рейтингом и историей игр) и сразу добавляется в состав. Достаточно никнейма.' : 'Добавление в состав не ставит ответ «Иду». Ответ игрока останется «Нет ответа», пока он сам не ответит.'}
+      subtitle={addMode === 'guest' ? 'Гость записывается без профиля: имя и способ связи с ним сохраняются на этом вечере.' : addMode === 'new' ? 'Создаётся настоящий профиль игрока (с рейтингом и историей игр) и сразу добавляется в состав. Достаточно никнейма.' : arrivalMode ? 'Фиксируем фактический приход, не меняя предыдущий ответ.' : 'Записываем на вечер заранее, без отметки прихода.'}
       widthClass="sm:max-w-lg"
       footer={addMode === 'new'
         ? <button type="button" disabled={!newPlayer.nickname.trim() || adding} onClick={() => void addNewPlayer()} className="min-h-12 w-full rounded-[13px] bg-accent text-[14px] font-bold text-white disabled:opacity-40">{adding ? 'Создаём…' : 'Создать профиль и добавить'}</button>
@@ -364,6 +367,7 @@ export default function EveningActiveRosterView({
           <button type="button" data-testid="roster-add-mode-new" onClick={() => setAddMode('new')} className={`min-h-11 rounded-[10px] text-[14px] font-bold ${addMode === 'new' ? 'bg-surface-1 text-text-primary' : 'text-text-secondary'}`}>Новый игрок</button>
           <button type="button" onClick={() => setAddMode('guest')} className={`min-h-11 rounded-[10px] text-[14px] font-bold ${addMode === 'guest' ? 'bg-surface-1 text-text-primary' : 'text-text-secondary'}`}>Гость без профиля</button>
         </div>
+        {addMode !== 'guest' ? <div role="group" aria-label="Что сделать" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1"><button type="button" aria-pressed={!arrivalMode} onClick={() => { setAddIntent('booking'); setSelectedPlayerIds([]); }} className={`min-h-11 rounded-lg px-2 text-sm ${!arrivalMode ? 'bg-surface-1 font-bold' : 'text-text-secondary'}`}>Записать заранее</button><button type="button" aria-pressed={arrivalMode} onClick={() => { setAddIntent('arrival'); setSelectedPlayerIds([]); }} className={`min-h-11 rounded-lg px-2 text-sm ${arrivalMode ? 'bg-surface-1 font-bold' : 'text-text-secondary'}`}>Пришёл без записи</button></div> : null}
         {addMode === 'players' ? <>
           <div className="relative"><Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" /><input value={addSearch} onChange={(event) => setAddSearch(event.target.value)} placeholder="Найти игрока" className="mobile-field !pl-12" /></div>
           <div className="max-h-[48dvh] overflow-y-auto rounded-[14px] border border-border-soft bg-surface-1">

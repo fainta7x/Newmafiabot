@@ -43,6 +43,7 @@ export type PlayerEveningWorkspaceData = {
   score: { red: number; black: number; completed: number; running: number };
 };
 const attendanceLabel = (person: Person) => {
+  if (person.attendance_status === 'no_show') return 'Не пришёл';
   if (person.attendance_status === 'attended') return 'На месте';
   if (person.response_status === 'late') return 'Опаздывает';
   if (person.response_status === 'going') return 'Идёт';

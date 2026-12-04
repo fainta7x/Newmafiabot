@@ -84,6 +84,21 @@ describe('player evening slot route hotfix', () => {
     expect(reselected.body.selection.games).toBe(1);
   });
 
+  it('allows an approved out-of-town club player to edit a regular evening plan without changing recorded attendance or RSVP', async () => {
+    await db.run("UPDATE players SET from_other_city=1, club_role='guest' WHERE id='slot-player'");
+    const loaded = await request(app).get('/api/player/evenings/slot-evening/slots').set(auth());
+    expect(loaded.status).toBe(200);
+    const ids = loaded.body.slots.map((slot: any) => slot.id);
+    expect(ids.length).toBeGreaterThan(1);
+    const first = await request(app).put('/api/player/evenings/slot-evening/slots').set(auth()).send({ slot_ids: ids });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    await db.run("UPDATE evening_participants SET attendance_status='attended',arrival_status='on_time' WHERE evening_id='slot-evening' AND player_id='slot-player'");
+    const changed = await request(app).put('/api/player/evenings/slot-evening/slots').set(auth()).send({ slot_ids: [ids[1]] });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body.selection.slot_ids).toEqual([ids[1]]);
+    expect(await db.get("SELECT attendance_status,arrival_status,response_status,amount_due FROM evening_participants WHERE evening_id='slot-evening' AND player_id='slot-player'")).toMatchObject({ attendance_status: 'attended', arrival_status: 'on_time', response_status: 'going', amount_due: 0 });
+  });
+
   it('returns player-auth errors from the mounted route instead of the API catch-all 404', async () => {
     const response = await request(app).get('/api/player/evenings/slot-evening/slots');
     expect(response.status).toBe(401);

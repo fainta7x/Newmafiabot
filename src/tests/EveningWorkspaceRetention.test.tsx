@@ -20,12 +20,12 @@ afterEach(cleanup);
 it('retains the visited route and answers while refreshing only the active view', async () => {
   render(<EveningWorkspace eveningId="one" onBack={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'route' }), { target: { value: 'opened-stage' } });
-  fireEvent.click(screen.getByRole('button', { name: /^Ответы/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Участники/ }));
   fireEvent.change(screen.getByRole('textbox', { name: 'answers' }), { target: { value: 'nickname' } });
   fireEvent.click(screen.getByRole('button', { name: /^Маршрут/ }));
   expect((screen.getByRole('textbox', { name: 'route' }) as HTMLInputElement).value).toBe('opened-stage');
   expect(screen.queryByRole('textbox', { name: 'answers' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /^Ответы/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Участники/ }));
   expect((screen.getByRole('textbox', { name: 'answers' }) as HTMLInputElement).value).toBe('nickname');
   fireEvent(window, new Event(APP_DATA_CHANGED));
   await waitFor(() => expect(screen.getByText('answers:one:3')).toBeTruthy());

@@ -1,4 +1,5 @@
 import { organizerHeaders } from './organizerAuth.ts';
+import type { EveningAttendanceFact } from './eveningResponse.ts';
 import type { GameExitType, RemovalReason } from '../shared/gameExit.ts';
 import { clearScreenCache } from './screenCache.ts';
 
@@ -363,6 +364,7 @@ export interface EveningParticipant {
   lifecycle_status: string;
   elo: number;
   registration_status: EveningRegistrationStatus;
+  attendance_fact?: EveningAttendanceFact;
   attendance_status: 'pending' | 'attended' | 'no_show';
   arrival_status: 'unknown' | 'on_time' | 'late';
   payment_status: 'unpaid' | 'partial' | 'paid' | 'waived';

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import EveningInviteAudienceManager from './EveningInviteAudienceManager.tsx';
 import EveningGameRegistrationDashboard from './EveningGameRegistrationDashboard.tsx';
+import EveningActiveRosterView from './EveningActiveRosterView.tsx';
+import type { EveningParticipant } from '../../lib/api.ts';
 
 interface EveningParticipantsViewProps {
   eveningId: string;
@@ -13,15 +15,17 @@ interface EveningParticipantsViewProps {
   onInitialAddHandled?: () => void;
 }
 
-export const EveningParticipantsView: React.FC<EveningParticipantsViewProps> = ({ eveningId, active = true, refreshKey: parentRefreshKey = 0 }) => {
+export const EveningParticipantsView: React.FC<EveningParticipantsViewProps> = ({ eveningId, active = true, refreshKey: parentRefreshKey = 0, initialAddOpen, onInitialAddHandled, onOpenPlayerCard }) => {
   const [refreshKey, setRefreshKey] = useState(0);
   const [showAudience, setShowAudience] = useState(false);
+  const [guestEdit, setGuestEdit] = useState<EveningParticipant | null>(null);
   const refresh = () => setRefreshKey((value) => value + 1);
 
   return (
     <div className="min-w-0 space-y-4 overflow-x-hidden">
 
-      <EveningGameRegistrationDashboard active={active} eveningId={eveningId} refreshKey={refreshKey + parentRefreshKey} onChanged={refresh} />
+      {active ? <EveningActiveRosterView eveningId={eveningId} controlsOnly initialAddOpen={initialAddOpen} onInitialAddHandled={onInitialAddHandled} onChanged={refresh} guestEdit={guestEdit} onGuestEditHandled={() => setGuestEdit(null)} /> : null}
+      <EveningGameRegistrationDashboard unified active={active} eveningId={eveningId} refreshKey={refreshKey + parentRefreshKey} onChanged={refresh} onOpenPlayerCard={onOpenPlayerCard} onEditGuest={setGuestEdit} />
 
       <section className="overflow-hidden rounded-[16px] border border-border-soft bg-surface-1">
         <button

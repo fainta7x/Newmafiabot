@@ -17,6 +17,7 @@ interface EveningManagementViewProps {
   initialPane?: OperationsPane;
   onEveningChanged?: () => void;
   onOpenGames?: () => void;
+  onOpenParticipants?: () => void;
 }
 
 type OperationsPane = 'work' | 'roster' | 'payments' | 'tasks' | 'tables' | 'closeout';
@@ -47,8 +48,9 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
   initialPane,
   onEveningChanged,
   onOpenGames,
+  onOpenParticipants,
 }) => {
-  const [pane, setPane] = useState<VisiblePane>(initialAddOpen ? 'roster' : normalizePane(initialPane));
+  const [pane, setPane] = useState<VisiblePane>(initialAddOpen ? 'roster' : normalizePane(initialPane ?? (onOpenParticipants ? 'payments' : undefined)));
   const [openRosterAdd, setOpenRosterAdd] = useState(initialAddOpen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [paymentsFilter, setPaymentsFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
@@ -60,7 +62,7 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
       setMoreOpen(false);
       return;
     }
-    setPane(normalizePane(initialPane));
+    setPane(normalizePane(initialPane ?? (onOpenParticipants ? 'payments' : undefined)));
     setMoreOpen(false);
   }, [initialAddOpen, initialPane, eveningId]);
 
@@ -74,8 +76,8 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
   return (
     <div className="space-y-3">
       <nav aria-label="Рабочие разделы вечера" className="rounded-[14px] border border-border-soft bg-surface-1 p-1">
-        <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1">
-          {primaryPanes.map((item) => (
+        <div className={`grid ${onOpenParticipants ? 'grid-cols-[1fr_1fr_auto]' : 'grid-cols-[1fr_1fr_1fr_auto]'} gap-1`}>
+          {primaryPanes.filter(item => !onOpenParticipants || item.id !== 'roster').map((item) => (
             <button
               key={item.id}
               type="button"
@@ -128,8 +130,8 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
 
       {pane === 'payments' ? <EveningPaymentsPanel key={paymentsFilter} eveningId={eveningId} initialFilter={paymentsFilter} /> : null}
       {pane === 'tasks' ? <EveningOrganizerTasksPanel eveningId={eveningId} /> : null}
-      {pane === 'tables' ? <EveningTablesView eveningId={eveningId} onBack={() => setPane('roster')} /> : null}
-      {pane === 'closeout' ? <EveningCloseoutPanel onOpenGames={onOpenGames} eveningId={eveningId} onSettled={onEveningChanged} onOpen={(target) => { setPaymentsFilter(target.filter || 'all'); setPane(target.pane); }} /> : null}
+      {pane === 'tables' ? <EveningTablesView eveningId={eveningId} onBack={() => setPane(onOpenParticipants ? 'payments' : 'roster')} /> : null}
+      {pane === 'closeout' ? <EveningCloseoutPanel onOpenParticipants={onOpenParticipants} onOpenGames={onOpenGames} eveningId={eveningId} onSettled={onEveningChanged} onOpen={(target) => { if (target.pane === 'roster' && onOpenParticipants) { onOpenParticipants(); return; } setPaymentsFilter(target.filter || 'all'); setPane(target.pane); }} /> : null}
     </div>
   );
 };

@@ -7,7 +7,7 @@ import {
   ensureSlotsForEvening,
   loadEveningSlotPlan,
 } from './eveningSlotPlanningService.ts';
-import { setParticipantResponse } from './eveningParticipantState.ts';
+import { releaseUnselectedEveningSeats, setParticipantResponse } from './eveningParticipantState.ts';
 import { isEditableEvening } from '../../lib/eveningStatus.ts';
 
 export async function replaceOrganizerPlayerSlotSelection(
@@ -50,7 +50,7 @@ export async function replaceOrganizerPlayerSlotSelection(
     const current = await tx.get<any>('SELECT status,settled_at FROM game_evenings WHERE id=?', [eveningId]);
     if (!isEditableEvening(current)) throw Object.assign(new Error('Вечер закрыт или отменён'), { statusCode: 409 });
     let participant = await tx.get<any>(
-      'SELECT id, amount_due, amount_paid, payment_status FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1',
+      'SELECT id, response_status, attendance_status, amount_due, amount_paid, payment_status FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1',
       [eveningId, playerId],
     );
 
@@ -100,7 +100,12 @@ export async function replaceOrganizerPlayerSlotSelection(
         [estimate, paymentStatus, now, participant.id],
       );
     }
-    await setParticipantResponse(tx, String(participant.id), slotIds.length ? 'going' : 'declined', { source: 'organizer_slots' });
+    if (isCasual && participant.attendance_status && participant.attendance_status !== 'pending') {
+      await releaseUnselectedEveningSeats(tx, eveningId, playerId);
+    } else {
+      const answer = slotIds.length ? (participant.response_status === 'late' ? 'late' : 'going') : (isCasual && participant.response_status !== 'declined' ? 'unanswered' : 'declined');
+      await setParticipantResponse(tx, String(participant.id), answer, { source: 'organizer_slots', preserveSlotSelection: slotIds.length > 0 });
+    }
   });
 
   return loadEveningSlotPlan(db, eveningId, playerId);

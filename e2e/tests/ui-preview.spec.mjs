@@ -7,6 +7,8 @@ test('preview switches real screens and mobile dimensions without external reque
   });
   await page.goto('/preview/index.html');
   const frame = page.frameLocator('#app');
+  await frame.getByRole('button', { name: 'Участники', exact: true }).click();
+  await expect(frame.getByRole('heading', { name: 'Участники вечера', exact: true })).toBeVisible();
   await expect(frame.getByTestId('evening-active-roster')).toBeVisible();
   await page.getByLabel('Размер').selectOption('360,640');
   await expect(page.locator('#app')).toHaveCSS('width', '360px');
@@ -15,6 +17,8 @@ test('preview switches real screens and mobile dimensions without external reque
   await page.getByLabel('Экран').selectOption('player-cabinet');
   await expect(frame.locator('#root')).not.toBeEmpty();
   await page.getByLabel('Экран').selectOption('crm-evening-roster');
+  await frame.getByRole('button', { name: 'Участники', exact: true }).click();
+  await expect(frame.getByRole('heading', { name: 'Участники вечера', exact: true })).toBeVisible();
   await expect(frame.getByTestId('evening-active-roster')).toBeVisible();
   await expect(page.locator('#revision')).toContainText('Код:');
   expect(externalRequests).toEqual([]);

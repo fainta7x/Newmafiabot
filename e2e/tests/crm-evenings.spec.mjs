@@ -44,7 +44,10 @@ test.describe('Organizer events mobile workflow', () => {
     // The rest of the week is one list under the nearest evening.
     await expect(current.getByTestId('crm-week-events')).toContainText('Вечер для новичков');
     await expect(current.getByTestId('crm-events-stale-drafts')).toContainText('Черновики требуют решения');
-    await expect(page.getByTestId('crm-evening-later')).toHaveCount(0);
+    // The existing format priority puts the next club evening in «Следом»,
+    // even when a novice evening occurs earlier within the week.
+    await expect(current.getByTestId('crm-events-next').getByTestId('crm-evening-later')).toBeVisible();
+    await expect(page.getByTestId('crm-evening-later')).toHaveCount(1);
     await expect(page.getByTestId('crm-evening-completed')).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'current events');
     await attachViewport(page, testInfo, 'crm-events-current.png');
@@ -55,7 +58,8 @@ test.describe('Organizer events mobile workflow', () => {
     await timeTabs.getByRole('button', { name: /Будущее/ }).click();
     const future = page.getByTestId('crm-events-future');
     await expect(future).toBeVisible();
-    await expect(future.getByTestId('crm-evening-later')).toBeVisible();
+    await expect(future.getByTestId('crm-evening-planned')).toBeVisible();
+    await expect(future.getByTestId('crm-evening-later')).toHaveCount(0);
     await expect(page.getByTestId('crm-evening-active')).toHaveCount(0);
     await expect(page.getByTestId('crm-evening-completed')).toHaveCount(0);
     await expect(future.getByRole('button', { name: '+ След. пятница', exact: true })).toBeVisible();

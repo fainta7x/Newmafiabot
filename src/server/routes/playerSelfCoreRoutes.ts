@@ -7,7 +7,10 @@ import { getRepositoryPlayerAvatarAsset } from '../../lib/playerAvatarManifest.t
 import { playerLevelAllowsEveningFormat } from '../../db/ensureInviteAudienceSchema.ts';
 import { loadPlayerAchievementProfile } from '../services/playerAchievementsService.ts';
 import { loadPlayerGameProfile } from '../services/playerProfileService.ts';
-import { assertPlayerSelfRegistration, setParticipantResponse } from '../services/eveningParticipantState.ts';
+import { assertPlayerSelfRegistration, isParticipantResponseLockedAfterAttendance, setParticipantResponse } from '../services/eveningParticipantState.ts';
+import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
+import { loadEveningSlotPlan } from '../services/eveningSlotPlanningService.ts';
+import { replacePlayerSlotSelection } from '../services/eveningSlotWritesService.ts';
 import { getEveningResponse } from '../../lib/eveningResponse.ts';
 import { listRecentCompletedGames } from '../services/gameService.ts';
 
@@ -337,13 +340,18 @@ router.post('/evenings/:eveningId/respond', async (req, res) => {
       'SELECT id, attendance_status FROM evening_participants WHERE evening_id = ? AND player_id = ?',
       [evening.id, player.id],
     );
-    if (existingParticipant && String(existingParticipant.attendance_status || 'pending') !== 'pending') {
+    if (isParticipantResponseLockedAfterAttendance(existingParticipant, evening.format)) {
       return res.status(409).json({
         error: 'Явка уже отмечена. Изменить ответ после этого может только организатор.',
         code: 'attendance_locked',
       });
     }
 
+    if (normalizeEveningFormat(evening.format) === 'CASUAL') {
+      const slotIds = responseStatus === 'going' ? (await loadEveningSlotPlan(db, String(evening.id), playerId)).slots.filter(slot => slot.status === 'open').map(slot => String(slot.id)) : [];
+      await replacePlayerSlotSelection(db, String(evening.id), playerId, slotIds, { explicitResponse: responseStatus as 'going' | 'late' | 'thinking' | 'declined', source: 'player_app_answer' });
+      return res.json({ success: true, evening_id: String(evening.id), response_status: responseStatus, registration_status: responseStatus });
+    }
     const now = new Date().toISOString();
     const defaultPrice = Math.max(0, Number(evening.default_price || 0));
     await db.run(

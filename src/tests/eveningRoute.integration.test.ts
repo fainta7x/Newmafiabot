@@ -76,6 +76,22 @@ describe('evening route', () => {
     expect((await request(app).get('/api/evenings/r1/route')).status).toBe(401);
   });
 
+  it('counts a walk-in in the operational collection without counting the departed twice', async () => {
+    const db = createDatabaseConnection(':memory:'); opened.push(db);
+    const app = await createApp(db);
+    const now = new Date().toISOString();
+    await db.run(`INSERT INTO game_evenings (id,title,starts_at,timezone,format,status,capacity,default_price,created_at,updated_at) VALUES ('walk','Вечер',?,'Europe/Moscow','CASUAL','active',20,100,?,?)`, [now,now,now]);
+    for (const [id, answer, attendance, left] of [['expected','going','pending',null],['walkin','unanswered','attended',null],['left','going','attended',now],['absent','going','no_show',null]]) {
+      await db.run('INSERT INTO players (id,nickname,created_at,updated_at) VALUES (?,?,?,?)',[id,id,now,now]);
+      await db.run('INSERT INTO evening_participants (id,evening_id,player_id,response_status,registration_status,attendance_status,left_at,payment_status,created_at,updated_at) VALUES (?,\'walk\',?,?,?,?,?,\'waived\',?,?)',[id,id,answer,answer,attendance,left,now,now]);
+    }
+    const response = await request(app).get('/api/evenings/walk/route').set('Cookie',organizerCookie());
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const collection = response.body.stages.find((s:any)=>s.id==='gather').steps.find((s:any)=>s.id==='answers');
+    expect(collection.detail).toContain('Идут: 2 (ожидаем: 1, на месте: 1)');
+    expect(collection.detail).toContain('ушли: 1 · не пришли: 1');
+  });
+
   it('keeps the route short: no «created» step, no stage after closing, blockers named in the closing step (owner, 2026-10-06)', async () => {
     const db = createDatabaseConnection(':memory:'); opened.push(db);
     const app = await createApp(db);

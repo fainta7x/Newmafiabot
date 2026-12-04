@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { openCanonicalPlayerProfile } from './playerProfileNavigation.ts';
 import { playerPathForSection } from '../../lib/appNavigation.ts';
-import { getJson } from '../../lib/requestJson.ts';
+import { getJson, sendJson } from '../../lib/requestJson.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import PlayerGameRolePurchase from './PlayerGameRolePurchase.tsx';
 import PlayerGameMusicOrder from './PlayerGameMusicOrder.tsx';
@@ -56,16 +56,25 @@ const ownStatus = (value: string) =>
     : value === 'thinking' ? 'Пока думаю' : value === 'declined' ? 'Не иду' : 'Пока нет записи';
 
 export default function PlayerEveningWorkspace({
-  eveningId, onOpenGame, onCanChangeSelection, refreshKey = 0,
+  eveningId, onOpenGame, onCanChangeSelection, refreshKey = 0, responseDisabled = false, onResponseChanged, onResponseBusyChange,
 }: {
   eveningId: string;
   onOpenGame?: (gameKey: string, eveningId: string) => void;
   onCanChangeSelection?: (allowed: boolean) => void;
   refreshKey?: number;
+  responseDisabled?: boolean;
+  onResponseChanged?: () => void | Promise<void>;
+  onResponseBusyChange?: (busy: boolean) => void;
 }) {
   const [data, setData] = useState<PlayerEveningWorkspaceData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
+  const [responseOpen, setResponseOpen] = useState(false);
+  const [responseBusy, setResponseBusy] = useState(false);
+  const [responseError, setResponseError] = useState('');
+  const responseScope = useRef(0);
+  const responsePending = useRef(false);
+  useEffect(() => { setResponseOpen(false); setResponseBusy(false); setResponseError(''); responsePending.current = false; return () => { responseScope.current += 1; onResponseBusyChange?.(false); }; }, [eveningId]);
   const retry = useRef<() => void>(() => {});
   // The workspace is replaced by «Загружаем…» only for another evening: after the player's own action it refreshes in place (owner, 2026-11-13).
   const shownEvening = useRef('');
@@ -103,6 +112,19 @@ export default function PlayerEveningWorkspace({
     }, 30000);
     return () => { active = false; window.clearInterval(interval); };
   }, [eveningId, refreshKey]);
+
+  const saveResponse = async (status: 'going' | 'late' | 'thinking' | 'declined') => {
+    if (!data?.participation.can_change_selection || responseDisabled || responsePending.current || data.participation.response_status === status) return;
+    const scope = responseScope.current;
+    responsePending.current = true; setResponseBusy(true); setResponseError(''); onResponseBusyChange?.(true);
+    try {
+      const result = await sendJson(`/api/player/evenings/${encodeURIComponent(eveningId)}/respond`, 'POST', { response_status: status }, 'Не удалось сохранить ответ');
+      if (scope !== responseScope.current) return;
+      if (result?.success !== true || String(result.evening_id) !== eveningId || result.response_status !== status) throw new Error('Не удалось подтвердить сохранение ответа');
+      setResponseOpen(false); retry.current(); await onResponseChanged?.();
+    } catch (cause: any) { if (scope === responseScope.current) setResponseError(cause?.message || 'Не удалось сохранить ответ'); }
+    finally { if (scope === responseScope.current) { responsePending.current = false; setResponseBusy(false); onResponseBusyChange?.(false); } }
+  };
 
   if (busy && !data) return <section className="mt-3 rounded-2xl bg-white/[0.035] p-4 text-xs text-white/50">Загружаем участников и игры…</section>;
   if (!data) return <section role="alert" className="mt-3 rounded-2xl border border-white/10 p-4 text-xs text-white/55"><p>{error || 'Информация о вечере пока недоступна'}</p><button type="button" onClick={() => retry.current()} className="mt-2 min-h-11 w-full rounded-xl bg-white/10 px-3 font-semibold">Повторить</button></section>;
@@ -153,6 +175,12 @@ export default function PlayerEveningWorkspace({
           <div className="text-[10px] text-white/40">Красные / чёрные</div>
         </div>
       </div>
+      {normalizeEveningFormat(data.evening.format) === 'CASUAL' && data.participation.can_change_selection ? <div className="mt-3">
+        <button type="button" aria-expanded={responseOpen} disabled={responseDisabled || responseBusy} onClick={() => setResponseOpen(value => !value)} className="min-h-11 w-full rounded-xl bg-white/10 px-3 text-xs font-semibold disabled:opacity-40">Ответ: {ownStatus(data.participation.response_status)} {responseOpen ? '▴' : '▾'}</button>
+        {responseOpen ? <div role="group" aria-label="Мой ответ" className="mt-2 grid grid-cols-2 gap-2">{(['going','late','thinking','declined'] as const).map(status => <button key={status} type="button" aria-pressed={data.participation.response_status === status} disabled={responseDisabled || responseBusy} onClick={() => void saveResponse(status)} className={`min-h-11 rounded-xl px-2 text-xs font-semibold disabled:opacity-40 ${data.participation.response_status === status ? 'bg-white text-black' : 'bg-white/10 text-white'}`}>{ownStatus(status)}</button>)}</div> : null}
+        {responseOpen && data.participation.attendance_status === 'attended' ? <p className="mt-2 text-[11px] text-white/45">Ответ меняет только предварительный план, не посещение вечера.</p> : null}
+        {responseError ? <p role="alert" className="mt-2 text-xs text-rose-200">{responseError}</p> : null}
+      </div> : null}
       <p className="mt-3 text-xs text-white/45">{data.roster.length} участников · {data.tables.length} столов · {data.score.completed} завершённых игр</p>
       {!data.participation.can_change_selection && data.evening.status !== 'completed' && <p className="mt-2 text-[11px] text-amber-100/60">Запись после отметки явки изменяет организатор.</p>}
     </div>

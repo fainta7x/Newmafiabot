@@ -1,5 +1,6 @@
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { getEveningAttendanceFact, getEveningResponse } from '../../lib/eveningResponse.ts';
+import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { mutateTokenBalance } from './tokenLedgerService.ts';
 
 /**
@@ -17,7 +18,9 @@ export const ATTENDANCE_REWARD_CUTOVER = Date.parse('2026-09-26T00:00:00+03:00')
 export const attendanceRewardFor = (participant: Record<string, any>): number => {
   const fact = getEveningAttendanceFact(participant);
   if (fact !== 'attended_on_time' && fact !== 'attended_late') return 0;
-  const signedUp = ['going', 'late'].includes(getEveningResponse(participant));
+  const signedUp = participant.signed_up_at_arrival == null
+    ? ['going', 'late'].includes(getEveningResponse(participant))
+    : Number(participant.signed_up_at_arrival) === 1;
   return fact === 'attended_on_time' && signedUp ? ATTENDANCE_REWARD_ON_TIME : ATTENDANCE_REWARD_LATE_OR_WALK_IN;
 };
 
@@ -27,15 +30,23 @@ async function ensureAttendanceRewardSchema(db: DatabaseWrapper) {
     player_id TEXT NOT NULL,
     target_amount INTEGER NOT NULL DEFAULT 0,
     revision INTEGER NOT NULL DEFAULT 0,
+    signed_up_at_arrival INTEGER,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (evening_id, player_id)
   )`);
+  const columns = await db.all<any>('PRAGMA table_info(evening_attendance_rewards)');
+  if (!columns.some(column => column.name === 'signed_up_at_arrival')) {
+    try { await db.run('ALTER TABLE evening_attendance_rewards ADD COLUMN signed_up_at_arrival INTEGER'); }
+    catch (error) {
+      if (!(await db.all<any>('PRAGMA table_info(evening_attendance_rewards)')).some(column => column.name === 'signed_up_at_arrival')) throw error;
+    }
+  }
 }
 
 /** Brings one participant's attendance reward in line with their current attendance mark. */
 export async function reconcileParticipantAttendanceReward(db: DatabaseWrapper, participantId: string) {
   const participant = await db.get<any>(
-    `SELECT ep.*, e.title AS evening_title, e.starts_at AS evening_starts_at
+    `SELECT ep.*, e.title AS evening_title, e.starts_at AS evening_starts_at, e.format AS evening_format
        FROM evening_participants ep JOIN game_evenings e ON e.id = ep.evening_id
       WHERE ep.id = ? LIMIT 1`,
     [participantId],
@@ -46,11 +57,21 @@ export async function reconcileParticipantAttendanceReward(db: DatabaseWrapper, 
 
   const eveningId = String(participant.evening_id);
   const playerId = String(participant.player_id);
-  const previous = await db.get<any>('SELECT target_amount, revision FROM evening_attendance_rewards WHERE evening_id = ? AND player_id = ?', [eveningId, playerId]);
+  const previous = await db.get<any>('SELECT target_amount, revision, signed_up_at_arrival FROM evening_attendance_rewards WHERE evening_id = ? AND player_id = ?', [eveningId, playerId]);
   const previousAmount = Number(previous?.target_amount || 0);
-  const nextAmount = attendanceRewardFor(participant);
+  const regular = normalizeEveningFormat(participant.evening_format) === 'CASUAL';
+  const attended = participant.attendance_status === 'attended';
+  // Snapshot the answer at the first factual arrival, not at a later RSVP edit.
+  // For a pre-existing on-time award, its recorded amount is better evidence
+  // than the mutable current answer. No retroactive bulk migration is needed.
+  const signedUp = regular && attended ? (previous?.signed_up_at_arrival ??
+    (previousAmount === ATTENDANCE_REWARD_ON_TIME ? 1 : previousAmount === ATTENDANCE_REWARD_LATE_OR_WALK_IN && getEveningAttendanceFact(participant) === 'attended_on_time' ? 0 : Number(['going', 'late'].includes(getEveningResponse(participant))))) : null;
+  const nextAmount = attendanceRewardFor({ ...participant, signed_up_at_arrival: signedUp });
   const delta = nextAmount - previousAmount;
-  if (delta === 0) return { changed: false, delta: 0 };
+  if (delta === 0) {
+    if (previous && (previous.signed_up_at_arrival ?? null) !== signedUp) await db.run('UPDATE evening_attendance_rewards SET signed_up_at_arrival=?, updated_at=? WHERE evening_id=? AND player_id=?', [signedUp, new Date().toISOString(), eveningId, playerId]);
+    return { changed: false, delta: 0 };
+  }
 
   const revision = Number(previous?.revision || 0) + 1;
   const title = String(participant.evening_title || 'Игровой вечер');
@@ -68,9 +89,9 @@ export async function reconcileParticipantAttendanceReward(db: DatabaseWrapper, 
     metadata: { evening_id: eveningId, previous_target: previousAmount, target: nextAmount, delta, revision },
   });
   await db.run(
-    `INSERT INTO evening_attendance_rewards (evening_id, player_id, target_amount, revision, updated_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(evening_id, player_id) DO UPDATE SET target_amount = excluded.target_amount, revision = excluded.revision, updated_at = excluded.updated_at`,
-    [eveningId, playerId, nextAmount, revision, new Date().toISOString()],
+    `INSERT INTO evening_attendance_rewards (evening_id, player_id, target_amount, revision, signed_up_at_arrival, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(evening_id, player_id) DO UPDATE SET target_amount = excluded.target_amount, revision = excluded.revision, signed_up_at_arrival=excluded.signed_up_at_arrival, updated_at = excluded.updated_at`,
+    [eveningId, playerId, nextAmount, revision, signedUp, new Date().toISOString()],
   );
   return { changed: true, delta };
 }
@@ -108,7 +129,7 @@ export async function withdrawAttendanceRewards(db: DatabaseWrapper, input: { ev
       metadata: { evening_id: eveningId, previous_target: previousAmount, target: 0, delta: -previousAmount, revision, reason: 'removed' },
     });
     await db.run(
-      'UPDATE evening_attendance_rewards SET target_amount = 0, revision = ?, updated_at = ? WHERE evening_id = ? AND player_id = ?',
+      'UPDATE evening_attendance_rewards SET target_amount = 0, revision = ?, signed_up_at_arrival = NULL, updated_at = ? WHERE evening_id = ? AND player_id = ?',
       [revision, new Date().toISOString(), eveningId, playerId],
     );
   }

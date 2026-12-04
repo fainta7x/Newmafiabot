@@ -1,14 +1,17 @@
 import { APP_DATA_CHANGED } from '../../lib/appReadCache.ts';
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, Gamepad2, Route, Users } from 'lucide-react';
+import { ClipboardCheck, Gamepad2, Route } from 'lucide-react';
 import EveningNextStepBanner from './EveningNextStepBanner.tsx';
 import { EveningHeaderBar } from './EveningHeaderBar.tsx';
-import { EveningParticipantsView } from './EveningParticipantsView.tsx';
 import { EveningGamesView } from './EveningGamesView.tsx';
 import { EveningManagementView } from './EveningManagementView.tsx';
 import EveningRouteView from './EveningRouteView.tsx';
 
 export type EveningSection = 'overview' | 'participants' | 'games' | 'management' | 'payments' | 'tables' | 'closeout';
+
+// Keep existing participant deep links and route targets; they now open the
+// roster inside the one management workspace, not a second top-level tab.
+const isManagement = (section: EveningSection) => ['participants','management','payments','tables','closeout'].includes(section);
 
 interface EveningWorkspaceProps {
   eveningId: string;
@@ -30,7 +33,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
   onSectionChange,
 }) => {
   const [section, setSection] = useState<EveningSection>(initialAddOpen ? 'participants' : initialSection);
-  const [visited, setVisited] = useState({ eveningId, route: initialSection === 'overview', answers: initialAddOpen || initialSection === 'participants' });
+  const [visited, setVisited] = useState({ eveningId, route: initialSection === 'overview', answers: initialAddOpen || isManagement(initialSection) });
   const [headerKey, setHeaderKey] = useState(0);
   const [eveningStatus, setEveningStatus] = useState<string | null>(null);
   useEffect(() => {
@@ -43,11 +46,11 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
 
   useEffect(() => {
     setSection(initialAddOpen ? 'participants' : initialSection);
-    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || initialSection === 'overview', answers: (current.eveningId === eveningId && current.answers) || initialAddOpen || initialSection === 'participants' }));
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || initialSection === 'overview', answers: (current.eveningId === eveningId && current.answers) || initialAddOpen || isManagement(initialSection) }));
   }, [eveningId, initialAddOpen, initialSection]);
 
   const openSection = (next: EveningSection) => {
-    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || next === 'overview', answers: (current.eveningId === eveningId && current.answers) || next === 'participants' }));
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || next === 'overview', answers: (current.eveningId === eveningId && current.answers) || isManagement(next) }));
     autoSectionFor.current = eveningId;
     setSection(next);
     onSectionChange?.(next);
@@ -61,7 +64,6 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
 
   const tabs: Array<{ id: EveningSection; label: string; mobileLabel: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Маршрут', mobileLabel: 'Маршрут', icon: <Route className="h-4 w-4" /> },
-    { id: 'participants', label: 'Участники', mobileLabel: 'Участники', icon: <Users className="h-4 w-4" /> },
     { id: 'management', label: 'Вечер', mobileLabel: 'Вечер', icon: <ClipboardCheck className="h-4 w-4" /> },
     { id: 'games', label: 'Игры', mobileLabel: 'Игры', icon: <Gamepad2 className="h-4 w-4" /> },
   ];
@@ -70,9 +72,9 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
     <div className="space-y-3">
       <EveningHeaderBar eveningId={eveningId} refreshKey={headerKey} onBack={onBack} onLoaded={handleHeaderLoaded} />
       <div className="sticky top-0 z-30 -mx-1 bg-app-bg/92 px-1 py-1 backdrop-blur-xl sm:top-[60px]">
-        <div className="grid grid-cols-4 gap-1 rounded-[14px] border border-border-soft bg-surface-1 p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-[14px] border border-border-soft bg-surface-1 p-1">
           {tabs.map((tab) => {
-            const active = section === tab.id || (tab.id === 'management' && (section === 'payments' || section === 'tables' || section === 'closeout'));
+            const active = section === tab.id || (tab.id === 'management' && isManagement(section));
             return (
               <button
                 key={tab.id}
@@ -93,8 +95,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
       {(section === 'overview' || (visited.eveningId === eveningId && visited.route))
         ? <div hidden={section !== 'overview'}><EveningRouteView key={eveningId} active={section === 'overview'} eveningId={eveningId} refreshKey={headerKey} onOpenSection={openSection} onChanged={() => setHeaderKey((key) => key + 1)} /></div>
         : null}
-      {(section === 'participants' || (visited.eveningId === eveningId && visited.answers)) ? <div hidden={section !== 'participants'}><EveningParticipantsView key={eveningId} refreshKey={headerKey} active={section === 'participants'} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={() => { if (initialAddOpen) onSectionChange?.('participants'); onInitialAddHandled?.(); }} /></div> : null}
-      {section === 'management' || section === 'payments' || section === 'tables' || section === 'closeout' ? <EveningManagementView onOpenParticipants={() => openSection('participants')} onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={false} onInitialAddHandled={onInitialAddHandled} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : undefined} onEveningChanged={() => setHeaderKey((key) => key + 1)} /> : null}
+      {(isManagement(section) || (visited.eveningId === eveningId && visited.answers)) ? <div hidden={!isManagement(section)}><EveningManagementView key={eveningId} active={isManagement(section)} refreshKey={headerKey} onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={() => { if (initialAddOpen) onSectionChange?.('participants'); onInitialAddHandled?.(); }} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : 'roster'} onEveningChanged={() => setHeaderKey((key) => key + 1)} /></div> : null}
       {section === 'games' ? <EveningGamesView eveningId={eveningId} /> : null}
     </div>
   );

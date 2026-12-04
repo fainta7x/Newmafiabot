@@ -3,6 +3,7 @@ import { ensureEveningSeatingSchema } from './eveningSeatBookingService.ts';
 import { loadEveningPrices } from './eveningPriceSettingsService.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
+import type { EveningResponseStatus } from '../../lib/eveningResponse.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { assertPlayerSelfRegistration, releaseUnselectedEveningSeats, setParticipantResponse } from './eveningParticipantState.ts';
 import { enqueueTelegramEveningSync } from './telegramSyncOutboxService.ts';
@@ -110,7 +111,7 @@ export async function replacePlayerSlotSelection(
   eveningId: string,
   playerId: string,
   raw: unknown,
-  options: { notifyOrganizer?: boolean; source?: string; noviceLead?: boolean } = {},
+  options: { notifyOrganizer?: boolean; source?: string; noviceLead?: boolean; explicitResponse?: EveningResponseStatus } = {},
 ) {
   const { evening } = await ensureSlotsForEvening(db, eveningId);
   if (!isOpenEvening(evening)) throw Object.assign(new Error('Запись на это событие закрыта'), { statusCode: 409 });
@@ -163,7 +164,9 @@ export async function replacePlayerSlotSelection(
     // «Очистить выбор» is not a refusal (owner, 2026-10-13): the player is back to «нет ответа», unless he already said «Не иду» himself.
     const previousAnswer = String((await tx.get<any>('SELECT response_status FROM evening_participants WHERE id = ?', [participant.id]))?.response_status || '');
     const clearedAnswer = previousAnswer === 'declined' ? 'declined' : 'unanswered';
-    if (attendanceRecorded && isCasual) {
+    if (options.explicitResponse) {
+      await setParticipantResponse(tx, String(participant.id), options.explicitResponse, { byPlayer: options.notifyOrganizer !== false, source: options.source, preserveSlotSelection: ids.length > 0 });
+    } else if (attendanceRecorded && isCasual) {
       // A regular-evening plan is a forecast, not an attendance correction. Keep the historical RSVP and reward.
       await releaseUnselectedEveningSeats(tx as DatabaseWrapper, eveningId, playerId);
     } else {

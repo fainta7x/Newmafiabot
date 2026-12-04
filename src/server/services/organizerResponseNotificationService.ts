@@ -23,7 +23,7 @@ export async function notifyOrganizerAboutResponse(
   if (!isComing && next !== 'declined' && next !== 'unanswered') return;
 
   const row = await db.get<any>(
-    `SELECT p.id AS player_id, p.nickname, p.game_level, e.id AS evening_id, e.title, e.starts_at,
+    `SELECT p.id AS player_id, p.nickname, p.game_level, e.id AS evening_id, e.title, e.starts_at, ep.attendance_status, e.format,
             (SELECT COUNT(*) FROM evening_participants past
                WHERE past.player_id = p.id AND past.attendance_status = 'attended') AS visits
        FROM evening_participants ep
@@ -42,7 +42,9 @@ export async function notifyOrganizerAboutResponse(
   const who = visits === 0
     ? 'придёт впервые'
     : ['novice', 'unrated'].includes(String(row.game_level || '')) ? `новичок, был ${visits} раз` : `был ${visits} раз`;
-  const text = isComing
+  const text = row.attendance_status === 'attended' && ['CASUAL','STANDARD'].includes(String(row.format).toUpperCase())
+    ? `ℹ️ ${escapeHtml(row.nickname)} изменил предварительную запись на «${escapeHtml(row.title)}» (${when}) — явка сохранена`
+    : isComing
     ? `✅ ${escapeHtml(row.nickname)} записался на «${escapeHtml(row.title)}» (${when}) · ${who}`
     : next === 'unanswered'
       ? `↩️ ${escapeHtml(row.nickname)} снял запись на «${escapeHtml(row.title)}» (${when}) — теперь без ответа`

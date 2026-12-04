@@ -55,12 +55,23 @@ describe('tokens for coming to an evening', () => {
     expect(entries).toEqual([{ amount: 400, description: 'Вечер «Пятница»: жетоны за приход' }]);
   });
 
-  it('settles a changed answer and never pays for evenings before the start of the rule', async () => {
+  it('keeps the original signup at arrival despite later answers and never pays before the start of the rule', async () => {
     const { db, add, tokens } = await setup();
     await add('c', 'unanswered');
     await setParticipantAttendance(db, 'ep-c', 'attended_on_time');
     await setParticipantResponse(db, 'ep-c', 'going');
-    expect(await tokens('c')).toBe(500);
+    expect(await tokens('c')).toBe(400);
+    await setParticipantAttendance(db, 'ep-c', 'attended_late');
+    await setParticipantAttendance(db, 'ep-c', 'attended_on_time');
+    expect(await tokens('c')).toBe(400);
+    await add('signed-up', 'going');
+    await setParticipantAttendance(db, 'ep-signed-up', 'attended_on_time');
+    await setParticipantResponse(db, 'ep-signed-up', 'declined', { byPlayer: true });
+    expect(await tokens('signed-up')).toBe(500);
+    await setParticipantAttendance(db, 'ep-signed-up', 'attended_late');
+    expect(await tokens('signed-up')).toBe(400);
+    await setParticipantAttendance(db, 'ep-signed-up', 'attended_on_time');
+    expect(await tokens('signed-up')).toBe(500);
 
     const old = await setup('2026-09-20T16:00:00.000Z');
     await old.add('d', 'going');

@@ -47,6 +47,20 @@ describe('PlayerEveningWorkspace', () => {
     expect(table.isConnected).toBe(true);
   });
 
+  it('lets an arrived regular player change their own answer and preserves the attendance label', async () => {
+    let answer = 'unanswered';
+    const send = vi.spyOn(globalThis,'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/respond')) { answer = JSON.parse(String(init?.body)).response_status; return new Response(JSON.stringify({success:true,evening_id:'eve',response_status:answer})); }
+      return new Response(JSON.stringify({...overview, evening:{...overview.evening,format:'CASUAL'}, participation:{...overview.participation,response_status:answer,can_change_selection:true}, roster:[],tables:[],games:[]}));
+    });
+    render(<PlayerEveningWorkspace eveningId="eve" />);
+    fireEvent.click(await screen.findByRole('button',{name:/Ответ: Пока нет записи/}));
+    fireEvent.click(screen.getByRole('button',{name:/^Иду$/}));
+    await screen.findByRole('button',{name:/Ответ: Иду/});
+    expect(screen.getByText('Присутствие отмечено')).toBeTruthy();
+    expect(send).toHaveBeenCalledWith('/api/player/evenings/eve/respond',expect.objectContaining({method:'POST',body:JSON.stringify({response_status:'going'})}));
+  });
+
   it('offers immediate retry when the overview fails to load', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Нет связи' }), { status: 503 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ ...overview, roster: [], tables: [], games: [] }), { status: 200 }));

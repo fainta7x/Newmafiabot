@@ -49,7 +49,7 @@ describe('VK self-service RSVP after factual attendance', () => {
     expect(isParticipantResponseLockedAfterAttendance(input)).toBe(locked);
   });
 
-  it('allows normal response changes while pending, then blocks VK edits after arrival', async () => {
+  it('allows regular-evening VK response changes after arrival without editing facts', async () => {
     const { db, row, respond } = await setup();
     const first = await respond('going');
     expect(first.response_status).toBe('going');
@@ -63,8 +63,8 @@ describe('VK self-service RSVP after factual attendance', () => {
     await setParticipantAttendance(db, String(previous.id), 'attended_on_time');
     const checkedIn = await row();
     expect(checkedIn.attendance_status).toBe('attended');
-    await expect(respond('declined')).rejects.toMatchObject({ statusCode: 409, code: 'attendance_locked' });
-    expect(await row()).toEqual(checkedIn);
+    expect((await respond('declined')).response_status).toBe('declined');
+    expect(await row()).toMatchObject({ id: checkedIn.id, attendance_status:'attended', arrival_status: checkedIn.arrival_status, response_status:'declined' });
 
     // The organizer is still allowed to fix a mistakenly entered RSVP.
     await setParticipantResponse(db, String(previous.id), 'declined');
@@ -73,14 +73,24 @@ describe('VK self-service RSVP after factual attendance', () => {
     });
   });
 
-  it('also blocks VK changes after the organizer explicitly marked a no-show', async () => {
+  it('keeps the recorded no-show when a regular-evening response changes', async () => {
     const { db, row, respond } = await setup();
     await respond('going');
     const before = await row();
     await setParticipantAttendance(db, String(before.id), 'no_show');
     const checked = await row();
     expect(checked.attendance_status).toBe('no_show');
-    await expect(respond('thinking')).rejects.toMatchObject({ statusCode: 409, code: 'attendance_locked' });
-    expect(await row()).toEqual(checked);
+    expect((await respond('thinking')).response_status).toBe('thinking');
+    expect(await row()).toMatchObject({ id: checked.id, attendance_status:'no_show', response_status:'thinking' });
+  });
+
+  it('retains the lock in competitive formats', async () => {
+    const { db, row, respond } = await setup();
+    await respond('going');
+    const before = await row();
+    await setParticipantAttendance(db, String(before.id), 'attended_on_time');
+    await db.run("UPDATE players SET game_level='tournament' WHERE id='vk-lock-player'");
+    await db.run("UPDATE game_evenings SET format='RATING' WHERE id='vk-lock-evening'");
+    await expect(respond('thinking')).rejects.toMatchObject({ statusCode:409, code:'attendance_locked' });
   });
 });

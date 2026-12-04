@@ -110,8 +110,8 @@ describe('canonical participant mutation across Telegram and organizer CRM', () 
     expect(rows).toHaveLength(1);
   });
 
-  it('allows CRM correction through the same persisted entity, but locks Telegram after factual arrival', async () => {
-    const { app, bot, participant, bookedSlots, alerts } = await setup();
+  it('allows CRM, Telegram and cabinet corrections after factual arrival without rewriting attendance or bonuses', async () => {
+    const { app, db, bot, participant, bookedSlots, alerts } = await setup();
     const sent = await bot().send({ telegram_user_id: '750001', response_status: 'going' });
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     expect((await bookedSlots()).length).toBeGreaterThan(0);
@@ -136,13 +136,44 @@ describe('canonical participant mutation across Telegram and organizer CRM', () 
     expect(checkedIn.status, JSON.stringify(checkedIn.body)).toBe(200);
     expect((await participant()).attendance_status).toBe('attended');
 
-    const rejected = await bot().send({ telegram_user_id: '750001', response_status: 'declined' });
-    expect(rejected.status).toBe(409);
-    expect(rejected.body.code).toBe('attendance_locked');
-    expect((await participant()).response_status).toBe('going');
+    const before = await db.get<any>('SELECT tokens FROM players WHERE id=?', ['cross-player']);
+    const changed = await bot().send({ telegram_user_id: '750001', response_status: 'declined' });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(await participant()).toMatchObject({ id: participantId, response_status: 'declined', attendance_status: 'attended' });
+    expect(await bookedSlots()).toEqual([]);
+    const resumedAfterArrival = await bot().send({ telegram_user_id: '750001', response_status: 'going' });
+    expect(resumedAfterArrival.status, JSON.stringify(resumedAfterArrival.body)).toBe(200);
     expect((await bookedSlots()).length).toBeGreaterThan(0);
-    expect(await alerts()).toEqual(['evening_signed_up', 'evening_signed_up']);
+    expect(await participant()).toMatchObject({ id: participantId, response_status: 'going', attendance_status: 'attended' });
+    const playerCookie = `player_token=${generatePlayerSessionToken('cross-player')}`;
+    const changedByPlayer = await request(app).post('/api/player/evenings/cross-evening/respond').set('Cookie', playerCookie).send({ response_status:'thinking' });
+    expect(changedByPlayer.status, JSON.stringify(changedByPlayer.body)).toBe(200);
+    expect(await participant()).toMatchObject({ id: participantId, response_status:'thinking', attendance_status:'attended' });
+    const correction = await request(app).patch(`/api/evening-participants/${participantId}`).set('Cookie', cookie).send({ response_status:'going' });
+    expect(correction.status, JSON.stringify(correction.body)).toBe(200);
+    expect(await participant()).toMatchObject({ id: participantId, response_status:'going', attendance_status:'attended' });
+    expect(await db.get<any>('SELECT tokens FROM players WHERE id=?', ['cross-player'])).toEqual(before);
   });
+  it('allows a manually arrived approved visitor from another city to answer from CRM and cabinet without increasing the walk-in reward', async () => {
+    const { app, db, participant } = await setup();
+    await db.run("UPDATE players SET from_other_city=1, club_role='guest' WHERE id='cross-player'");
+    const now = new Date().toISOString();
+    await db.run("INSERT INTO evening_participants (id,evening_id,player_id,response_status,registration_status,attendance_status,arrival_status,payment_status,amount_due,amount_paid,created_at,updated_at) VALUES ('manual-visitor','cross-evening','cross-player','unanswered','invited','pending','unknown','waived',0,0,?,?)",[now,now]);
+    const organizer = `organizer_token=${generateOrganizerToken()}`;
+    const player = `player_token=${generatePlayerSessionToken('cross-player')}`;
+    const arrived = await request(app).patch('/api/evening-participants/manual-visitor').set('Cookie',organizer).send({attendance_fact:'attended_on_time'});
+    expect(arrived.status,JSON.stringify(arrived.body)).toBe(200);
+    const before = await db.get<any>("SELECT target_amount FROM evening_attendance_rewards WHERE evening_id='cross-evening' AND player_id='cross-player'");
+    expect(before?.target_amount).toBe(400);
+    const crm = await request(app).patch('/api/evening-participants/manual-visitor').set('Cookie',organizer).send({response_status:'going'});
+    expect(crm.status,JSON.stringify(crm.body)).toBe(200);
+    expect(await participant()).toMatchObject({id:'manual-visitor',response_status:'going',attendance_status:'attended'});
+    const self = await request(app).post('/api/player/evenings/cross-evening/respond').set('Cookie',player).send({response_status:'declined'});
+    expect(self.status,JSON.stringify(self.body)).toBe(200);
+    expect(await participant()).toMatchObject({id:'manual-visitor',response_status:'declined',attendance_status:'attended'});
+    expect(await db.get<any>("SELECT target_amount FROM evening_attendance_rewards WHERE evening_id='cross-evening' AND player_id='cross-player'")).toEqual(before);
+  });
+
   it('keeps the same participant identity when the Player Cabinet edits exact games after Telegram and CRM', async () => {
     const { app, db, bot, participant, bookedSlots } = await setup();
     await db.run("UPDATE players SET game_level='club', club_stage='CLUB_PLAYER' WHERE id='cross-player'");

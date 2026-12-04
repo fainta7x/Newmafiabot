@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ListTodo, MoreHorizontal, Table2, X } from 'lucide-react';
-import EveningActiveRosterView from './EveningActiveRosterView.tsx';
+import { EveningParticipantsView } from './EveningParticipantsView.tsx';
 import EveningStaffCard from './EveningStaffCard.tsx';
 import EveningPaymentsPanel from './EveningPaymentsPanel.tsx';
 import { EveningTablesView } from './EveningTablesView.tsx';
@@ -18,6 +18,8 @@ interface EveningManagementViewProps {
   onEveningChanged?: () => void;
   onOpenGames?: () => void;
   onOpenParticipants?: () => void;
+  active?: boolean;
+  refreshKey?: number;
 }
 
 type OperationsPane = 'work' | 'roster' | 'payments' | 'tasks' | 'tables' | 'closeout';
@@ -28,7 +30,7 @@ type SecondaryPane = Extract<VisiblePane, 'tasks' | 'tables'>;
 // Closing the evening is part of the main flow (roster → payments → closeout);
 // tasks and tables are occasional tools behind «Ещё».
 const primaryPanes: Array<{ id: PrimaryPane; label: string }> = [
-  { id: 'roster', label: 'Состав' },
+  { id: 'roster', label: 'Участники' },
   { id: 'payments', label: 'Оплата' },
   { id: 'closeout', label: 'Закрытие' },
 ];
@@ -42,6 +44,9 @@ const normalizePane = (pane?: OperationsPane): VisiblePane => pane && pane !== '
 
 export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
   eveningId,
+  onBack,
+  active = true,
+  refreshKey = 0,
   onOpenPlayerCard,
   initialAddOpen = false,
   onInitialAddHandled,
@@ -50,9 +55,11 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
   onOpenGames,
   onOpenParticipants,
 }) => {
-  const [pane, setPane] = useState<VisiblePane>(initialAddOpen ? 'roster' : normalizePane(initialPane ?? (onOpenParticipants ? 'payments' : undefined)));
+  const [pane, setPane] = useState<VisiblePane>(initialAddOpen ? 'roster' : normalizePane(initialPane));
   const [openRosterAdd, setOpenRosterAdd] = useState(initialAddOpen);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [rosterVisited, setRosterVisited] = useState(pane === 'roster');
+  useEffect(() => { if (pane === 'roster' && active) setRosterVisited(true); }, [pane, active]);
   const [paymentsFilter, setPaymentsFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
 
   useEffect(() => {
@@ -62,9 +69,9 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
       setMoreOpen(false);
       return;
     }
-    setPane(normalizePane(initialPane ?? (onOpenParticipants ? 'payments' : undefined)));
+    setPane(normalizePane(initialPane));
     setMoreOpen(false);
-  }, [initialAddOpen, initialPane, eveningId]);
+  }, [initialAddOpen, initialPane, eveningId, active]);
 
   const openPane = (next: VisiblePane) => {
     setPane(next);
@@ -76,8 +83,8 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
   return (
     <div className="space-y-3">
       <nav aria-label="Рабочие разделы вечера" className="rounded-[14px] border border-border-soft bg-surface-1 p-1">
-        <div className={`grid ${onOpenParticipants ? 'grid-cols-[1fr_1fr_auto]' : 'grid-cols-[1fr_1fr_1fr_auto]'} gap-1`}>
-          {primaryPanes.filter(item => !onOpenParticipants || item.id !== 'roster').map((item) => (
+        <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1">
+          {primaryPanes.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -116,22 +123,22 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
         ) : null}
       </nav>
 
-      <details className="rounded-[12px] border border-border-soft bg-surface-1">
+      {active && moreOpen ? <details className="rounded-[12px] border border-border-soft bg-surface-1">
         <summary className="min-h-11 cursor-pointer px-3 py-3 text-[13px] font-semibold text-text-secondary">Команда вечера</summary>
         <EveningStaffCard eveningId={eveningId} />
-      </details>
+      </details> : null}
 
-      {pane === 'roster' ? <EveningActiveRosterView
-        eveningId={eveningId}
+      {pane === 'roster' || rosterVisited ? <div hidden={pane !== 'roster' || !active}><EveningParticipantsView
+        eveningId={eveningId} onBack={onBack} refreshKey={refreshKey} active={active && pane === 'roster'}
         initialAddOpen={initialAddOpen || openRosterAdd}
         onInitialAddHandled={() => { setOpenRosterAdd(false); onInitialAddHandled?.(); }}
         onOpenPlayerCard={onOpenPlayerCard}
-      /> : null}
+      /></div> : null}
 
-      {pane === 'payments' ? <EveningPaymentsPanel key={paymentsFilter} eveningId={eveningId} initialFilter={paymentsFilter} /> : null}
-      {pane === 'tasks' ? <EveningOrganizerTasksPanel eveningId={eveningId} /> : null}
-      {pane === 'tables' ? <EveningTablesView eveningId={eveningId} onBack={() => setPane(onOpenParticipants ? 'payments' : 'roster')} /> : null}
-      {pane === 'closeout' ? <EveningCloseoutPanel onOpenParticipants={onOpenParticipants} onOpenGames={onOpenGames} eveningId={eveningId} onSettled={onEveningChanged} onOpen={(target) => { if (target.pane === 'roster' && onOpenParticipants) { onOpenParticipants(); return; } setPaymentsFilter(target.filter || 'all'); setPane(target.pane); }} /> : null}
+      {active && pane === 'payments' ? <EveningPaymentsPanel key={paymentsFilter} eveningId={eveningId} initialFilter={paymentsFilter} /> : null}
+      {active && pane === 'tasks' ? <EveningOrganizerTasksPanel eveningId={eveningId} /> : null}
+      {active && pane === 'tables' ? <EveningTablesView eveningId={eveningId} onBack={() => setPane('roster')} /> : null}
+      {active && pane === 'closeout' ? <EveningCloseoutPanel onOpenParticipants={() => { openPane('roster'); onOpenParticipants?.(); }} onOpenGames={onOpenGames} eveningId={eveningId} onSettled={onEveningChanged} onOpen={(target) => { if (target.pane === 'roster') { openPane('roster'); onOpenParticipants?.(); return; } setPaymentsFilter(target.filter || 'all'); setPane(target.pane); }} /> : null}
     </div>
   );
 };

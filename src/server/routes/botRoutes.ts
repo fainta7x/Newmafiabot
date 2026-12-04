@@ -14,8 +14,8 @@ import { GiftCollectionError, giftPledgeConfirmation, setPlayerGiftChoice } from
 import { Router } from 'express';
 import { botServiceAuth } from '../botServiceAuth.ts';
 import { loadPlayerAchievementProfile } from '../services/playerAchievementsService.ts';
-import { assertPlayerSelfRegistration, isParticipantResponseLockedAfterAttendance, setParticipantResponse } from '../services/eveningParticipantState.ts';
-import { notifyOrganizerAboutResponse } from '../services/organizerResponseNotificationService.ts';
+import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
+import { assertPlayerSelfRegistration, isParticipantResponseLockedAfterAttendance } from '../services/eveningParticipantState.ts';
 import { RSVP_FOLLOWUP_OPTIONS, ensureEveningRsvpFollowupSchema, rsvpFollowupAt, type RsvpFollowupOption } from '../services/eveningRsvpNudgeService.ts';
 import { loadEveningSlotPlan } from '../services/eveningSlotPlanningService.ts';
 import { replacePlayerSlotSelection } from '../services/eveningSlotWritesService.ts';
@@ -410,7 +410,7 @@ router.post('/evenings/:eveningId/respond', async (req, res) => {
       'SELECT id, attendance_status, response_status FROM evening_participants WHERE evening_id = ? AND player_id = ?',
       [evening.id, player.id],
     );
-    if (isParticipantResponseLockedAfterAttendance(existingParticipant)) {
+    if (isParticipantResponseLockedAfterAttendance(existingParticipant, evening.format)) {
       return res.status(409).json({
         error: 'Явка уже отмечена. Изменить ответ после этого может только организатор.',
         code: 'attendance_locked',
@@ -434,7 +434,7 @@ router.post('/evenings/:eveningId/respond', async (req, res) => {
     }
 
     const now = new Date().toISOString();
-    const defaultPrice = Math.max(0, Number(evening.default_price || 0));
+    const defaultPrice = normalizeEveningFormat(evening.format) === 'CASUAL' ? 0 : Math.max(0, Number(evening.default_price || 0));
     const participantId = randomUUID();
 
     await db.run(
@@ -461,30 +461,14 @@ router.post('/evenings/:eveningId/respond', async (req, res) => {
     );
     if (!participant) return res.status(500).json({ error: 'Не удалось создать участника вечера' });
 
-    // Telegram quick RSVP owns the coarse commitment, while exact game selection
-    // remains available in the Mini App. "Буду" means the whole evening; the other
-    // quick answers intentionally clear an earlier automatic whole-evening choice.
-    if (responseStatus === 'going') {
-      const plan = await loadEveningSlotPlan(db, String(evening.id), String(player.id));
-      await replacePlayerSlotSelection(
-        db,
-        String(evening.id),
-        String(player.id),
-        plan.slots.map((slot) => slot.id),
-        { source: 'telegram_quick_rsvp' },
-      );
-    } else if (responseStatus === 'late') {
-      await replacePlayerSlotSelection(db, String(evening.id), String(player.id), lateSlotIds, { notifyOrganizer: false, source: 'telegram_quick_rsvp' });
-      await setParticipantResponse(db, String(participant.id), 'late', { source: 'telegram_quick_rsvp', preserveSlotSelection: true });
-      await notifyOrganizerAboutResponse(db, String(participant.id), existingParticipant?.response_status ?? null, 'late')
-        .catch((error) => console.warn('[BOT RSVP] organizer notification failed:', error instanceof Error ? error.message : String(error)));
-    } else {
-      // Clearing the games is a step towards the chosen answer; only that answer alerts the organizer.
-      await replacePlayerSlotSelection(db, String(evening.id), String(player.id), [], { notifyOrganizer: false, source: 'telegram_quick_rsvp' });
-      await setParticipantResponse(db, String(participant.id), responseStatus as any, { source: 'telegram_quick_rsvp' });
-      await notifyOrganizerAboutResponse(db, String(participant.id), existingParticipant?.response_status ?? null, responseStatus)
-        .catch((error) => console.warn('[BOT RSVP] organizer notification failed:', error instanceof Error ? error.message : String(error)));
-    }
+    // Persist the explicit answer and its slots through one transaction. Even
+    // after arrival a regular evening's mutable answer is not the arrival fact.
+    const slotIds = responseStatus === 'going'
+      ? (await loadEveningSlotPlan(db, String(evening.id), String(player.id))).slots.filter(slot => slot.status === 'open').map(slot => String(slot.id))
+      : responseStatus === 'late' ? lateSlotIds : [];
+    await replacePlayerSlotSelection(db, String(evening.id), String(player.id), slotIds, {
+      source: 'telegram_quick_rsvp', explicitResponse: responseStatus as 'going' | 'late' | 'thinking' | 'declined',
+    });
 
     res.json({
       success: true,

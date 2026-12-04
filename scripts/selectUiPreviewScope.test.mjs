@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { selectUiPreviewScope } from './selectUiPreviewScope.mjs';
 
 const select = (...files) => selectUiPreviewScope(files);
@@ -95,4 +95,16 @@ test('removed or renamed browser/production source falls back to full rather tha
     assert.equal(scope.auditSkip, false);
     assert.equal(scope.previewSkip, false);
   }
+});
+
+
+test('reschedule scenarios are included in both full and affected evening previews', () => {
+  const spec = 'crm-evenings.spec.mjs';
+  const scope = select(crm('EveningStartTimeEditor'));
+  assert.equal(scope.mode, 'targeted');
+  assert.ok(scope.specs.includes(spec));
+  assert.ok(existsSync(new URL('../e2e/tests/' + spec, import.meta.url)));
+  const config = readFileSync(new URL('../e2e/playwright-preview.config.mjs', import.meta.url), 'utf8');
+  const fullMatch = config.match(/testMatch:\s*\[([^\]]+)\]/);
+  assert.ok(fullMatch?.[1].includes("'" + spec + "'"), 'full preview must include the reschedule spec');
 });

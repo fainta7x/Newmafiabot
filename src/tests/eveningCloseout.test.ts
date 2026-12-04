@@ -9,6 +9,7 @@ import {
   settleEveningFromCloseout,
 } from '../server/services/eveningCloseoutService.ts';
 import { setParticipantAttendance } from '../server/services/eveningParticipantState.ts';
+import { createGuestPlaceholder, setGuestAttendance } from '../server/services/guestPlayerService.ts';
 
 const openDatabases: DatabaseWrapper[] = [];
 const createDb = () => {
@@ -112,6 +113,30 @@ describe('evening closeout workflow', () => {
 
     const task = await db.get<any>('SELECT status FROM organizer_tasks WHERE automation_key=?', [`evening-close:${eveningId}`]);
     expect(task?.status).toBe('done');
+  });
+
+  it('requires separately recorded attendance of a guest and every companion before closeout', async () => {
+    const db = createDb();
+    const eveningId = await seedEvening(db);
+    const guest = await createGuestPlaceholder(db, { eveningId, displayName: 'Гость', responseStatus: 'going', amountDue: 0, plusCount: 1 });
+    const companion = await db.get<any>('SELECT id FROM guest_player_placeholders WHERE companion_of=?', [guest.id]);
+    const initial = await loadEveningCloseout(db, eveningId);
+    expect(initial.pending_expected.map(p => p.id).sort()).toEqual([guest.id, companion.id].sort());
+    expect(initial.can_close_with_override).toBe(false);
+    await expect(settleEveningFromCloseout(db, eveningId, { allow_missing_game_stats: true }))
+      .rejects.toMatchObject({ code: 'attendance_required' });
+    await setGuestAttendance(db, guest.id, 'attended_on_time');
+    const halfway = await loadEveningCloseout(db, eveningId);
+    expect(halfway.attended.map(p => p.id)).toContain(guest.id);
+    expect(halfway.pending_expected.map(p => p.id)).toEqual([companion.id]);
+    await expect(settleEveningFromCloseout(db, eveningId, { allow_missing_game_stats: true }))
+      .rejects.toMatchObject({ code: 'attendance_required', details: [expect.objectContaining({ id: companion.id })] });
+    await setGuestAttendance(db, companion.id, 'no_show');
+    const closed = await settleEveningFromCloseout(db, eveningId, { allow_missing_game_stats: true });
+    expect(closed.evening.status).toBe('completed');
+    const final = await loadEveningCloseout(db, eveningId);
+    expect(final.no_show.map(p => p.id)).toContain(companion.id);
+    expect(await db.all('SELECT id FROM financial_transactions WHERE evening_id=?', [eveningId])).toEqual([]);
   });
 
   it('keeps a quick custom walk-in charge for non-CASUAL formats', async () => {

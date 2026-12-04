@@ -61,3 +61,46 @@ it('restoring the server copy stores its revision and clears stale protocol deta
   expect(readCheckpointRevision(key)).toBe('new');
   expect([clubLiveEvidenceKey(7), clubLiveDeathProtocolKey(7), clubLiveProtocolNotesKey(7)].map(storageKey => localStorage.getItem(storageKey))).toEqual([null, null, null]);
 });
+
+it('a failed restore or takeover never unlocks automatic saving after a conflict', async () => {
+  const save = vi.spyOn(liveGameCheckpointApi, 'save')
+    .mockRejectedValueOnce(new RequestJsonError('Conflict', 409, { code: 'checkpoint_conflict' }))
+    .mockRejectedValueOnce(new Error('Lost acknowledgement'))
+    .mockResolvedValueOnce({ ok: true, revision: 'r4' });
+  const load = vi.spyOn(liveGameCheckpointApi, 'load')
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({ session: session(5), saved_at: '', revision: 'r2' })
+    .mockResolvedValueOnce({ session: session(6), saved_at: '', revision: 'r3' });
+  const { result } = renderHook(() => useLiveGameCheckpoint(key, 'day_speeches', true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.conflict).toBe(true);
+  await act(async () => { await result.current.restore(); });
+  expect(result.current.conflict).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => { await result.current.useThisDevice(); });
+  expect(save.mock.calls[1][2]).toBe('r2');
+  expect(result.current.conflict).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(readCheckpointRevision(key)).toBeNull();
+  expect(JSON.parse(localStorage.getItem(clubLiveSessionKey(7))!).roundNumber).toBe(2);
+  await act(async () => { await result.current.useThisDevice(); });
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(save.mock.calls[2][2]).toBe('r3');
+  expect(result.current.conflict).toBe(false);
+  expect(readCheckpointRevision(key)).toBe('r4');
+});
+
+it('disabling a writer clears its busy status and ignores its late acknowledgement', async () => {
+  let resolve!: (value: { ok: true; revision: string }) => void;
+  const save = vi.spyOn(liveGameCheckpointApi, 'save').mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const { result, rerender } = renderHook(({ enabled }) => useLiveGameCheckpoint(key, 'day_speeches', enabled), { initialProps: { enabled: true } });
+  expect(result.current.busy).toBe(true);
+  rerender({ enabled: false });
+  expect(result.current.busy).toBe(false);
+  await act(async () => { resolve({ ok: true, revision: 'late' }); });
+  await act(async () => { await result.current.retry(); });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(readCheckpointRevision(key)).toBeNull();
+});

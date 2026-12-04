@@ -66,6 +66,16 @@ describe('Today debts panel', () => {
     expect(calls.some(([, init]) => init?.body)).toBe(false);
   });
 
+  it.each(['0', '-1', 'abc'])('rejects invalid partial payment %s before the network write', async (value) => {
+    render(<OrganizerDebtsPanel enabled refreshKey={0} onOpenPlayer={vi.fn()} onChanged={vi.fn()} />);
+    await screen.findByTestId('debts-panel');
+    fireEvent.click(screen.getAllByText('Часть')[0]);
+    fireEvent.change(screen.getByLabelText('Сумма частичной оплаты, ₽'), { target: { value } });
+    fireEvent.click(screen.getByText('Внести'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Введите сумму больше нуля');
+    expect(calls.some(([, init]) => init?.body)).toBe(false);
+  });
+
   it('shows nothing while payments are being refreshed', async () => {
     render(<OrganizerDebtsPanel enabled={false} refreshKey={0} onOpenPlayer={vi.fn()} onChanged={vi.fn()} />);
     expect(screen.queryByTestId('debts-panel')).toBeNull();

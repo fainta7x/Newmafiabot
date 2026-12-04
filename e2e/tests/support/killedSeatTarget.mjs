@@ -12,7 +12,16 @@ export async function expectKilledSeatTarget(card) {
     image.src = source;
     await image.decode();
     const rect = node.getBoundingClientRect();
-    const svg = new DOMParser().parseFromString(await (await fetch(source)).text(), 'image/svg+xml').documentElement;
+    // The OBS harness mocks fetch for the broadcast API. Load the image via
+    // the browser's real XHR path so the SVG itself is not replaced by JSON.
+    const xml = await new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('GET', source);
+      request.onload = () => resolve(request.responseText);
+      request.onerror = () => reject(new Error('Cannot read killed-seat SVG'));
+      request.send();
+    });
+    const svg = new DOMParser().parseFromString(xml, 'image/svg+xml').documentElement;
     return {
       position: css.backgroundPosition,
       size: css.backgroundSize,

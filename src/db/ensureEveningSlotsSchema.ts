@@ -36,6 +36,7 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
       id TEXT PRIMARY KEY,
       slot_id TEXT NOT NULL REFERENCES evening_game_slots(id) ON DELETE CASCADE,
       participant_id TEXT NOT NULL REFERENCES evening_participants(id) ON DELETE CASCADE,
+      requested_times_json TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       UNIQUE (slot_id, participant_id)
@@ -48,6 +49,16 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
     CREATE INDEX IF NOT EXISTS idx_evening_slot_registrations_participant
       ON evening_slot_registrations(participant_id);
   `);
+
+  // Original requested times are kept on existing registrations, so a rounded
+  // reschedule (21:00 -> 21:30 -> 21:00) does not progressively shift availability.
+  const registrationColumns = await db.all<any>('PRAGMA table_info(evening_slot_registrations)');
+  if (!registrationColumns.some(column => column.name === 'requested_times_json')) {
+    try { await db.run('ALTER TABLE evening_slot_registrations ADD COLUMN requested_times_json TEXT'); }
+    catch (error) {
+      if (!(await db.all<any>('PRAGMA table_info(evening_slot_registrations)')).some(column => column.name === 'requested_times_json')) throw error;
+    }
+  }
 
   // This view describes planned slot pricing, not a regular evening's actual bill.
   // CASUAL and legacy STANDARD evenings are 100 ₽ per selected game, capped at 400 ₽.

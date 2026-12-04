@@ -47,8 +47,9 @@ export async function replaceOrganizerPlayerSlotSelection(
   const now = new Date().toISOString();
 
   await db.transaction(async (tx) => {
-    const current = await tx.get<any>('SELECT status,settled_at FROM game_evenings WHERE id=?', [eveningId]);
+    const current = await tx.get<any>('SELECT status,settled_at,starts_at FROM game_evenings WHERE id=?', [eveningId]);
     if (!isEditableEvening(current)) throw Object.assign(new Error('Вечер закрыт или отменён'), { statusCode: 409 });
+    if (new Date(current.starts_at).getTime() !== new Date(evening.starts_at).getTime()) throw Object.assign(new Error('Расписание изменилось. Обновите игры и повторите выбор.'),{statusCode:409});
     let participant = await tx.get<any>(
       'SELECT id, response_status, attendance_status, amount_due, amount_paid, payment_status FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1',
       [eveningId, playerId],

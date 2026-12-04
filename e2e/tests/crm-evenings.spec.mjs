@@ -44,7 +44,10 @@ test.describe('Organizer events mobile workflow', () => {
     // The rest of the week is one list under the nearest evening.
     await expect(current.getByTestId('crm-week-events')).toContainText('Вечер для новичков');
     await expect(current.getByTestId('crm-events-stale-drafts')).toContainText('Черновики требуют решения');
-    await expect(page.getByTestId('crm-evening-later')).toHaveCount(0);
+    // The existing format priority puts the next club evening in «Следом»,
+    // even when a novice evening occurs earlier within the week.
+    await expect(current.getByTestId('crm-events-next').getByTestId('crm-evening-later')).toBeVisible();
+    await expect(page.getByTestId('crm-evening-later')).toHaveCount(1);
     await expect(page.getByTestId('crm-evening-completed')).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'current events');
     await attachViewport(page, testInfo, 'crm-events-current.png');
@@ -55,7 +58,8 @@ test.describe('Organizer events mobile workflow', () => {
     await timeTabs.getByRole('button', { name: /Будущее/ }).click();
     const future = page.getByTestId('crm-events-future');
     await expect(future).toBeVisible();
-    await expect(future.getByTestId('crm-evening-later')).toBeVisible();
+    await expect(future.getByTestId('crm-evening-planned')).toBeVisible();
+    await expect(future.getByTestId('crm-evening-later')).toHaveCount(0);
     await expect(page.getByTestId('crm-evening-active')).toHaveCount(0);
     await expect(page.getByTestId('crm-evening-completed')).toHaveCount(0);
     await expect(future.getByRole('button', { name: '+ След. пятница', exact: true })).toBeVisible();
@@ -66,7 +70,7 @@ test.describe('Organizer events mobile workflow', () => {
     const history = page.getByTestId('crm-events-history');
     await expect(history).toBeVisible();
     await expect(history.getByTestId('crm-evening-completed')).toContainText('Прошлый клубный вечер');
-    await expect(history.getByTestId('crm-evening-completed')).toContainText('3800 ₽');
+    await expect(history.getByTestId('crm-evening-completed')).toContainText(/3\s800 ₽/);
     await expect(page.getByTestId('crm-evening-active')).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'event history');
     await attachViewport(page, testInfo, 'crm-events-history.png');
@@ -142,3 +146,32 @@ test.describe('Organizer events mobile workflow', () => {
   });
 
 });
+
+for (const width of [360,390]) {
+  test.describe('Reschedule at '+width+'px',()=>{
+    test.use({viewport:{width,height:width===360?640:713},deviceScaleFactor:2.4});
+    test('separates the public-post choice from the schedule save',async({page},testInfo)=>{
+      await page.goto('/e2e/crm-evenings.html?scenario=reschedule');
+      await page.evaluate(()=>document.fonts.ready);
+      await page.getByRole('button',{name:'Перенести начало'}).click();
+      const choice=page.getByRole('checkbox',{name:/Опубликовать пост о переносе/});
+      await expect(choice).not.toBeChecked();
+      await page.getByLabel('Новое время начала').fill('21:00');
+      await expectNoHorizontalOverflow(page,'reschedule unchecked');
+      await attachViewport(page,testInfo,'reschedule-unchecked-'+width+'.png');
+      await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+      await expect(page.getByText(/без отдельного публичного поста/)).toBeVisible();
+      expect(await page.evaluate(()=>JSON.parse(document.body.dataset.rescheduleBody||'{}'))).toMatchObject({starts_at:'2026-12-04T21:00:00+03:00',publish_reschedule_post:false});
+      await expect(page.getByRole('button',{name:'Повторить недоставленные'})).toHaveCount(0);
+      await page.getByRole('button',{name:'Перенести начало'}).click();
+      await expect(choice).not.toBeChecked();
+      await page.getByLabel('Новое время начала').fill('22:00');
+      await choice.check();
+      await expectNoHorizontalOverflow(page,'reschedule checked');
+      await attachViewport(page,testInfo,'reschedule-checked-'+width+'.png');
+      await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+      await expect.poll(()=>page.evaluate(()=>JSON.parse(document.body.dataset.rescheduleBody||'{}'))).toMatchObject({starts_at:'2026-12-04T22:00:00+03:00',publish_reschedule_post:true});
+      await expect(page.getByText(/Начало перенесено/)).toBeVisible();
+    });
+  });
+}

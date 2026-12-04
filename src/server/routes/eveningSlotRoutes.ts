@@ -59,6 +59,8 @@ eveningSlotRoutes.put('/:eveningId/slots', requireOrganizerAuth, async (req, res
     const pricePerGame = Number(req.body?.price_per_game);
     const slotDurationMinutes = Number(req.body?.slot_duration_minutes ?? 60);
     const startsAt = String(req.body?.starts_at || '').trim();
+    const publishPost = req.body?.publish_reschedule_post;
+    if (publishPost !== undefined && typeof publishPost !== 'boolean') return res.status(400).json({ error:'Укажите, нужно ли публиковать пост о переносе' });
 
     if (!Number.isInteger(plannedSlots) || plannedSlots < 1 || plannedSlots > 12) {
       return res.status(400).json({ error: 'Количество игр должно быть от 1 до 12' });
@@ -78,6 +80,7 @@ eveningSlotRoutes.put('/:eveningId/slots', requireOrganizerAuth, async (req, res
       price_per_game: pricePerGame,
       slot_duration_minutes: slotDurationMinutes,
       ...(startsAt ? { starts_at: startsAt } : {}),
+      publish_reschedule_post: publishPost === true,
     });
     return res.json(plan);
   } catch (error: any) {

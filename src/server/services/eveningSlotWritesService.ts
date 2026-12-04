@@ -9,6 +9,7 @@ import { assertPlayerSelfRegistration, releaseUnselectedEveningSeats, setPartici
 import { enqueueTelegramEveningSync } from './telegramSyncOutboxService.ts';
 import { kickVkLiveEveningSync } from './vkLiveEveningSyncWorker.ts';
 import { notifyEveningRescheduled } from './eveningRescheduleService.ts';
+import { planEveningTimeRemap, applyEveningTimeRemap } from './eveningSlotTimeRemap.ts';
 import {
   SLOT_PRICE,
   TABLE_MIN_PLAYERS,
@@ -23,6 +24,8 @@ import {
 // Organizer and player changes to an evening's games. They refresh the Telegram/VK announcements and send the
 // reschedule notice, so they live apart from the read model in eveningSlotPlanningService (which those services read).
 
+const dateChanged = (a: string,b: string) => new Date(a).getTime() !== new Date(b).getTime();
+
 export async function updateEveningSlotSettings(
   db: DatabaseWrapper,
   eveningId: string,
@@ -31,6 +34,7 @@ export async function updateEveningSlotSettings(
     price_per_game?: unknown;
     slot_duration_minutes?: unknown;
     starts_at?: unknown;
+    publish_reschedule_post?: boolean;
   },
   /** `notAnnouncedYet` — nothing is posted yet: a moved start sends no «перенос» notice and no channel/VK sync
    *  (a sync close to the announcement time could create the post early). */
@@ -55,35 +59,42 @@ export async function updateEveningSlotSettings(
     throw Object.assign(new Error('Неверные настройки игр вечера'), { statusCode: 400 });
   }
 
-  const currentSlots = await db.all<any>('SELECT id, slot_number FROM evening_game_slots WHERE evening_id = ? ORDER BY slot_number', [eveningId]);
-  const removed = currentSlots.filter((slot) => Number(slot.slot_number) > nextCount);
-  for (const slot of removed) {
-    const registrations = await db.get<any>('SELECT COUNT(*) AS count FROM evening_slot_registrations WHERE slot_id = ?', [slot.id]);
-    if (Number(registrations?.count || 0) > 0) {
-      throw Object.assign(new Error(`Нельзя убрать игру ${slot.slot_number}: на неё уже есть запись`), { statusCode: 409 });
-    }
-  }
-
   const now = new Date().toISOString();
   const targetPlayers = Number(settings.ready_players_per_slot || TABLE_MIN_PLAYERS);
+  let warnings:Array<{nickname:string;times:string[]}>=[];
   await db.transaction(async (tx: DatabaseWrapper) => {
-    for (const slot of removed) await tx.run('DELETE FROM evening_game_slots WHERE id = ?', [slot.id]);
-
-    const keptSlots = currentSlots.filter((slot) => Number(slot.slot_number) <= nextCount);
-    for (const slot of keptSlots) {
-      const index = Number(slot.slot_number) - 1;
-      await tx.run(
-        'UPDATE evening_game_slots SET starts_at = ?, ends_at = ?, price_rub = ?, target_players = ?, updated_at = ? WHERE id = ?',
-        [plusMinutes(nextStartsAt, index * nextDuration), plusMinutes(nextStartsAt, (index + 1) * nextDuration), nextPrice, targetPlayers, now, slot.id],
-      );
+    const current = await tx.get<any>('SELECT * FROM game_evenings WHERE id=?',[eveningId]);
+    if (!isEditableEvening(current) || dateChanged(current.starts_at,evening.starts_at) || current.status!==evening.status) {
+      throw Object.assign(new Error('Вечер уже изменился. Обновите расписание и повторите перенос.'),{statusCode:409});
     }
-
-    for (let i = currentSlots.length; i < nextCount; i += 1) {
-      await tx.run(
-        'INSERT OR IGNORE INTO evening_game_slots (id, evening_id, slot_number, starts_at, ends_at, price_rub, target_players, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), eveningId, i + 1, plusMinutes(nextStartsAt, i * nextDuration), plusMinutes(nextStartsAt, (i + 1) * nextDuration), nextPrice, targetPlayers, 'open', now, now],
-      );
+    const currentSlots=await tx.all<any>('SELECT id,slot_number,starts_at,status FROM evening_game_slots WHERE evening_id=? ORDER BY slot_number',[eveningId]);
+    const removed=currentSlots.filter(slot=>Number(slot.slot_number)>nextCount);
+    const targets=Array.from({length:nextCount},(_,index)=>{
+      const existing=currentSlots.find(slot=>Number(slot.slot_number)===index+1);
+      return {id:String(existing?.id||randomUUID()),slot_number:index+1,starts_at:plusMinutes(nextStartsAt,index*nextDuration),status:String(existing?.status||'open'),existing:Boolean(existing)};
+    });
+    let remap:Awaited<ReturnType<typeof planEveningTimeRemap>>|null=null;
+    if (startMoved) {
+      // Only a future timetable may be changed. Started seat/game facts are
+      // independent and are never rewritten by this operation.
+      remap=await planEveningTimeRemap(tx,eveningId,String(evening.starts_at),nextStartsAt,currentSlots,targets,isCasual);
+    } else {
+      for (const slot of removed) {
+        const registrations=await tx.get<any>('SELECT COUNT(*) AS count FROM evening_slot_registrations WHERE slot_id=?',[slot.id]);
+        if (Number(registrations?.count||0)>0) throw Object.assign(new Error('Нельзя убрать игру '+slot.slot_number+': на неё уже есть запись'),{statusCode:409});
+      }
     }
+    for (const slot of targets) {
+      const endsAt=plusMinutes(nextStartsAt,slot.slot_number*nextDuration);
+      if (slot.existing) await tx.run(
+        'UPDATE evening_game_slots SET starts_at=?,ends_at=?,price_rub=?,target_players=?,updated_at=? WHERE id=?',
+        [slot.starts_at,endsAt,nextPrice,targetPlayers,now,slot.id]);
+      else await tx.run(
+        'INSERT INTO evening_game_slots (id,evening_id,slot_number,starts_at,ends_at,price_rub,target_players,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [slot.id,eveningId,slot.slot_number,slot.starts_at,endsAt,nextPrice,targetPlayers,slot.status,now,now]);
+    }
+    if (remap) { await applyEveningTimeRemap(tx,eveningId,remap,now); warnings=remap.warnings; }
+    for (const slot of removed) await tx.run('DELETE FROM evening_game_slots WHERE id=?',[slot.id]);
 
     await tx.run(
       'UPDATE evening_slot_settings SET planned_slots = ?, slot_duration_minutes = ?, price_per_game = ?, updated_at = ? WHERE evening_id = ?',
@@ -99,11 +110,12 @@ export async function updateEveningSlotSettings(
     await enqueueTelegramEveningSync(db, eveningId).catch((error) => console.warn('[SLOTS] Telegram evening sync failed:', error));
     kickVkLiveEveningSync(db);
     if (startMoved) {
-      await notifyEveningRescheduled(db, eveningId, String(evening.starts_at), nextStartsAt)
+      await notifyEveningRescheduled(db, eveningId, String(evening.starts_at), nextStartsAt, undefined, { publishPost: input.publish_reschedule_post === true })
         .catch((error) => console.warn('[SLOTS] Reschedule notice failed:', error));
     }
   }
-  return loadEveningSlotPlan(db, eveningId);
+  const plan=await loadEveningSlotPlan(db, eveningId);
+  return { ...plan, ...(startMoved ? { reschedule: { unmatched: warnings } } : {}) };
 }
 
 export async function replacePlayerSlotSelection(

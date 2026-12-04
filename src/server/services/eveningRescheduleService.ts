@@ -22,7 +22,7 @@ const displayMoscow = (value: string) => new Date(value).toLocaleString('ru-RU',
 });
 
 export function buildEveningRescheduleText(title: string, before: string, after: string) {
-  return `📣 Перенос вечера «${title}»\n\nБыло: ${displayMoscow(before)}\nСтало: ${displayMoscow(after)}\n\nЕсли вы записались, запись сохраняется — повторно отмечаться не нужно. Актуальное расписание игр смотрите в приложении клуба.`;
+  return `📣 Перенос вечера «${title}»\n\nБыло: ${displayMoscow(before)}\nСтало: ${displayMoscow(after)}\n\nЕсли вы записались, запись сохраняется — повторно отмечаться не нужно. Проверьте актуальные игры и время в приложении клуба.`;
 }
 
 async function ensureSchema(db: DatabaseWrapper) {
@@ -121,7 +121,7 @@ async function deliverNotice(
     const states:Record<string,string>={};
     await Promise.all((['telegram','vk'] as const).map(async channel=>{
       const current=await db.get<any>('SELECT * FROM evening_reschedule_notices WHERE id=?',[notice.id]);
-      if(current[channel+'_status']==='published'){states[channel]='published';return;}
+      if(['published','skipped'].includes(current[channel+'_status'])){states[channel]=current[channel+'_status'];return;}
       const context={key:`reschedule:${notice.id}:${channel}`,entityId:notice.evening_id,kind:'reschedule'};
       const result=channel==='telegram'?await sendTelegram(db,evening,text,fetchImpl,context):await sendVk(text,{db,eveningId:notice.evening_id,format:evening.format,noPhoto:true,context});
       states[channel]=result.status;
@@ -148,6 +148,7 @@ export async function retryEveningRescheduleNotice(
 /** Record a distinct date/time change before external delivery, preserving retry evidence. */
 export async function notifyEveningRescheduled(
   db: DatabaseWrapper, eveningId: string, before: string, after: string, fetchImpl: typeof fetch = fetch,
+  options: { publishPost?: boolean } = {},
 ) {
   if (new Date(before).getTime() === new Date(after).getTime()) return { changed: false };
   const evening = await db.get<any>('SELECT id, title, format, status FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
@@ -157,8 +158,8 @@ export async function notifyEveningRescheduled(
   const now = new Date().toISOString();
   await db.transaction(async (tx) => {
     await tx.run(
-      'INSERT INTO evening_reschedule_notices (id, evening_id, old_starts_at, new_starts_at, created_at) VALUES (?, ?, ?, ?, ?)',
-      [id, eveningId, before, after, now],
+      'INSERT INTO evening_reschedule_notices (id, evening_id, old_starts_at, new_starts_at, telegram_status, vk_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, eveningId, before, after, options.publishPost === false ? 'skipped' : 'pending', options.publishPost === false ? 'skipped' : 'pending', now],
     );
     await tx.run(
       `INSERT OR IGNORE INTO evening_reschedule_recipients (notice_id, player_id)

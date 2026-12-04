@@ -186,8 +186,9 @@ export default function EveningRouteView({ eveningId, refreshKey = 0, active = t
                         {toolOpen ? <div className="border-t border-border-soft bg-surface-1 p-3">
                           {step.id === 'timing' ? (canMove
                             ? <EveningStartTimeEditor
-                                key={route.evening.starts_at}
+                                key={eveningId}
                                 eveningId={eveningId}
+                                status={route.evening.status}
                                 startsAt={route.evening.starts_at}
                                 onMoved={() => { onChanged?.(); void load(); }}
                               />

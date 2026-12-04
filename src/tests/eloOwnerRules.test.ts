@@ -38,12 +38,39 @@ describe('Elo follows the owner rules (2026-10-01)', () => {
     expect(delta(equal, 'red', 7)).toBeCloseTo(-35, 6);
   });
 
-  it('intentionally rewards the strong player in a weak team even at the predicted result rate (owner, 2026-10-25)', () => {
-    const players = table([1300, ...Array(9).fill(1000)]);
-    const win = calculateCanonicalEloGame(players, 'red')[0];
-    const loss = calculateCanonicalEloGame(players, 'black')[0];
-    const expectedDrift = win.expectedTeamResult * win.totalDelta + (1 - win.expectedTeamResult) * loss.totalDelta;
-    expect(expectedDrift).toBeCloseTo(7.35, 6);
+  it('never adjusts a win for a player's strength relative to allies, in either colour', () => {
+    const players = table([1300, 700, ...Array(5).fill(1000), 1500, 500, 1000]);
+    for (const winner of ['red', 'black'] as const) {
+      const winners = calculateCanonicalEloGame(players, winner).filter((_, index) => players[index].team === winner);
+      for (const row of winners) {
+        expect(row.carryModifier).toBe(1);
+        expect(row.modifiedResultDelta).toBeCloseTo(winner === 'red' ? 35 : 15, 10);
+      }
+    }
+  });
+
+  it('protects only a stronger player on a loss, in either colour', () => {
+    const players = table([1300, 700, ...Array(5).fill(1000), 1500, 500, 1000]);
+    for (const winner of ['red', 'black'] as const) {
+      const rows = calculateCanonicalEloGame(players, winner);
+      const strong = rows[winner === 'red' ? 7 : 0];
+      const weak = rows[winner === 'red' ? 8 : 1];
+      expect(strong.carryModifier).toBeCloseTo(0.6, 10);
+      expect(strong.modifiedResultDelta).toBeCloseTo(winner === 'red' ? -21 : -9, 10);
+      expect(weak.carryModifier).toBe(1);
+      expect(weak.modifiedResultDelta).toBeCloseTo(winner === 'red' ? -35 : -15, 10);
+    }
+  });
+
+  it('reproduces the owner screenshot without the erroneous +10.5 victory adjustment', () => {
+    // Rounded team averages from the screenshot: red 1452, black 1317.
+    const players = table([2084, ...Array(6).fill(1347), ...Array(3).fill(1317)]);
+    players[0].canonicalPersonalGamePoints = -0.1;
+    const row = calculateCanonicalEloGame(players, 'red')[0];
+    expect(row.expectedTeamResult).toBeCloseTo(0.3, 10);
+    expect(row.carryModifier).toBe(1);
+    expect(row.resultDelta).toBeCloseTo(35, 10);
+    expect(row.totalDelta).toBeCloseTo(31, 10);
   });
 });
 

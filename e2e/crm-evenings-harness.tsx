@@ -1,4 +1,6 @@
 import ReactDOM from 'react-dom/client';
+import { useState } from 'react';
+import EveningStartTimeEditor from '../src/components/crm/EveningStartTimeEditor.tsx';
 import { EveningsList } from '../src/components/crm/EveningsList.tsx';
 import type { GameEvening } from '../src/lib/api.ts';
 import './appStyles.ts';
@@ -124,21 +126,34 @@ const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringif
   headers: { 'Content-Type': 'application/json' },
 });
 
-globalThis.fetch = async (input: RequestInfo | URL) => {
+let movedStart='2026-12-04T20:00:00+03:00';
+let notice: any=null;
+const rescheduleScenario=new URLSearchParams(window.location.search).get('scenario')==='reschedule';
+globalThis.fetch = async (input: RequestInfo | URL,init?:RequestInit) => {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const url = new URL(raw, window.location.origin);
+  if (rescheduleScenario && url.pathname.endsWith('/reschedule-notice')) return jsonResponse({notice});
+  if (rescheduleScenario && url.pathname.endsWith('/slots')) {
+    if (init?.method==='PUT') {
+      const body=JSON.parse(String(init.body)); document.body.dataset.rescheduleBody=JSON.stringify(body); movedStart=body.starts_at;
+      notice={telegram_status:body.publish_reschedule_post?'published':'skipped',vk_status:body.publish_reschedule_post?'published':'skipped',personal_status:'queued',retry_available:true};
+    }
+    return jsonResponse({event:{slot_count:6,slot_duration_minutes:60,price_per_game:100,starts_at:movedStart,ends_at:null},slots:[],reschedule:{unmatched:[]}});
+  }
   if (url.pathname === '/api/tournaments') return jsonResponse([]);
   return jsonResponse({ error: 'E2E route not mocked' }, 404);
 };
 
+function RescheduleScenario(){const [startsAt,setStartsAt]=useState(movedStart);return <div className="rounded-xl bg-surface-1 p-3"><EveningStartTimeEditor eveningId="reschedule" status="published" startsAt={startsAt} onMoved={event=>setStartsAt(event.starts_at)}/></div>}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <main className="crm-premium min-h-screen bg-[#090a0d] px-3 pb-8 pt-3 text-white">
     <div className="mx-auto w-full max-w-[430px]">
-      <EveningsList
+      {rescheduleScenario ? <RescheduleScenario/> : <EveningsList
         evenings={evenings}
         onOpenEvening={(id) => { document.body.dataset.openEvening = id; }}
         onCreateEvening={async () => undefined}
-      />
+      />}
     </div>
   </main>,
 );

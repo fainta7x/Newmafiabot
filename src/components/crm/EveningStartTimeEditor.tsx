@@ -67,6 +67,7 @@ export const EveningStartTimeEditor = ({ eveningId, startsAt, onMoved, status = 
     setBusy(true);
     setError(null);
     setMessage(null);
+    setUnmatched([]);
     try {
       const url = `/api/evenings/${encodeURIComponent(eveningId)}/slots`;
       const plan = await organizerJson<any>(url, 'Не удалось загрузить игры вечера');
@@ -96,7 +97,7 @@ export const EveningStartTimeEditor = ({ eveningId, startsAt, onMoved, status = 
     <div data-testid="evening-start-time">
       <div className="flex items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-[12px] text-text-secondary"><Clock className="h-4 w-4" /> Начало: <b className="text-text-primary">{current.day} · {current.time}</b></span>
-        {!open ? <button type="button" onClick={() => { setTime(current.time); setDay(current.day); setPublishPost(false); setOpen(true); }} className="min-h-[40px] rounded-[10px] border border-border-soft bg-surface-2 px-3 text-[12px] font-semibold text-text-primary">Перенести начало</button> : null}
+        {!open ? <button type="button" onClick={() => { setTime(current.time); setDay(current.day); setPublishPost(false); setOpen(true); }} className="min-h-[44px] rounded-[10px] border border-border-soft bg-surface-2 px-3 text-[12px] font-semibold text-text-primary">Перенести начало</button> : null}
       </div>
       {open ? <div className="mt-2 flex flex-wrap items-center gap-2">
         <input type="date" value={day} onChange={(event) => setDay(event.target.value)} aria-label="Новая дата вечера" className="min-h-[44px] min-w-[136px] flex-1 rounded-[10px] border border-border-soft bg-surface-2 px-3 font-mono text-[14px] text-text-primary" />

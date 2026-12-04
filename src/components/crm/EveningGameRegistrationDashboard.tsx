@@ -12,7 +12,7 @@ import { appConfirm } from '../../lib/appConfirm.ts';
 import { CURSE_NAME } from '../../shared/playerCurse.ts';
 
 type RegistrationState = 'games' | 'thinking' | 'declined' | 'unknown';
-type Filter = 'all' | RegistrationState;
+type Filter = 'all' | 'working' | 'expected' | 'present' | 'absent' | 'left' | RegistrationState;
 type DeliveryFilter = 'all' | 'delivery' | 'not_sent';
 type AudiencePlayer = {
   id: string;
@@ -75,7 +75,12 @@ const slotTime = (value: string) => new Date(value).toLocaleTimeString('ru-RU', 
   timeZone: 'Europe/Moscow',
 });
 
-export default function EveningGameRegistrationDashboard({ eveningId, refreshKey = 0, active = true, onChanged }: { eveningId: string; refreshKey?: number; active?: boolean; onChanged?: () => void }) {
+const isPresent = (row: Row) => row.participant?.attendance_status === 'attended' && !row.participant?.left_at;
+const isExpected = (row: Row) => row.state === 'games' && (!row.participant || row.participant.attendance_status === 'pending');
+const isWorking = (row: Row) => Boolean(row.participant && (row.state === 'games' || row.state === 'unknown' || row.participant.attendance_status !== 'pending'));
+const attendanceLabel = (row: Row) => row.participant?.attendance_status === 'no_show' ? 'Не пришёл' : row.participant?.attendance_status === 'attended' ? (row.participant.left_at ? 'Ушёл' : 'На месте') : 'Явка не отмечена';
+
+export default function EveningGameRegistrationDashboard({ eveningId, refreshKey = 0, active = true, onChanged, unified = false, onOpenPlayerCard, onEditGuest }: { eveningId: string; refreshKey?: number; active?: boolean; onChanged?: () => void; unified?: boolean; onOpenPlayerCard?: (id: string) => void; onEditGuest?: (participant: EveningParticipant) => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [allSlots, setAllSlots] = useState<Slot[]>([]);
   const [maxEveningPrice, setMaxEveningPrice] = useState(0);
@@ -87,7 +92,9 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
   const [savingStatusIds, setSavingStatusIds] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState('');
   const [deliveryWarning, setDeliveryWarning] = useState('');
-  const [filter, setFilter] = useState<Filter>('unknown');
+  const [filter, setFilter] = useState<Filter>(unified ? 'working' : 'unknown');
+  const [showDelivery, setShowDelivery] = useState(!unified);
+  const [attendanceOpen, setAttendanceOpen] = useState<string | null>(null);
   const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>('all');
   const [search, setSearch] = useState('');
   const [editingResponseId, setEditingResponseId] = useState<string | null>(null);
@@ -190,7 +197,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
 
       const dueMs = weeklyAnnouncementDueMs(String((evening as any).starts_at || ''));
       setAnnouncementDueMs(Number.isFinite(dueMs) ? dueMs : null);
-      setReadonly(String(evening.status || '') === 'completed' || Boolean((evening as any).settled_at));
+      setReadonly(['completed','cancelled'].includes(String(evening.status || '')) || Boolean((evening as any).settled_at));
       setMaxEveningPrice(Number(slotBody?.event?.max_evening_price || 0));
       setAllSlots(slots);
       setAudienceCount(Number(audienceBody?.summary?.audience || audiencePlayers.filter((player) => player.eligible_now).length));
@@ -229,12 +236,18 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
     if (query && !row.nickname.toLocaleLowerCase('ru-RU').includes(query)) return false;
     if (deliveryFilter === 'delivery' && !deliveryFailed(row)) return false;
     if (deliveryFilter === 'not_sent' && !(row.eligibleNow && row.state === 'unknown' && !row.firstSentAt && row.deliveryStatus !== 'failed')) return false;
+    if (query && unified) return true;
+    if (filter === 'working') return isWorking(row);
+    if (filter === 'expected') return isExpected(row);
+    if (filter === 'present') return isPresent(row);
+    if (filter === 'absent') return row.participant?.attendance_status === 'no_show';
+    if (filter === 'left') return Boolean(row.participant?.left_at);
     return filter === 'all' || row.state === filter;
-  }), [filter, deliveryFilter, rows, search]);
+  }), [filter, deliveryFilter, rows, search, unified]);
 
   const chatUrlFor = (row: Row) => {
     if (row.isGuest) return guestContactHref((row.participant as any)?.contact_kind, (row.participant as any)?.contact_value);
-    const username = String(row.telegramUsername || '').trim().replace(/^@/, '');
+    const username = String(row.telegramUsername || row.participant?.telegram_username || '').trim().replace(/^@/, '');
     if (username) return `https://t.me/${username}`;
     const userId = String(row.telegramUserId || '').trim();
     return userId ? `tg://user?id=${encodeURIComponent(userId)}` : null;
@@ -312,6 +325,25 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
     }
   };
 
+  const setAttendance = async (row: Row, patch: { attendance_fact?: 'pending' | 'attended_on_time' | 'attended_late' | 'no_show'; left?: boolean }) => {
+    if (!row.participant || readonly || savingStatusIds.has(row.playerId)) return;
+    setSavingStatusIds(current => new Set(current).add(row.playerId)); setError('');
+    try {
+      await api.updateParticipant(row.participant.id, patch);
+      setAttendanceOpen(null); await load(true); onChanged?.();
+    } catch (error: any) { setError(error?.message || 'Не удалось сохранить явку'); }
+    finally { setSavingStatusIds(current => { const next = new Set(current); next.delete(row.playerId); return next; }); }
+  };
+  const markExpected = async (fact: 'attended_on_time' | 'no_show') => {
+    const pending = rows.filter(row => row.participant && isExpected(row));
+    if (readonly || !pending.length || savingStatusIds.size || savingId) return;
+    if (!await appConfirm(fact === 'no_show' ? `Отметить всех оставшихся ожидаемых (${pending.length}) как не пришедших?` : `Отметить всех оставшихся ожидаемых (${pending.length}) как пришедших?`)) return;
+    setSavingStatusIds(new Set(pending.map(row => row.playerId))); setError('');
+    try { await api.bulkUpdateParticipants(eveningId, pending.map(row => ({ id: row.participant!.id, attendance_fact: fact } as Partial<EveningParticipant>))); await load(true); onChanged?.(); }
+    catch (error: any) { setError(error?.message || 'Не удалось сверить явку'); }
+    finally { setSavingStatusIds(new Set()); }
+  };
+
   const openSlotEditor = (row: Row) => {
     if (editingPlayerId === row.playerId) {
       setEditingPlayerId(null);
@@ -363,6 +395,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
   const editTotal = maxEveningPrice > 0 ? Math.min(editRawTotal, maxEveningPrice) : editRawTotal;
 
   const filterItems: Array<{ id: Filter; label: string; count: number }> = [
+    ...(unified ? [{ id: 'working' as const, label: 'Состав', count: rows.filter(isWorking).length }, { id: 'expected' as const, label: 'Ожидаем', count: rows.filter(isExpected).length }, { id: 'present' as const, label: 'На месте', count: rows.filter(isPresent).length }, { id: 'absent' as const, label: 'Не пришли', count: rows.filter(row => row.participant?.attendance_status === 'no_show').length }, { id: 'left' as const, label: 'Ушли', count: rows.filter(row => row.participant?.left_at).length }] : []),
     { id: 'unknown', label: 'Нет ответа', count: counts.unknown },
     { id: 'thinking', label: 'Думают', count: counts.thinking },
     { id: 'games', label: 'Идут', count: counts.games },
@@ -374,10 +407,11 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
     <section className="rounded-[16px] border border-border-soft bg-surface-1 p-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-bold text-text-primary">Ответы игроков</h2>
-          <p className="mt-1 text-[12px] leading-5 text-text-secondary">Ответ, доставка анонса, личный контакт и игры — в одном списке.</p>
-          <p className="mt-1 text-[11px] text-text-muted">В рассылке: {audienceCount} · доставлено: {sentCount} · ошибок доставки: {failedCount}</p>
-          {!loading && !deliveryWarning ? <p data-testid="audience-explainer" className="mt-1 text-[11px] leading-4 text-text-muted">
+          <h2 className="text-[16px] font-bold text-text-primary">{unified ? 'Участники вечера' : 'Ответы игроков'}</h2>
+          <p className="mt-1 text-[12px] leading-5 text-text-secondary">{unified ? 'Ответ, предварительный план игр и фактическая явка — в одном списке.' : 'Ответ, доставка анонса, личный контакт и игры — в одном списке.'}</p>
+          {unified ? <button type="button" className="mt-2 min-h-11 rounded-lg bg-surface-2 px-2 text-[12px] text-text-secondary" aria-expanded={showDelivery} onClick={() => { setShowDelivery(value => !value); setDeliveryFilter('all'); }}>Доставка приглашений {showDelivery ? '▴' : '▾'}</button> : null}
+          {showDelivery ? <p className="mt-1 text-[11px] text-text-muted">В рассылке: {audienceCount} · доставлено: {sentCount} · ошибок доставки: {failedCount}</p> : null}
+          {showDelivery && !loading && !deliveryWarning ? <p data-testid="audience-explainer" className="mt-1 text-[11px] leading-4 text-text-muted">
             В списке все игроки клуба с привязанным Telegram, не на паузе и подходящие по уровню и формату этого вечера — не только записавшиеся.
             {notSentCount > 0 ? (announcementWhen
               ? ` Анонс отправится сам ${announcementWhen}, тогда бот напишет игрокам лично.`
@@ -397,12 +431,13 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
           {filterItems.map((item) => <button key={item.id} type="button" aria-label={`${item.count} ${item.label}`} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-11 rounded-[10px] px-3 text-[12px] font-semibold ${filter === item.id ? 'bg-accent text-white' : 'bg-surface-2 text-text-secondary'}`}>{item.label} <span className="ml-1 opacity-70">{item.count}</span></button>)}
         </div>
       </div>
-      <div className="mt-3" role="group" aria-label="Фильтр доставки анонса">
+      {showDelivery ? <div className="mt-3" role="group" aria-label="Фильтр доставки анонса">
         <p className="mb-1 text-[12px] text-text-muted">Доставка анонса</p>
         <div className="flex flex-wrap gap-1.5">
           {([{ id: 'all', label: 'Любая' }, { id: 'delivery', label: `Не доставлено · ${failedCount}` }, { id: 'not_sent', label: `Не отправлено · ${notSentCount}` }] as const).map((item) => <button key={item.id} type="button" aria-pressed={deliveryFilter === item.id} onClick={() => setDeliveryFilter(item.id)} className={`min-h-11 rounded-lg border px-2.5 text-[12px] ${deliveryFilter === item.id ? 'border-accent text-accent' : 'border-border-soft text-text-muted'}`}>{item.label}</button>)}
         </div>
-      </div>
+      </div> : null}
+      {unified && filter === 'expected' && !readonly && rows.some(isExpected) ? <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" disabled={savingStatusIds.size > 0 || Boolean(savingId)} onClick={() => void markExpected('attended_on_time')} className="min-h-11 rounded-lg bg-success-soft text-success text-sm font-bold">Все были</button><button type="button" disabled={savingStatusIds.size > 0 || Boolean(savingId)} onClick={() => void markExpected('no_show')} className="min-h-11 rounded-lg bg-danger-soft text-danger text-sm font-bold">Остальных не было</button></div> : null}
       <label className="relative mt-3 block">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Найти игрока по имени" aria-label="Найти игрока" className="mobile-field w-full !pl-12" style={{ paddingLeft: 48 }} data-testid="responses-player-search" />
@@ -422,12 +457,13 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
           return <div key={row.playerId} data-testid={`evening-answer-row-${row.playerId}`} className="rounded-[13px] bg-surface-2 p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <strong className="block truncate text-[13px] font-bold text-text-primary">{row.nickname}</strong>
+                {unified && row.participant && (row.isGuest ? onEditGuest && !readonly : onOpenPlayerCard) ? <button type="button" className="block min-h-11 max-w-full truncate text-left text-[13px] font-bold text-text-primary" onClick={() => row.isGuest ? onEditGuest?.(row.participant!) : onOpenPlayerCard?.(row.playerId)}>{row.nickname}{row.isGuest ? ' · гость' : ''}</button> : <strong className="block truncate text-[13px] font-bold text-text-primary">{row.nickname}</strong>}
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <span className={`rounded-[7px] px-2 py-1 text-[11px] font-semibold ${row.state === 'games' ? 'bg-success-soft text-success' : row.state === 'declined' ? 'bg-danger-soft text-danger' : row.state === 'unknown' ? 'bg-warning-soft text-warning' : 'bg-surface-1 text-text-secondary'}`}>{row.responseStatus === 'late' ? 'Придёт позже' : STATE_LABELS[row.state]}</span>
-                  <span className={`text-[11px] ${deliveryFailed(row) ? 'text-danger' : 'text-text-muted'}`}>{deliveryLabel(row)}</span>
+                  {showDelivery ? <span className={`text-[11px] ${deliveryFailed(row) ? 'text-danger' : 'text-text-muted'}`}>{deliveryLabel(row)}</span> : null}
+                  {unified && row.participant ? <span className={`text-[12px] font-semibold ${isPresent(row) ? 'text-success' : row.participant.attendance_status === 'no_show' ? 'text-danger' : 'text-text-secondary'}`}>{attendanceLabel(row)}</span> : null}
                 </div>
-                {row.lastDeliveryError && deliveryFailed(row) ? <p className="mt-1 break-words text-[11px] text-danger">Причина: {row.lastDeliveryError}</p> : null}
+                {showDelivery && row.lastDeliveryError && deliveryFailed(row) ? <p className="mt-1 break-words text-[11px] text-danger">Причина: {row.lastDeliveryError}</p> : null}
                 {row.slots.length ? <p className="mt-1 text-[11px] text-text-muted">Игры: {row.slots.map((slot) => `${slot.slot_number} (${slotTime(slot.starts_at)})`).join(' · ')}</p> : null}
               </div>
             </div>
@@ -436,6 +472,8 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
               {!row.isGuest ? <button type="button" aria-expanded={editing} disabled={busy || readonly} onClick={() => { setEditingResponseId(null); openSlotEditor(row); }} className={`min-h-11 rounded-[10px] px-2 text-[12px] font-semibold disabled:opacity-40 ${editing ? 'bg-accent text-white' : 'bg-surface-1 text-text-primary'}`}>Игры {editing ? '▴' : '▾'}</button> : null}
               {chatUrl ? <a href={chatUrl} target="_blank" rel="noreferrer" aria-label={`Написать ${row.nickname}`} className="flex min-h-11 items-center justify-center gap-1.5 rounded-[10px] bg-surface-1 px-2 text-[12px] font-semibold text-accent"><MessageCircle className="h-4 w-4" />Написать</a> : <span className="flex min-h-11 items-center justify-center rounded-[10px] bg-surface-1 px-2 text-center text-[11px] text-text-muted">Нет контакта</span>}
             </div>
+            {unified && row.participant && !readonly ? <div className="mt-2 grid grid-cols-2 gap-2"><button type="button" disabled={busy} onClick={() => void setAttendance(row, row.participant!.attendance_status === 'attended' ? { left: !row.participant!.left_at } : { attendance_fact: 'attended_on_time', left: false })} className="min-h-11 rounded-lg bg-surface-1 px-2 text-[12px] font-bold text-success disabled:opacity-40">{row.participant.attendance_status === 'attended' ? row.participant.left_at ? 'Вернулся' : 'Ушёл' : 'Пришёл'}</button><button type="button" disabled={busy} aria-expanded={attendanceOpen === row.playerId} onClick={() => setAttendanceOpen(current => current === row.playerId ? null : row.playerId)} className="min-h-11 rounded-lg bg-surface-1 px-2 text-[12px] font-bold">Явка {attendanceOpen === row.playerId ? '▴' : '▾'}</button></div> : null}
+            {unified && row.participant && attendanceOpen === row.playerId && !readonly ? <div role="group" aria-label={`Явка ${row.nickname}`} className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-border-soft p-2">{([['pending','Снять отметку'],['attended_on_time','Пришёл вовремя'],['attended_late','Пришёл позже'],['no_show','Не пришёл']] as const).map(([fact,label]) => <button key={fact} type="button" disabled={busy} onClick={() => void setAttendance(row, { attendance_fact: fact, left: false })} className="min-h-11 rounded-lg bg-surface-1 px-2 text-xs font-semibold">{label}</button>)}</div> : null}
             {cursed.has(row.playerId) ? <div className="mt-2 flex items-center justify-between gap-2 rounded-[10px] bg-warning-soft px-3 py-1.5" data-testid="evening-curse">
               <span className="min-w-0 text-[12px] font-semibold text-warning">🤢 «{CURSE_NAME}»</span>
               <button type="button" disabled={cursingId === row.playerId} onClick={() => void uncurse(row)} data-testid="evening-curse-remove"

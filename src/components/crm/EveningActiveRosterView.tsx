@@ -24,11 +24,19 @@ export default function EveningActiveRosterView({
   initialAddOpen = false,
   onInitialAddHandled,
   onOpenPlayerCard,
+  controlsOnly = false,
+  onChanged,
+  guestEdit,
+  onGuestEditHandled,
 }: {
   eveningId: string;
   initialAddOpen?: boolean;
   onInitialAddHandled?: () => void;
   onOpenPlayerCard?: (id: string) => void;
+  controlsOnly?: boolean;
+  onChanged?: () => void;
+  guestEdit?: EveningParticipant | null;
+  onGuestEditHandled?: () => void;
 }) {
   const [evening, setEvening] = useState<EveningData | null>(null);
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
@@ -71,6 +79,13 @@ export default function EveningActiveRosterView({
     setShowAdd(true);
     onInitialAddHandled?.();
   }, [initialAddOpen, onInitialAddHandled]);
+
+  useEffect(() => {
+    if (!guestEdit) return;
+    const p = guestEdit as any;
+    setEditingGuest({ id: p.id, companion: Boolean(p.companion_of), draft: { name: p.nickname, kind: (p.contact_kind || 'vk') as GuestContactKind, contact: p.contact_value || '', going: ['going','late'].includes(String(getEveningResponse(p))), plus: Number(p.plus_count || 0) } });
+    onGuestEditHandled?.();
+  }, [guestEdit, onGuestEditHandled]);
 
   const participants = useMemo(
     () => (evening?.participants || []).filter(isActiveEveningParticipant),
@@ -211,6 +226,7 @@ export default function EveningActiveRosterView({
       setAddSearch('');
       setShowAdd(false);
       await load(true);
+      onChanged?.();
     } catch (err: any) {
       setError(err?.message || 'Не удалось добавить игроков');
     } finally {
@@ -253,6 +269,7 @@ export default function EveningActiveRosterView({
       setNewPlayer({ nickname: '', telegram: '', phone: '' });
       setShowAdd(false);
       await load(true);
+      onChanged?.();
     } catch (err: any) {
       setError(err?.message || 'Не удалось создать профиль');
     } finally {
@@ -275,6 +292,7 @@ export default function EveningActiveRosterView({
       setGuest({ ...EMPTY_GUEST });
       setShowAdd(false);
       await load(true);
+      onChanged?.();
     } catch (err: any) {
       setError(err?.message || 'Не удалось добавить гостя');
     } finally {
@@ -296,6 +314,7 @@ export default function EveningActiveRosterView({
       }
       setEditingGuest(null);
       await load(true);
+      onChanged?.();
     } catch (err: any) {
       setError(err?.message || 'Не удалось сохранить гостя');
     } finally {
@@ -309,17 +328,17 @@ export default function EveningActiveRosterView({
 
   return <section data-testid="evening-active-roster" className="space-y-3">
     <div className="flex items-center gap-2">
-      <h3 className="min-w-0 flex-1 text-[15px] font-semibold text-text-primary">Участники вечера</h3>
-      <button type="button" onClick={() => setShowAdd(true)} aria-label="Добавить игрока на вечер" className="flex min-h-11 items-center justify-center gap-1.5 rounded-[12px] bg-white px-3 text-[14px] font-semibold text-black">
+      {!controlsOnly ? <h3 className="min-w-0 flex-1 text-[15px] font-semibold text-text-primary">Участники вечера</h3> : <span className="min-w-0 flex-1 text-[12px] text-text-secondary">Добавить игрока или гостя</span>}
+      <button type="button" onClick={() => { setAddIntent(null); setShowAdd(true); }} disabled={!evening || ['completed','cancelled'].includes(String(evening.status)) || Boolean((evening as any)?.settled_at)} aria-label="Добавить игрока на вечер" className="flex min-h-11 items-center justify-center gap-1.5 rounded-[12px] bg-white px-3 text-[14px] font-semibold text-black">
         <Plus className="h-4 w-4" /> Добавить
       </button>
-      <button type="button" onClick={() => void load()} disabled={loading || busyIds.size > 0} aria-label="Обновить" className="grid h-11 w-11 shrink-0 place-items-center rounded-[11px] bg-surface-2 text-text-secondary disabled:opacity-40">
+      {!controlsOnly ? <button type="button" onClick={() => void load()} disabled={loading || busyIds.size > 0} aria-label="Обновить" className="grid h-11 w-11 shrink-0 place-items-center rounded-[11px] bg-surface-2 text-text-secondary disabled:opacity-40">
         <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-      </button>
+      </button> : null}
     </div>
     {error ? <div role="alert" className="rounded-[12px] bg-danger-soft px-3 py-2 text-[12px] text-danger">{error}</div> : null}
 
-    <EveningListControls search={search} onSearch={setSearch} filter={filter} onFilter={setFilter}
+    {!controlsOnly ? <><EveningListControls search={search} onSearch={setSearch} filter={filter} onFilter={setFilter}
       searchLabel="Найти участника вечера"
       filters={[{ id: 'all', label: 'Все', count: totalSeats }, { id: 'expected', label: 'Ожидаем', count: totalSeats - arrivedCount }, { id: 'arrived', label: 'Пришли', count: arrivedCount }]} />
 
@@ -347,13 +366,13 @@ export default function EveningActiveRosterView({
         </div>;
       })}
       {!visibleParticipants.length ? <div className="p-6 text-center text-[12px] text-text-muted">{search.trim() ? 'Участник не найден в составе вечера.' : !participants.length ? 'Пока нет участников в рабочем составе. Добавь игрока вручную или дождись ответа.' : filter === 'expected' ? 'Все участники уже пришли.' : 'Приход ещё не отмечен.'}</div> : null}
-    </div>
+    </div></> : null}
 
     <MobileSheet
       open={showAdd}
       onClose={() => setShowAdd(false)}
       title="Добавить в состав вечера"
-      subtitle={addMode === 'guest' ? 'Гость записывается без профиля: имя и способ связи с ним сохраняются на этом вечере.' : addMode === 'new' ? 'Создаётся настоящий профиль игрока (с рейтингом и историей игр) и сразу добавляется в состав. Достаточно никнейма.' : arrivalMode ? 'Фиксируем фактический приход, не меняя предыдущий ответ.' : 'Записываем на вечер заранее, без отметки прихода.'}
+      subtitle={addMode === 'guest' ? 'Гость записывается без профиля: имя и способ связи с ним сохраняются на этом вечере.' : addMode === 'new' ? 'Создаётся настоящий профиль игрока (с рейтингом и историей игр) и сразу добавляется в состав. Достаточно никнейма.' : arrivalMode ? 'Фиксируем фактический приход: не ставит ответ «Иду» и не меняет предыдущий ответ.' : 'Записываем на вечер заранее, без отметки прихода.'}
       widthClass="sm:max-w-lg"
       footer={addMode === 'new'
         ? <button type="button" disabled={!newPlayer.nickname.trim() || adding} onClick={() => void addNewPlayer()} className="min-h-12 w-full rounded-[13px] bg-accent text-[14px] font-bold text-white disabled:opacity-40">{adding ? 'Создаём…' : 'Создать профиль и добавить'}</button>

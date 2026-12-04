@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
+import { ensurePersonalNotificationRoutingSchema } from '../db/ensurePersonalNotificationRoutingSchema.ts';
 import { drainTelegramMessageOutbox, enqueueTelegramMessage, expireStaleEveningNotices } from '../server/services/telegramMessageOutboxService.ts';
 import { drainVkMessageOutbox, enqueueVkMessage } from '../server/services/vkMessageOutboxService.ts';
 import { PERSONAL_MESSAGE_MAX_RETRIES } from '../server/services/personalMessageRetryPolicy.ts';
@@ -16,6 +17,8 @@ const setup = async () => {
   vi.stubEnv('VK_GROUP_ACCESS_TOKEN', 'fixture-vk');
   const db = createDatabaseConnection(':memory:'); opened.push(db);
   await createApp(db);
+  // Direct outbox enqueue bypasses the router's lazy delivery-ledger initialization.
+  await ensurePersonalNotificationRoutingSchema(db);
   return db;
 };
 

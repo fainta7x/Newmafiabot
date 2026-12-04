@@ -6,6 +6,7 @@ vi.mock('../server/services/eveningRescheduleService.ts', () => ({ notifyEvening
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
 import { ensureTelegramPublishingSchema } from '../db/ensureTelegramPublishingSchema.ts';
 import { loadEveningSlotPlan } from '../server/services/eveningSlotPlanningService.ts';
+import { ensurePrimaryEveningTable } from '../server/services/primaryEveningTableService.ts';
 import { ensureEveningSeatingSchema } from '../server/services/eveningSeatBookingService.ts';
 import { updateEveningSlotSettings } from '../server/services/eveningSlotWritesService.ts';
 import { kickVkLiveEveningSync } from '../server/services/vkLiveEveningSyncWorker.ts';
@@ -110,9 +111,9 @@ describe('«Перенести начало»', () => {
     await selectGames('seatplayer',[2]);
     await ensureEveningSeatingSchema(db!);
     const now=new Date().toISOString();
-    await db!.run("INSERT INTO evening_tables (id,evening_id,table_number,capacity,created_at,updated_at) VALUES ('seat-table','ev-move',1,10,?,?)",[now,now]);
+    const table=await ensurePrimaryEveningTable(db!,'ev-move');
     const slot=await db!.get<any>("SELECT id FROM evening_game_slots WHERE evening_id='ev-move' AND slot_number=2");
-    await db!.run("INSERT INTO evening_seat_plans (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,created_at,updated_at) VALUES ('seat-reservation','ev-move',?,'seat-table',4,'seatplayer',1,0,?,?)",[slot.id,now,now]);
+    await db!.run("INSERT INTO evening_seat_plans (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,created_at,updated_at) VALUES ('seat-reservation','ev-move',?,?,4,'seatplayer',1,0,?,?)",[slot.id,table.id,now,now]);
     await move('2026-10-02T21:00:00+03:00');
     expect(await db!.get<any>("SELECT b.seat_number,b.locked,s.slot_number FROM evening_seat_plans b JOIN evening_game_slots s ON s.id=b.slot_id WHERE b.id='seat-reservation'")).toEqual({seat_number:4,locked:1,slot_number:1});
     await db!.run("UPDATE evening_seat_plans SET started=1 WHERE id='seat-reservation'");

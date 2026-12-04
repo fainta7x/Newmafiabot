@@ -46,7 +46,7 @@ export async function planEveningTimeRemap(
   }
   const entries:RemappedRegistration[]=[];
   const warnings:Array<{nickname:string;times:string[]}>=[];
-  const seatTargets=new Map<string,string>();
+  const seatTargets=new Map<string,string|null>();
   for (const [participantId,rows] of grouped) {
     const times=[...new Set(rows.flatMap(requestedTimes).map(s=>new Date(s).toISOString()))].sort();
     const bySlot=new Map<string,string[]>();
@@ -69,7 +69,7 @@ export async function planEveningTimeRemap(
     for (const [slotId,anchors] of bySlot) entries.push({participantId,slotId,requestedTimes:anchors,createdAt:rows.map(r=>r.created_at).sort()[0]});
     for (const row of rows) {
       const match=requestedTimes(row).sort((a,b)=>dateMs(a)-dateMs(b)).map(mapTime).find(Boolean);
-      if (match) seatTargets.set(row.player_id+':'+row.slot_id,match.id);
+      seatTargets.set(row.player_id+':'+row.slot_id,match?.id || null);
     }
   }
 
@@ -80,7 +80,8 @@ export async function planEveningTimeRemap(
   for (const seat of seats) {
     if (Number(seat.started)) fail('Расписание нельзя переносить: есть места начавшейся игры');
     const old=oldById.get(seat.slot_id);
-    const slotId=seatTargets.get(seat.player_id+':'+seat.slot_id) || (old && mapTime(old.starts_at)?.id);
+    const key=seat.player_id+':'+seat.slot_id;
+    const slotId=seatTargets.has(key) ? seatTargets.get(key) : (old && mapTime(old.starts_at)?.id);
     if (!slotId) fail('При переносе не остаётся подходящей игры для забронированного места. Сначала согласуйте рассадку.');
     const place=slotId+':'+seat.table_id+':'+seat.seat_number, player=slotId+':'+seat.player_id;
     if (occupied.has(place)||assigned.has(player)) fail('При переносе пересекаются забронированные места. Сначала согласуйте рассадку.');

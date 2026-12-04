@@ -144,8 +144,9 @@ export async function replacePlayerSlotSelection(
   await ensureEveningSeatingSchema(db);
   const now = new Date().toISOString();
   await db.transaction(async (tx: DatabaseWrapper) => {
-    const currentEvening = await tx.get<any>('SELECT status, settled_at, format FROM game_evenings WHERE id=?', [eveningId]);
+    const currentEvening = await tx.get<any>('SELECT status, settled_at, format, starts_at FROM game_evenings WHERE id=?', [eveningId]);
     if (!isOpenEvening(currentEvening)) throw Object.assign(new Error('Запись на это событие закрыта'), { statusCode: 409 });
+    if (dateChanged(currentEvening.starts_at,evening.starts_at)) throw Object.assign(new Error('Расписание изменилось. Обновите игры и повторите выбор.'),{statusCode:409});
     if (ids.length) {
       const player = await tx.get<any>('SELECT * FROM players WHERE id=?', [playerId]);
       if (!player) throw Object.assign(new Error('Игрок не найден'), { statusCode: 404 });

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../app';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index';
 import { generatePlayerSessionToken } from '../server/auth';
+import { registerGoingParticipantsForAllGames } from '../server/services/eveningParticipantState';
 
 const now = '2026-09-09T15:00:00.000Z';
 
@@ -97,6 +98,13 @@ describe('player evening slot route hotfix', () => {
     expect(changed.status, JSON.stringify(changed.body)).toBe(200);
     expect(changed.body.selection.slot_ids).toEqual([ids[1]]);
     expect(await db.get("SELECT attendance_status,arrival_status,response_status,amount_due FROM evening_participants WHERE evening_id='slot-evening' AND player_id='slot-player'")).toMatchObject({ attendance_status: 'attended', arrival_status: 'on_time', response_status: 'going', amount_due: 0 });
+    const cleared = await request(app).put('/api/player/evenings/slot-evening/slots').set(auth()).send({ slot_ids: [] });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    await registerGoingParticipantsForAllGames(db);
+    const refreshed = await request(app).get('/api/player/evenings/slot-evening/slots').set(auth());
+    expect(refreshed.body.selection.slot_ids).toEqual([]);
+    expect(refreshed.body.slots.every((slot: any) => !slot.participants.some((p: any) => p.id === 'slot-player'))).toBe(true);
+    expect((await db.get<any>("SELECT response_status FROM evening_participants WHERE evening_id='slot-evening' AND player_id='slot-player'")).response_status).toBe('going');
   });
 
   it('returns player-auth errors from the mounted route instead of the API catch-all 404', async () => {

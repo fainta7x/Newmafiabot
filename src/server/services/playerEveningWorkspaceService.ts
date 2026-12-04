@@ -47,7 +47,7 @@ export async function loadPlayerEveningWorkspace(db: any, eveningId: string, vie
       [eveningId, viewerId],
     ),
     db.all(
-      `SELECT ep.player_id, p.nickname, ep.table_id, ep.response_status, ep.attendance_status
+      `SELECT ep.player_id, p.nickname, ep.table_id, ep.response_status, ep.attendance_status, ep.left_at
          FROM evening_participants ep
          JOIN players p ON p.id = ep.player_id
         WHERE ep.evening_id = ?
@@ -86,6 +86,7 @@ export async function loadPlayerEveningWorkspace(db: any, eveningId: string, vie
     table_id: row.table_id ? String(row.table_id) : null,
     response_status: String(row.response_status || 'unanswered'),
     attendance_status: String(row.attendance_status || 'pending'),
+    left_at: row.left_at || null,
     is_self: String(row.player_id) === viewerId,
   }));
 

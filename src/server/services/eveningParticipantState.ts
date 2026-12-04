@@ -93,6 +93,7 @@ export async function registerGoingParticipantsForAllGames(db: DatabaseWrapper, 
        JOIN evening_game_slots s ON s.evening_id = ep.evening_id AND s.status = 'open'
       WHERE ep.response_status = 'going' AND ep.player_id IS NOT NULL
         AND ${openEveningSql('e')}
+        ${participantId ? '' : "AND (UPPER(COALESCE(e.format,'CASUAL')) NOT IN ('CASUAL','STANDARD') OR COALESCE(ep.attendance_status,'pending')='pending')"}
         AND NOT EXISTS (SELECT 1 FROM evening_slot_registrations r WHERE r.participant_id = ep.id)
         ${participantId ? 'AND ep.id = ?' : ''}`,
     participantId ? [now, now, participantId] : [now, now],

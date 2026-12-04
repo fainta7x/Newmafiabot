@@ -13,6 +13,7 @@ type Person = {
   table_id: string | null;
   response_status: string;
   attendance_status: string;
+  left_at?: string | null;
   is_self: boolean;
 };
 type Game = {
@@ -44,7 +45,7 @@ export type PlayerEveningWorkspaceData = {
 };
 const attendanceLabel = (person: Person) => {
   if (person.attendance_status === 'no_show') return 'Не пришёл';
-  if (person.attendance_status === 'attended') return 'На месте';
+  if (person.attendance_status === 'attended') return person.left_at ? 'Ушёл' : 'На месте';
   if (person.response_status === 'late') return 'Опаздывает';
   if (person.response_status === 'going') return 'Идёт';
   if (person.response_status === 'thinking') return 'Думает';

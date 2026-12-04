@@ -167,7 +167,7 @@ export async function replacePlayerSlotSelection(
       // A regular-evening plan is a forecast, not an attendance correction. Keep the historical RSVP and reward.
       await releaseUnselectedEveningSeats(tx as DatabaseWrapper, eveningId, playerId);
     } else {
-      await setParticipantResponse(tx as DatabaseWrapper, String(participant.id), ids.length ? (previousAnswer === 'late' ? 'late' : 'going') : clearedAnswer, { byPlayer: options.notifyOrganizer !== false, source: options.source || (ids.length ? 'slot_selection' : 'slot_selection_cleared'), preserveSlotSelection: ids.length > 0 });
+      await setParticipantResponse(tx as DatabaseWrapper, String(participant.id), ids.length ? (previousAnswer === 'late' && options.source !== 'telegram_quick_rsvp' ? 'late' : 'going') : clearedAnswer, { byPlayer: options.notifyOrganizer !== false, source: options.source || (ids.length ? 'slot_selection' : 'slot_selection_cleared'), preserveSlotSelection: ids.length > 0 });
     }
   });
   await enqueueTelegramEveningSync(db, eveningId);

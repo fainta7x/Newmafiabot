@@ -37,7 +37,7 @@ for (const width of [360, 390]) {
       await expect(nav.getByRole('button', { name: 'Закрытие', exact: true })).toBeVisible();
       await nav.getByRole('button', { name: 'Участники', exact: true }).click();
       await expect(roster).toBeVisible();
-      await expect(answers.getByTestId('evening-answer-row-pristan')).toHaveCount(0);
+      await expect(answers.getByTestId('evening-answer-row-pristan')).toBeVisible(); // Thinking is still a participant, not an expected arrival.
       // On the initial mobile viewport a participant, not only filters, must be visible.
       await expect(answers.locator('[data-testid^="evening-answer-row-"]').first()).toBeInViewport();
       await expect(answers.getByRole('button', { name: /Другие фильтры/ })).toHaveAttribute('aria-expanded', 'false');
@@ -46,6 +46,7 @@ for (const width of [360, 390]) {
 
       await answers.getByRole('button', { name: '1 Ожидаем', exact: true }).click();
       await expect(answers.getByTestId('evening-answer-row-bogdan')).toBeVisible();
+      await expect(answers.getByTestId('evening-answer-row-pristan')).toHaveCount(0);
       await expect(answers.getByTestId('evening-answer-row-vid')).toHaveCount(0);
       await answers.getByRole('textbox', { name: 'Найти игрока', exact: true }).fill('ВИД');
       await expect(answers.getByTestId('evening-answer-row-vid')).toBeVisible();
@@ -76,6 +77,18 @@ for (const width of [360, 390]) {
       expect(manualBody.response_status).toBe('unanswered');
       expect(manualBody.registration_status).toBe('invited');
       await attachViewport(page, testInfo, `crm-manual-rsvp-${width}.png`);
+      // A manually checked-in player can now explicitly answer without losing attendance.
+      await manualRow.getByRole('button', { name: /^Ответ/ }).click();
+      await manualRow.getByRole('button', { name: 'Иду', exact: true }).click();
+      await expect(manualRow).toContainText('Ответ: Идёт');
+      await expect(manualRow).toContainText('На месте');
+      await manualRow.getByRole('button', { name: 'Ушёл', exact: true }).click();
+      await expect(manualRow).toHaveCount(0);
+      await answers.getByRole('button', { name: /Другие фильтры/ }).click();
+      await answers.getByRole('button', { name: '1 Ушли', exact: true }).click();
+      await expect(manualRow).toContainText('Ушёл');
+      await manualRow.getByRole('button', { name: 'Вернулся', exact: true }).click();
+      await answers.getByRole('button', { name: /Другие фильтры/ }).click();
 
       // A different player is booked in advance, not marked as arrived, even during the evening.
       await roster.getByRole('button', { name: 'Добавить игрока на вечер' }).click();

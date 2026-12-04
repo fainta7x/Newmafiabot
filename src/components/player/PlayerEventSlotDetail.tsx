@@ -201,7 +201,7 @@ export default function PlayerEventSlotDetail({
   const maxEveningPrice = Number(plan?.event.max_evening_price || 0);
   const hasBooking = Boolean(plan?.selection.slot_ids.length);
   const workspaceFirst = (plan?.event.status || event.status) === 'active' || (plan?.event.status || event.status) === 'completed';
-  const workspace = <PlayerEveningWorkspace eveningId={event.id} onOpenGame={(key, id) => { if (confirmPageLeave()) onOpenGame?.(key, id); }} onCanChangeSelection={(allowed) => setRegistrationLocked(!allowed)} refreshKey={workspaceRefreshKey} responseDisabled={changed || busy} onResponseBusyChange={setResponseBusy} onResponseChanged={() => { setSaved(false); void load(); onSaved(); }} />;
+  const workspace = <PlayerEveningWorkspace eveningId={event.id} onOpenGame={(key, id) => { if (confirmPageLeave()) onOpenGame?.(key, id); }} onCanChangeSelection={(allowed) => setRegistrationLocked(!allowed)} refreshKey={workspaceRefreshKey} responseDisabled={changed || busy} onResponseBusyChange={setResponseBusy} onResponseChanged={async () => { setSaved(false); await load(); onSaved(); }} />;
 
   const openedSlot = plan?.slots.find(slot => slot.id === openedSlotId);
   const enrollOpenedSlot = async (): Promise<boolean> => {

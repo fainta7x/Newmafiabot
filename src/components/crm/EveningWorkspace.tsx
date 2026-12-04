@@ -95,7 +95,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
       {(section === 'overview' || (visited.eveningId === eveningId && visited.route))
         ? <div hidden={section !== 'overview'}><EveningRouteView key={eveningId} active={section === 'overview'} eveningId={eveningId} refreshKey={headerKey} onOpenSection={openSection} onChanged={() => setHeaderKey((key) => key + 1)} /></div>
         : null}
-      {(isManagement(section) || (visited.eveningId === eveningId && visited.answers)) ? <div hidden={!isManagement(section)}><EveningManagementView key={eveningId} active={isManagement(section)} refreshKey={headerKey} onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={onInitialAddHandled} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : 'roster'} onEveningChanged={() => setHeaderKey((key) => key + 1)} /></div> : null}
+      {(isManagement(section) || (visited.eveningId === eveningId && visited.answers)) ? <div hidden={!isManagement(section)}><EveningManagementView key={eveningId} active={isManagement(section)} refreshKey={headerKey} onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={() => { if (initialAddOpen) onSectionChange?.('participants'); onInitialAddHandled?.(); }} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : 'roster'} onEveningChanged={() => setHeaderKey((key) => key + 1)} /></div> : null}
       {section === 'games' ? <EveningGamesView eveningId={eveningId} /> : null}
     </div>
   );

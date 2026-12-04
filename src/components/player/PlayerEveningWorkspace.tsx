@@ -63,7 +63,7 @@ export default function PlayerEveningWorkspace({
   onCanChangeSelection?: (allowed: boolean) => void;
   refreshKey?: number;
   responseDisabled?: boolean;
-  onResponseChanged?: () => void;
+  onResponseChanged?: () => void | Promise<void>;
   onResponseBusyChange?: (busy: boolean) => void;
 }) {
   const [data, setData] = useState<PlayerEveningWorkspaceData | null>(null);
@@ -121,7 +121,7 @@ export default function PlayerEveningWorkspace({
       const result = await sendJson(`/api/player/evenings/${encodeURIComponent(eveningId)}/respond`, 'POST', { response_status: status }, 'Не удалось сохранить ответ');
       if (scope !== responseScope.current) return;
       if (result?.success !== true || String(result.evening_id) !== eveningId || result.response_status !== status) throw new Error('Не удалось подтвердить сохранение ответа');
-      setResponseOpen(false); retry.current(); onResponseChanged?.();
+      setResponseOpen(false); retry.current(); await onResponseChanged?.();
     } catch (cause: any) { if (scope === responseScope.current) setResponseError(cause?.message || 'Не удалось сохранить ответ'); }
     finally { if (scope === responseScope.current) { responsePending.current = false; setResponseBusy(false); onResponseBusyChange?.(false); } }
   };

@@ -4,6 +4,7 @@ import { eveningGatheringSize } from '../../lib/eveningGathering.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { ensureEveningSlotsSchema } from '../../db/ensureEveningSlotsSchema.ts';
+import { isOpenEvening } from '../../lib/eveningStatus.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { loadEveningPrices } from './eveningPriceSettingsService.ts';
 import { clubPriceTiers } from './clubPriceTierService.ts';
@@ -251,6 +252,14 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
   const { evening, settings } = await ensureSlotsForEvening(db, eveningId);
   const eveningPeople = await loadEveningPeople(db, eveningId, true);
   const guests = eveningPeople.filter((person) => person.is_guest);
+  const regularForecast = normalizeEveningFormat(evening.format) === 'CASUAL' && isOpenEvening(evening);
+  // Historical registration remains visible. In the live forecast a confirmed absence or departure is not a playing seat.
+  const activeForecastCondition = regularForecast ? "AND COALESCE(ep.attendance_status,'pending') <> 'no_show'" : '';
+  // The canonical people loader tolerates legacy databases without left_at.
+  const departedPlayerIds = new Set(regularForecast
+    ? eveningPeople.filter(person => !person.is_guest && person.left_at).map(person => String(person.player_id))
+    : []);
+  const exactResponseCondition = regularForecast ? "(ep.response_status IN ('going','late') OR ep.attendance_status='attended')" : "ep.response_status IN ('going','late')";
   const own = playerId
     ? await db.get<any>('SELECT id FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1', [eveningId, playerId])
     : null;
@@ -272,7 +281,8 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
        JOIN evening_game_slots s ON s.id = r.slot_id
        JOIN evening_participants ep ON ep.id = r.participant_id
        JOIN players p ON p.id = ep.player_id
-      WHERE s.evening_id = ? AND ep.response_status IN ('going', 'late')
+      WHERE s.evening_id = ? AND ${exactResponseCondition}
+        ${activeForecastCondition}
         AND NOT EXISTS (SELECT 1 FROM guest_player_placeholders gp WHERE gp.legacy_participant_id = ep.id)
       ORDER BY s.slot_number, p.nickname COLLATE NOCASE`,
     [eveningId],
@@ -282,12 +292,14 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
   // without slot registrations. Treat those players as registered for every
   // game until they choose an exact slot plan, so public announcements do not
   // show 0 after a successful whole-evening registration.
-  const legacyWholeEveningRows = await db.all<any>(
+  const legacyRows = await db.all<any>(
     `SELECT ep.id AS participant_id, p.id, p.nickname
        FROM evening_participants ep
        JOIN players p ON p.id = ep.player_id
       WHERE ep.evening_id = ?
         AND ep.response_status IN ('going', 'late')
+        ${regularForecast ? "AND ep.response_status='going' AND COALESCE(ep.attendance_status,'pending')='pending'" : ''}
+        ${activeForecastCondition}
         AND NOT EXISTS (SELECT 1 FROM guest_player_placeholders gp WHERE gp.legacy_participant_id = ep.id)
         AND NOT EXISTS (
           SELECT 1
@@ -299,8 +311,10 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
       ORDER BY p.nickname COLLATE NOCASE`,
     [eveningId, eveningId],
   );
+  const legacyWholeEveningRows = legacyRows.filter(person => !departedPlayerIds.has(String(person.id)));
   const peopleBySlot = new Map<string, Array<{ id: string; nickname: string; whole_evening?: boolean; is_guest?: boolean; is_judge?: boolean }>>();
   for (const person of peopleRows) {
+    if (departedPlayerIds.has(String(person.id))) continue;
     const slotId = String(person.slot_id);
     const group = peopleBySlot.get(slotId) || [];
     group.push({ id: String(person.id), nickname: String(person.nickname || 'Игрок') });
@@ -322,7 +336,7 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
 
   // Guests (leads) and the people they bring are signed up by the organizer for «Иду»: every game, like the players'
   // «Иду» (owner, 2026-10-14: guests must show in the sign-ups and in the posts after the announcement, not only in the roster).
-  const guestRows = guests.filter((guest) => ['going', 'late'].includes(guest.response_status));
+  const guestRows = guests.filter((guest) => ['going', 'late'].includes(guest.response_status) && (!regularForecast || (guest.attendance_status !== 'no_show' && !guest.left_at)));
   if (guestRows.length) {
     for (const slot of rows) {
       const slotId = String(slot.id);

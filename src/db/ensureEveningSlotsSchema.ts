@@ -49,9 +49,11 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
       ON evening_slot_registrations(participant_id);
   `);
 
-  // This view is the single SQL source of truth for planned slot pricing.
+  // This view describes planned slot pricing, not a regular evening's actual bill.
   // CASUAL and legacy STANDARD evenings are 100 ₽ per selected game, capped at 400 ₽.
   // Competitive/novice formats keep the uncapped sum configured on their slots.
+  // Only non-regular formats may persist this projection as a charge. CASUAL is
+  // postpaid from completed protocols, including after check-in or a restart.
   await db.run('DROP VIEW IF EXISTS evening_participant_slot_pricing');
   await db.run(`
     CREATE VIEW evening_participant_slot_pricing AS
@@ -75,6 +77,7 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
   await db.run('DROP TRIGGER IF EXISTS trg_evening_slot_price_update_amount');
   await db.run('DROP TRIGGER IF EXISTS trg_evening_manual_participant_whole_evening_slots');
 
+  const nonRegular = `AND evening_id IN (SELECT id FROM game_evenings WHERE UPPER(TRIM(COALESCE(format,''))) IN ('NOVICE','RATING','TOURNAMENT'))`;
   await db.run(`
     CREATE TRIGGER trg_evening_slot_registration_insert_amount
     AFTER INSERT ON evening_slot_registrations
@@ -97,7 +100,7 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
                ELSE 'unpaid'
              END,
              updated_at = CURRENT_TIMESTAMP
-       WHERE id = NEW.participant_id;
+       WHERE id = NEW.participant_id ${nonRegular};
     END
   `);
 
@@ -123,7 +126,7 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
                ELSE 'unpaid'
              END,
              updated_at = CURRENT_TIMESTAMP
-       WHERE id = OLD.participant_id;
+       WHERE id = OLD.participant_id ${nonRegular};
     END
   `);
 
@@ -153,13 +156,13 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
          SELECT participant_id
            FROM evening_slot_registrations
           WHERE slot_id = NEW.id
-       );
+       ) ${nonRegular};
     END
   `);
 
   // Compatibility for the old organizer button "Добавить на вечер". The new
   // canonical flow selects exact games, but a legacy manual "Иду" still means
-  // the whole evening. Slot triggers above now apply the same capped formula.
+  // the whole evening. Do not copy planned charges into CASUAL payment fields.
   await db.run(`
     CREATE TRIGGER trg_evening_manual_participant_whole_evening_slots
     AFTER INSERT ON evening_participants
@@ -196,7 +199,7 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
                ELSE 'unpaid'
              END,
              updated_at = CURRENT_TIMESTAMP
-       WHERE id = NEW.id;
+       WHERE id = NEW.id ${nonRegular};
     END
   `);
 
@@ -223,6 +226,7 @@ async function initializeEveningSlotsSchema(db: DatabaseWrapper): Promise<void> 
            END,
            updated_at = CURRENT_TIMESTAMP
      WHERE id IN (SELECT DISTINCT participant_id FROM evening_slot_registrations)
+       ${nonRegular}
        AND evening_id IN (
          SELECT id FROM game_evenings
           WHERE status != 'completed' AND settled_at IS NULL

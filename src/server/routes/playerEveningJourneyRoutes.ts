@@ -91,7 +91,7 @@ router.get('/evening-journey', async (req, res) => {
            WHERE g.evening_id = ? AND g.archived_at IS NULL
            ORDER BY g.id ASC
         `, [active.id]),
-        db.get(`SELECT COUNT(*) AS total FROM evening_participants WHERE evening_id = ? AND attendance_status = 'attended'`, [active.id]),
+        db.get(`SELECT COUNT(*) AS total FROM evening_participants WHERE evening_id = ? AND attendance_status = 'attended' AND left_at IS NULL`, [active.id]),
         db.get(`
           SELECT id, response_status, registration_status, arrival_status, attendance_status
             FROM evening_participants
@@ -99,7 +99,7 @@ router.get('/evening-journey', async (req, res) => {
            LIMIT 1
         `, [active.id, playerId]),
         db.all(`
-          SELECT p.id AS player_id, p.nickname, ep.response_status, ep.attendance_status
+          SELECT p.id AS player_id, p.nickname, ep.response_status, ep.attendance_status, ep.left_at
             FROM evening_participants ep
             JOIN players p ON p.id = ep.player_id
            WHERE ep.evening_id = ?
@@ -176,7 +176,7 @@ router.get('/evening-journey', async (req, res) => {
           },
           score: { red: redWins, black: blackWins, completed: completed.length, total_created: games.length },
           present_count: Number(presentRow?.total || 0),
-          roster: rosterRows.map((person: any) => ({ player_id: String(person.player_id), nickname: String(person.nickname || 'Игрок'), response_status: person.response_status, attendance_status: person.attendance_status })),
+          roster: rosterRows.map((person: any) => ({ player_id: String(person.player_id), nickname: String(person.nickname || 'Игрок'), response_status: person.response_status, attendance_status: person.attendance_status, left_at: person.left_at || null })),
           current_game: currentGame,
           current_games: games.filter((game: any) => game.status !== 'completed'),
           recent_results: completed.slice().reverse().map((game: any) => ({

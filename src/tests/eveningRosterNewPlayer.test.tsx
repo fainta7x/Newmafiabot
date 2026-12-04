@@ -34,6 +34,19 @@ describe('judge registers a player profile from the evening roster', () => {
     await waitFor(() => expect(api.bulkUpdateParticipants).toHaveBeenCalledWith('evening', [{ id: 'ep-new', attendance_fact: 'attended_on_time' }]));
   });
 
+  it('adds a registered player to a published evening without marking physical attendance', async () => {
+    vi.mocked(api.getEvening).mockResolvedValue({ id: 'evening', title: 'Вечер', starts_at: '2026-12-04T17:00:00Z', status: 'published', default_price: 100, participants: [] } as any);
+    vi.mocked(api.getPlayers).mockResolvedValue([{ id: 'visitor', nickname: 'Иногородний' }] as any);
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ participants: [{ id: 'ep-visitor', player_id: 'visitor' }] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<EveningActiveRosterView eveningId="evening" initialAddOpen />);
+    fireEvent.click(await screen.findByRole('button', { name: /Иногородний/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Добавить в состав/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/participants/bulk'), expect.objectContaining({ body: expect.stringContaining('"response_status":"going"') })));
+    await waitFor(() => expect(api.getEvening).toHaveBeenCalledTimes(2));
+    expect(api.bulkUpdateParticipants).not.toHaveBeenCalled();
+  });
+
   it('a player who had declined and is added back keeps his answer and is marked as arrived (no rollback)', async () => {
     vi.mocked(api.getEvening).mockResolvedValue({
       id: 'evening', title: 'Вечер', starts_at: '2020-01-01T17:00:00Z', status: 'active', default_price: 400,

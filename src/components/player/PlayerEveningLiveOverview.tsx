@@ -21,7 +21,7 @@ type Journey = {
   participation?: { state?: string; response_status?: string; attendance_status?: string; seat_number?: number | null; game_id?: number | null };
   score?: { red: number; black: number; completed: number };
   present_count?: number;
-  roster?: Array<{ player_id: string; nickname: string; response_status: string; attendance_status: string }>;
+  roster?: Array<{ player_id: string; nickname: string; response_status: string; attendance_status: string; left_at?: string | null }>;
   current_game?: Game | null;
   current_games?: Game[];
   recent_results?: Game[];
@@ -88,7 +88,7 @@ export default function PlayerEveningLiveOverview({ onOpenGame, onOpenEvening }:
           <summary className="cursor-pointer text-xs font-semibold">Участники вечера · {journey.roster!.length}</summary>
           <div className="mt-3 space-y-1.5">{journey.roster!.map(person => <div key={person.player_id} className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs">
             <span className="min-w-0 truncate">{person.nickname}</span>
-            <span className="shrink-0 text-white/40">{person.attendance_status === 'attended' ? 'На месте' : person.response_status === 'late' ? 'Опаздывает' : person.response_status === 'going' ? 'Записан' : 'Думает'}</span>
+            <span className="shrink-0 text-white/40">{person.attendance_status === 'no_show' ? 'Не пришёл' : person.attendance_status === 'attended' ? (person.left_at ? 'Ушёл' : 'На месте') : person.response_status === 'late' ? 'Опаздывает' : person.response_status === 'going' ? 'Записан' : 'Думает'}</span>
           </div>)}</div>
         </details>}
         {recent.length > 0 && <div className="mt-3 space-y-2">

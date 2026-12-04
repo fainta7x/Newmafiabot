@@ -93,6 +93,7 @@ export async function registerGoingParticipantsForAllGames(db: DatabaseWrapper, 
        JOIN evening_game_slots s ON s.evening_id = ep.evening_id AND s.status = 'open'
       WHERE ep.response_status = 'going' AND ep.player_id IS NOT NULL
         AND ${openEveningSql('e')}
+        ${participantId ? '' : "AND (UPPER(COALESCE(e.format,'CASUAL')) NOT IN ('CASUAL','STANDARD') OR COALESCE(ep.attendance_status,'pending')='pending')"}
         AND NOT EXISTS (SELECT 1 FROM evening_slot_registrations r WHERE r.participant_id = ep.id)
         ${participantId ? 'AND ep.id = ?' : ''}`,
     participantId ? [now, now, participantId] : [now, now],
@@ -146,7 +147,7 @@ async function setParticipantResponseInTransaction(
 
   if (status === 'going') await registerGoingParticipantsForAllGames(db, participantId).catch((error) => console.warn('[EVENING RESPONSE] games not registered:', error instanceof Error ? error.message : String(error)));
 
-  const clearsSlots = status === 'declined' || (['thinking', 'late'].includes(status) && !options.preserveSlotSelection);
+  const clearsSlots = status === 'declined' || status === 'unanswered' || (['thinking', 'late'].includes(status) && !options.preserveSlotSelection);
   // Participant state is also used before the optional slot model is initialized.
   if (clearsSlots && await db.get("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='evening_slot_registrations'")) {
     await db.run(

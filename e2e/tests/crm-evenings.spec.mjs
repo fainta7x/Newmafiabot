@@ -70,7 +70,7 @@ test.describe('Organizer events mobile workflow', () => {
     const history = page.getByTestId('crm-events-history');
     await expect(history).toBeVisible();
     await expect(history.getByTestId('crm-evening-completed')).toContainText('Прошлый клубный вечер');
-    await expect(history.getByTestId('crm-evening-completed')).toContainText('3800 ₽');
+    await expect(history.getByTestId('crm-evening-completed')).toContainText(/3\s800 ₽/);
     await expect(page.getByTestId('crm-evening-active')).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'event history');
     await attachViewport(page, testInfo, 'crm-events-history.png');

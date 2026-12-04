@@ -101,7 +101,7 @@ describe('organizer evening slot selection', () => {
     expect(removed.selection.slot_ids).toEqual([]);
 
     participant = await db.get<any>(
-      `SELECT response_status, amount_due, payment_status, attendance_status
+      `SELECT response_status, amount_due, amount_paid, payment_status, attendance_status
          FROM evening_participants
         WHERE evening_id='ev-organizer-slots' AND player_id='player-organizer-slots'`,
     );

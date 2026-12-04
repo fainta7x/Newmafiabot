@@ -1,3 +1,4 @@
+import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { openEveningSql } from '../../lib/eveningStatus.ts';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import {
@@ -44,13 +45,13 @@ export class EveningParticipantStateError extends Error {
 }
 
 /**
- * A player's own RSVP is immutable after the organizer has marked factual
- * attendance. Organizer corrections still go through a separate authorized
- * route and are not subject to this player-facing guard.
+ * For regular club evenings RSVP is a mutable intention even after check-in.
+ * Other formats retain their previous attendance lock; omitted format fails closed.
  */
 export const isParticipantResponseLockedAfterAttendance = (
   participant: { attendance_status?: unknown } | null | undefined,
-): boolean => Boolean(participant) && String(participant?.attendance_status || 'pending') !== 'pending';
+  format?: unknown,
+): boolean => (format == null || normalizeEveningFormat(format) !== 'CASUAL') && Boolean(participant) && String(participant?.attendance_status || 'pending') !== 'pending';
 
 export const parseResponseStatus = (value: unknown): EveningResponseStatus => {
   if (!EVENING_RESPONSE_STATUSES.includes(value as EveningResponseStatus)) {
@@ -116,8 +117,10 @@ async function setParticipantResponseInTransaction(
   status: EveningResponseStatus,
   options: { byPlayer?: boolean; source?: string; preserveSlotSelection?: boolean } = {},
 ) {
-  const before = await db.get<{ response_status: string | null; evening_id: string | null; player_id: string | null }>(
-    'SELECT response_status, evening_id, player_id FROM evening_participants WHERE id = ?', [participantId]);
+  const before = await db.get<{ response_status: string | null; evening_id: string | null; player_id: string | null; attendance_status: string; format: string }>(
+    'SELECT ep.response_status, ep.evening_id, ep.player_id, ep.attendance_status, e.format FROM evening_participants ep JOIN game_evenings e ON e.id=ep.evening_id WHERE ep.id = ?', [participantId]);
+  // Capture an existing arrival before changing its mutable RSVP (also for legacy records).
+  if (before?.attendance_status === 'attended' && normalizeEveningFormat(before.format) === 'CASUAL') await reconcileParticipantAttendanceReward(db, participantId);
   const previous = options.byPlayer ? before?.response_status : null;
   const now = new Date().toISOString();
   const isPositive = status === 'going' || status === 'late';
@@ -142,7 +145,7 @@ async function setParticipantResponseInTransaction(
     console.warn('[EVENING RESPONSE] history not written:', error instanceof Error ? error.message : String(error));
   }
 
-  // A changed answer can move an already arrived player between 500 and 400.
+  // Arrival rewards use the recorded check-in snapshot for regular club evenings.
   await reconcileParticipantAttendanceReward(db, participantId);
 
   if (status === 'going') await registerGoingParticipantsForAllGames(db, participantId).catch((error) => console.warn('[EVENING RESPONSE] games not registered:', error instanceof Error ? error.message : String(error)));

@@ -4,7 +4,7 @@ import type { DatabaseWrapper } from '../../db/index.ts';
 type Slot = { id: string; slot_number: number; starts_at: string; status: string };
 type Registration = { id: string; slot_id: string; participant_id: string; requested_times_json?: string | null; starts_at: string; created_at: string; nickname: string; player_id: string };
 type RemappedRegistration = { participantId: string; slotId: string; requestedTimes: string[]; createdAt: string };
-type Seat = { id: string; slot_id: string; player_id: string; table_id: string; seat_number: number; locked: number; started: number; created_at: string };
+type Seat = { id: string; slot_id: string; player_id: string; table_id: string; seat_number: number; locked: number; started: number; created_at: string; requested_starts_at?: string | null };
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 409 }); };
 const dateMs = (s: string) => new Date(s).getTime();
 // An explicit calendar-date change keeps the selected Moscow clock times on the
@@ -46,7 +46,8 @@ export async function planEveningTimeRemap(
   }
   const entries:RemappedRegistration[]=[];
   const warnings:Array<{nickname:string;times:string[]}>=[];
-  const seatTargets=new Map<string,string|null>();
+  const registeredSeatSlots=new Map<string,Set<string>>();
+  const preferredSeatTimes=new Map<string,string[]>();
   for (const [participantId,rows] of grouped) {
     const times=[...new Set(rows.flatMap(requestedTimes).map(s=>new Date(s).toISOString()))].sort();
     const bySlot=new Map<string,string[]>();
@@ -68,8 +69,9 @@ export async function planEveningTimeRemap(
     }
     for (const [slotId,anchors] of bySlot) entries.push({participantId,slotId,requestedTimes:anchors,createdAt:rows.map(r=>r.created_at).sort()[0]});
     for (const row of rows) {
-      const match=requestedTimes(row).sort((a,b)=>dateMs(a)-dateMs(b)).map(mapTime).find(Boolean);
-      seatTargets.set(row.player_id+':'+row.slot_id,match?.id || null);
+      const key=row.player_id+':'+row.slot_id;
+      registeredSeatSlots.set(key,new Set(bySlot.keys()));
+      preferredSeatTimes.set(key,requestedTimes(row));
     }
   }
 
@@ -81,11 +83,18 @@ export async function planEveningTimeRemap(
     if (Number(seat.started)) fail('Расписание нельзя переносить: есть места начавшейся игры');
     const old=oldById.get(seat.slot_id);
     const key=seat.player_id+':'+seat.slot_id;
-    const slotId=seatTargets.has(key) ? seatTargets.get(key) : (old && mapTime(old.starts_at)?.id);
-    if (!slotId) throw Object.assign(new Error('При переносе не остаётся подходящей игры для забронированного места. Сначала согласуйте рассадку.'),{statusCode:409});
+    const preferences=preferredSeatTimes.get(key);
+    // A seat has its own time anchor: two registration times can collapse
+    // into one row without collapsing the identity of the reserved seat.
+    const anchor=seat.requested_starts_at && Number.isFinite(dateMs(seat.requested_starts_at))
+      ? seat.requested_starts_at : preferences?.length===1 ? preferences[0] : old?.starts_at;
+    if (!anchor || !Number.isFinite(dateMs(anchor))) fail('Не найдено исходное время забронированного места. Сначала согласуйте рассадку.');
+    const slotId=mapTime(anchor!)?.id;
+    const registered=registeredSeatSlots.get(key);
+    if (!slotId || (registered && !registered.has(slotId))) throw Object.assign(new Error('При переносе не остаётся подходящей игры для забронированного места. Сначала согласуйте рассадку.'),{statusCode:409});
     const place=slotId+':'+seat.table_id+':'+seat.seat_number, player=slotId+':'+seat.player_id;
     if (occupied.has(place)||assigned.has(player)) fail('При переносе пересекаются забронированные места. Сначала согласуйте рассадку.');
-    occupied.add(place); assigned.add(player); remappedSeats.push({...seat,slot_id:slotId});
+    occupied.add(place); assigned.add(player); remappedSeats.push({...seat,slot_id:slotId,requested_starts_at:shiftedTime(anchor!)});
   }
   return { entries, warnings, seats:remappedSeats, hasSeatTable:Boolean(seatTable) };
 }
@@ -98,7 +107,7 @@ export async function applyEveningTimeRemap(db:DatabaseWrapper,eveningId:string,
   if (plan.hasSeatTable) {
     await db.run('DELETE FROM evening_seat_plans WHERE evening_id=? AND started=0',[eveningId]);
     for (const seat of plan.seats) await db.run(
-      'INSERT INTO evening_seat_plans (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      [seat.id,eveningId,seat.slot_id,seat.table_id,seat.seat_number,seat.player_id,seat.locked,seat.started,seat.created_at,now]);
+      'INSERT INTO evening_seat_plans (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,requested_starts_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      [seat.id,eveningId,seat.slot_id,seat.table_id,seat.seat_number,seat.player_id,seat.locked,seat.started,seat.requested_starts_at,seat.created_at,now]);
   }
 }

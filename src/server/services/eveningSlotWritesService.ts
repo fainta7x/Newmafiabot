@@ -61,6 +61,7 @@ export async function updateEveningSlotSettings(
 
   const now = new Date().toISOString();
   const targetPlayers = Number(settings.ready_players_per_slot || TABLE_MIN_PLAYERS);
+  if (startMoved) await ensureEveningSeatingSchema(db);
   let warnings:Array<{nickname:string;times:string[]}>=[];
   await db.transaction(async (tx: DatabaseWrapper) => {
     const current = await tx.get<any>('SELECT * FROM game_evenings WHERE id=?',[eveningId]);

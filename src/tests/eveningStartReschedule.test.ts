@@ -120,6 +120,23 @@ describe('«Перенести начало»', () => {
     await expect(move('2026-10-02T20:00:00+03:00')).rejects.toThrow('места начавшейся игры');
   });
 
+  it('restores a reservation for 21:00 after two preferences temporarily merge',async()=>{
+    await createEvening('published');
+    await selectGames('seatplayer',[1,2]);
+    await ensureEveningSeatingSchema(db!);
+    const now=new Date().toISOString();
+    const table=await ensurePrimaryEveningTable(db!,'ev-move');
+    const slot=await db!.get<any>("SELECT id FROM evening_game_slots WHERE evening_id='ev-move' AND slot_number=2");
+    await db!.run("INSERT INTO evening_seat_plans (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,created_at,updated_at) VALUES ('seat-reservation','ev-move',?,?,4,'seatplayer',1,0,?,?)",[slot.id,table.id,now,now]);
+    const booking=()=>db!.get<any>("SELECT b.seat_number,b.locked,s.slot_number,b.requested_starts_at FROM evening_seat_plans b JOIN evening_game_slots s ON s.id=b.slot_id WHERE b.id='seat-reservation'");
+    await move('2026-10-02T21:00:00+03:00');
+    expect((await selected('seatplayer')).map(s=>s.number)).toEqual([1]);
+    expect(await booking()).toEqual({seat_number:4,locked:1,slot_number:1,requested_starts_at:'2026-10-02T18:00:00.000Z'});
+    await move('2026-10-02T20:00:00+03:00');
+    expect((await selected('seatplayer')).map(s=>s.number)).toEqual([1,2]);
+    expect(await booking()).toEqual({seat_number:4,locked:1,slot_number:2,requested_starts_at:'2026-10-02T18:00:00.000Z'});
+  });
+
   it('does not send a reschedule notice during initial start confirmation',async()=>{
     await createEvening('published');
     await updateEveningSlotSettings(db!,'ev-move',{starts_at:'2026-10-02T21:00:00+03:00'},{notAnnouncedYet:true});

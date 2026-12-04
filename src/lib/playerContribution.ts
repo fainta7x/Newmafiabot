@@ -27,7 +27,7 @@ import { allocateFindCredit, bestMoveBlackCredits, type FindCreditCandidate } fr
  *   +0.2).
  */
 export const CONTRIBUTION_WEIGHTS = {
-  foundBlack: 0.2, voteRed: -0.1, criticalFactor: 2,
+  foundBlack: 0.2, voteRed: -0.1, criticalFactor: 2, nineRevealVoteFactor: 2,
   /**
    * Will colours (owner, 2026-10-26: «приравнять к обычным значениям»): a black named right is worth a found black (+8 Elo),
    * any wrong colour costs like a vote for a red (−4), a right red +2. An error still takes away every plus of that will, so
@@ -83,6 +83,8 @@ export interface ContributionItem {
   firstKilledWill?: boolean;
   /** Number of players alive at this vote, for labels such as «пятёрка». */
   tableSize?: number;
+  /** A scored vote between a real sheriff and a revealed don at nine. */
+  nineRevealVote?: boolean;
   willSeriesExtra?: number;
   willAuthors?: number[];
   willColor?: 'red' | 'black' | 'sheriff';
@@ -374,12 +376,22 @@ export function gameContribution(envelope: any, mode: 'club' | 'wills' = 'club')
         const target = voting.votes.get(me.seat);
         if (!target) continue;
         const critical = voting.critical === true;
-        if (blackRole(roleOf.get(target))) {
+        // A recorded don reveal against the real sheriff: both are nominated on the девятка.
+        // Do not infer the reveal from roles alone or from a reveal recorded on a later circle.
+        const targetRole = roleOf.get(target);
+        const candidates = voting.nominations.map((entry) => entry.seat);
+        const nineRevealVote = seats.length === 10 && voting.alive?.size === 9
+          && (targetRole === 'sheriff' || targetRole === 'don')
+          && candidates.includes(target)
+          && candidates.some((seat) => roleOf.get(seat) === 'sheriff' && voting.alive!.has(seat))
+          && candidates.some((seat) => roleOf.get(seat) === 'don' && voting.alive!.has(seat)
+            && (reveals.get(seat)?.since ?? Infinity) <= voting.round);
+        if (blackRole(targetRole)) {
           if (isObvious(target, voting.round)) { if (!found.has(target)) obvious.set(target, voting.round); }
           else if (!found.has(target)) {
             // Owner, 2026-10-26: a vote for a black the table never voted out may be random — it earns half.
             const stayed = !votedOutSeats.has(target);
-            const item: ContributionItem = { kind: 'found_black', seat: target, round: voting.round, points: stayed ? W.foundBlack / 2 : W.foundBlack, stayed };
+            const item: ContributionItem = { kind: 'found_black', seat: target, round: voting.round, points: stayed ? W.foundBlack / 2 : W.foundBlack, stayed, nineRevealVote };
             found.set(target, item); obvious.delete(target);
             finds.push({ item, target, value: item.points, seq: voting.seq ?? null, ownDecision: true });
             if (facts.full && voting.seq != null) decisions.push({ seq: voting.seq, sign: 1, items: [item] });
@@ -396,7 +408,7 @@ export function gameContribution(envelope: any, mode: 'club' | 'wills' = 'club')
             const decided = votedOut && [...counts].some(([seat, count]) => blackRole(roleOf.get(seat)) && count === mine - 1);
             if (!decided) continue;
           }
-          const item: ContributionItem = { kind: 'vote_red', seat: target, round: voting.round, tableSize: voting.alive?.size, points: W.voteRed * (critical ? W.criticalFactor : 1) * (votedOut ? W.votedOutRedFactor : 1), critical, votedOut };
+          const item: ContributionItem = { kind: 'vote_red', seat: target, round: voting.round, tableSize: voting.alive?.size, points: W.voteRed * (critical ? W.criticalFactor : 1) * (votedOut ? W.votedOutRedFactor : 1) * (nineRevealVote ? W.nineRevealVoteFactor : 1), critical, votedOut, nineRevealVote };
           items.push(item);
           if (target !== me.seat && voting.seq != null) {
             const authors = willHistory.get(target)?.filter((entry) => entry.seq < voting.seq!).at(-1)?.authors;
@@ -479,7 +491,9 @@ export function gameContribution(envelope: any, mode: 'club' | 'wills' = 'club')
       }
       const credit = allocateFindCredit(finds, priorCredit);
       for (const [item, value] of credit.awards) {
-        item.points = value;
+        // Allocate ordinary per-black credit first: the new vote coefficient is not another find.
+        // The existing overall positive pool and the separate streak rules still apply.
+        item.points = value * (item.nineRevealVote ? W.nineRevealVoteFactor : 1);
         if (value < 1e-10 && item.kind === 'will_right') item.kind = 'will_already';
       }
       // Top-ups preserve base credit but repeating the same find cannot extend or amplify the series.
@@ -624,11 +638,12 @@ export const mistakeLines = (items: ContributionItem[], kind: 'vote_red' | 'will
     const action = kind === 'vote_red'
       ? `Голос в красного №${item.seat}${item.votedOut ? ', которого вывели' : ''}`
       : `Завещание: назвал №${item.seat} ${item.willColor === 'red' ? 'красным' : item.willColor === 'black' ? 'чёрным' : item.willColor === 'sheriff' ? 'шерифом' : 'неверным цветом'}${item.votedOut ? ', стол вывел красного' : ''}`;
-    const components = [`${signedElo(elo(base))} за ${kind === 'vote_red' ? 'голос' : 'завещание'}`];
+    const revealFactor = item.nineRevealVote ? CONTRIBUTION_WEIGHTS.nineRevealVoteFactor : 1;
+    const components = [`${signedElo(elo(base / revealFactor))} за ${kind === 'vote_red' ? 'голос' : 'завещание'}${item.nineRevealVote ? ' ×2 за вскрытие' : ''}`];
     if (ownSeries) components.push(`${signedElo(elo(ownSeries))} за повтор ошибочного завещания`);
     if (streak) components.push(`${signedElo(elo(streak))} за серию ошибок`);
     if (relief) components.push(`${signedElo(elo(relief))} смягчение по завещаниям`);
-    const maths = components.length > 1 || item.critical
+    const maths = components.length > 1 || item.critical || item.nineRevealVote
       ? `(${components.join(', ')})${item.critical ? ' ×2 за критический круг' : ''} = ${signedElo(elo(total))}`
       : signedElo(elo(total));
     return `${context}${action}: ${maths}`;
@@ -647,8 +662,10 @@ export function contributionBreakdown(role: StatRole | null, items: Contribution
       ...raiseOutcomeLines(of('raise_outcome')),
       group('Попил, ушёл чёрный', of('split_outcome').filter((item) => item.points > 0)),
       group('Попил, ушёл красный', of('split_outcome').filter((item) => item.points < 0)),
-      group('Голосовал в чёрных', of('found_black').filter((item) => !item.stayed)),
-      group('Голосовал в чёрных, которых не вывели (половина)', of('found_black').filter((item) => item.stayed)),
+      group('Голосовал в чёрных', of('found_black').filter((item) => !item.stayed && !item.nineRevealVote)),
+      group('Голосовал в чёрных, которых не вывели (половина)', of('found_black').filter((item) => item.stayed && !item.nineRevealVote)),
+      group('Голос в дона на вскрытиях (×2)', of('found_black').filter((item) => !item.stayed && item.nineRevealVote)),
+      group('Голос в дона на вскрытиях (не вывели, ×2)', of('found_black').filter((item) => item.stayed && item.nineRevealVote)),
       of('obvious_black').length ? `Голосовал в уже известных чёрных ${seatNumbers(of('obvious_black'))} — без баллов` : null,
       ...mistakeLines(items, 'vote_red'),
       group('В завещании угадал', of('will_right')),

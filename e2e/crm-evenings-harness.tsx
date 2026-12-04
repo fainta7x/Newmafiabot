@@ -151,6 +151,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <div className="mx-auto w-full max-w-[430px]">
       {rescheduleScenario ? <RescheduleScenario/> : <EveningsList
         evenings={evenings}
+        eveningsFooter={<div>Свои события</div>}
         onOpenEvening={(id) => { document.body.dataset.openEvening = id; }}
         onCreateEvening={async () => undefined}
       />}

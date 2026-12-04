@@ -138,7 +138,11 @@ async function deliverOne(db: DatabaseWrapper, row: any, fetchImpl: typeof fetch
   if (keysInFlight.has(key)) return { sent: 0, failed: 0 };
   keysInFlight.add(key);
   try {
-    const current = await db.get<any>('SELECT status, retry_count FROM vk_message_outbox WHERE message_key = ?', [key]);
+    // A batch may have been selected before another drain scheduled a retry.
+    // Re-check the due predicate under the per-message in-flight guard.
+    const current = await db.get<any>(`SELECT status, retry_count FROM vk_message_outbox WHERE message_key = ?
+      AND status IN ('pending', 'failed') AND retry_count < ?
+      AND next_attempt_at IS NOT NULL AND datetime(next_attempt_at) <= datetime('now')`, [key, MAX_RETRIES]);
     if (!current || current.status === 'sent' || Number(current.retry_count || 0) >= MAX_RETRIES) return { sent: 0, failed: 0 };
     const attemptAt = nowIso();
     const result = await sendVkCommunityMessage(row, fetchImpl);

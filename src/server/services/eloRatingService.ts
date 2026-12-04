@@ -128,9 +128,9 @@ export function calculateCanonicalEloGame(players: CanonicalEloGamePlayer[], win
     const allyAvgExcludingSelf = allies.length ? average(allies.map((ally) => ally.elo)) : player.elo;
     const n = clamp(levelGap(player.elo - allyAvgExcludingSelf) / PROTECTION_DIVISOR, -1, 1);
     const won = player.team === winnerTeam;
-    let carryModifier: number;
-    if (won) carryModifier = n > 0 ? 1 + 0.30 * n : 1 - 0.20 * Math.abs(n);
-    else carryModifier = n > 0 ? 1 - 0.40 * n : 1;
+    // Owner, 2026-12-05: teammate protection reduces a strong player's loss only.
+    // Winners all receive the team result without an individual teammate adjustment.
+    const carryModifier = !won && n > 0 ? 1 - 0.40 * n : 1;
     const expectedTeamResult = player.team === 'red' ? pRed : pBlack;
     const actualResult = won ? 1 : 0;
     const resultDelta = RESULT_WEIGHT * (actualResult - expectedTeamResult);

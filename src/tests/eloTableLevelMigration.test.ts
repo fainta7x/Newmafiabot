@@ -32,23 +32,23 @@ describe('table level uses unstretched distances (owner, 2026-10-24)', () => {
     expect(expected(-350)).toBeCloseTo(0.10, 12);
   });
 
-  it('rebuilds the ratings once even after v6 has completed', async () => {
+  it('rebuilds the ratings once even after v7 has completed', async () => {
     const db = createDatabaseConnection(':memory:'); opened.push(db);
     await ensureEloSeedSchema(db);
     await db.run(
       'INSERT INTO migration_history (id, migration_name, status, details_json, executed_at) VALUES (?, ?, ?, ?, ?)',
-      ['previous-elo-version', '2026-11-elo-multi-raise-v6', 'completed', '{}', new Date().toISOString()],
+      ['previous-elo-version', '2026-12-elo-nine-reveal-v7', 'completed', '{}', new Date().toISOString()],
     );
     const generation = currentEloInputsGeneration();
     expect(await applyEloTableLevelMigration(db)).toEqual({ applied: true });
     expect(currentEloInputsGeneration()).toBeGreaterThan(generation);
-    const marker = await db.get<{ status: string; details_json: string }>("SELECT status, details_json FROM migration_history WHERE migration_name = '2026-12-elo-nine-reveal-v7'");
+    const marker = await db.get<{ status: string; details_json: string }>("SELECT status, details_json FROM migration_history WHERE migration_name = '2026-12-elo-loss-only-protection-v8'");
     expect(marker?.status).toBe('completed');
-    expect(JSON.parse(marker!.details_json).nine_reveal_vote_factor).toBe(2);
+    expect(JSON.parse(marker!.details_json)).toMatchObject({ nine_reveal_vote_factor: 2, teammate_protection_loss_only: true });
     const completedGeneration = currentEloInputsGeneration();
     expect(await applyEloTableLevelMigration(db)).toEqual({ applied: false });
     expect(currentEloInputsGeneration()).toBe(completedGeneration);
-    expect(await db.get<{ count: number }>("SELECT COUNT(*) AS count FROM migration_history WHERE migration_name = '2026-12-elo-nine-reveal-v7'")).toEqual({ count: 1 });
+    expect(await db.get<{ count: number }>("SELECT COUNT(*) AS count FROM migration_history WHERE migration_name = '2026-12-elo-loss-only-protection-v8'")).toEqual({ count: 1 });
   });
 });
 

@@ -4,7 +4,7 @@ import { loadEveningPrices } from './eveningPriceSettingsService.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
-import { assertPlayerSelfRegistration, setParticipantResponse } from './eveningParticipantState.ts';
+import { assertPlayerSelfRegistration, releaseUnselectedEveningSeats, setParticipantResponse } from './eveningParticipantState.ts';
 import { enqueueTelegramEveningSync } from './telegramSyncOutboxService.ts';
 import { kickVkLiveEveningSync } from './vkLiveEveningSyncWorker.ts';
 import { notifyEveningRescheduled } from './eveningRescheduleService.ts';
@@ -144,7 +144,8 @@ export async function replacePlayerSlotSelection(
       if (!lead) assertPlayerSelfRegistration(player, currentEvening.format);
     }
     let participant = await tx.get<any>('SELECT id, attendance_status, amount_due, amount_paid, payment_status FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1', [eveningId, playerId]);
-    if (participant && String(participant.attendance_status || 'pending') !== 'pending') throw Object.assign(new Error('Явка уже отмечена. Изменить запись может только организатор.'), { statusCode: 409 });
+    const attendanceRecorded = Boolean(participant && String(participant.attendance_status || 'pending') !== 'pending');
+    if (attendanceRecorded && !isCasual) throw Object.assign(new Error('Явка уже отмечена. Изменить запись может только организатор.'), { statusCode: 409 });
     if (!participant) {
       const id = randomUUID();
       const amountDue = isCasual ? 0 : estimate;
@@ -162,7 +163,12 @@ export async function replacePlayerSlotSelection(
     // «Очистить выбор» is not a refusal (owner, 2026-10-13): the player is back to «нет ответа», unless he already said «Не иду» himself.
     const previousAnswer = String((await tx.get<any>('SELECT response_status FROM evening_participants WHERE id = ?', [participant.id]))?.response_status || '');
     const clearedAnswer = previousAnswer === 'declined' ? 'declined' : 'unanswered';
-    await setParticipantResponse(tx as DatabaseWrapper, String(participant.id), ids.length ? 'going' : clearedAnswer, { byPlayer: options.notifyOrganizer !== false, source: options.source || (ids.length ? 'slot_selection' : 'slot_selection_cleared') });
+    if (attendanceRecorded && isCasual) {
+      // A regular-evening plan is a forecast, not an attendance correction. Keep the historical RSVP and reward.
+      await releaseUnselectedEveningSeats(tx as DatabaseWrapper, eveningId, playerId);
+    } else {
+      await setParticipantResponse(tx as DatabaseWrapper, String(participant.id), ids.length ? (previousAnswer === 'late' && options.source !== 'telegram_quick_rsvp' ? 'late' : 'going') : clearedAnswer, { byPlayer: options.notifyOrganizer !== false, source: options.source || (ids.length ? 'slot_selection' : 'slot_selection_cleared'), preserveSlotSelection: ids.length > 0 });
+    }
   });
   await enqueueTelegramEveningSync(db, eveningId);
   // Keep the existing VK announcement current immediately after a player changes

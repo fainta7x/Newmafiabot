@@ -540,6 +540,8 @@ Evening restrictions are product-level event restrictions (for example newcomer/
 
 ### RSVP and exact game-slot plan
 
+**Owner clarification, 2026-12-04 (regular CASUAL evenings):** game selection is a gathering forecast, not a binding obligation or permission to play. The target is ten players plus one judge per game; actual seating, played games and per-game charges remain independent. Adding a person in advance must not mark attendance. An explicit arrival action records attendance, and the player need not update a plan when leaving early. Editing a regular-evening plan after attendance must not rewrite factual attendance or the historical RSVP used for arrival rewards. Approved external players retain the same level-based self-booking access; announcement exclusions are separate.
+
 Planned evening response and exact game-slot commitment are related but separate facts.
 
 Approved Telegram/player behavior:

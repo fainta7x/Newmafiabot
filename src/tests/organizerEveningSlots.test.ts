@@ -43,13 +43,13 @@ describe('organizer evening slot selection', () => {
     expect(allGames.selection.total).toBe(400);
 
     let participant = await db.get<any>(
-      `SELECT response_status, amount_due, payment_status, attendance_status
+      `SELECT response_status, amount_due, amount_paid, payment_status, attendance_status
          FROM evening_participants
         WHERE evening_id='ev-organizer-slots' AND player_id='player-organizer-slots'`,
     );
     expect(participant?.response_status).toBe('going');
-    expect(Number(participant?.amount_due)).toBe(400);
-    expect(participant?.payment_status).toBe('unpaid');
+    expect(Number(participant?.amount_due)).toBe(0);
+    expect(participant?.payment_status).toBe('waived');
 
     await setParticipantResponse(db, String((await db.get<any>(
       `SELECT id FROM evening_participants
@@ -65,7 +65,7 @@ describe('organizer evening slot selection', () => {
 
     await db.run(
       `UPDATE evening_participants
-          SET attendance_status='attended', arrival_status='on_time'
+          SET attendance_status='attended', arrival_status='on_time', amount_due=200, amount_paid=100, payment_status='partial'
         WHERE evening_id='ev-organizer-slots' AND player_id='player-organizer-slots'`,
     );
 
@@ -84,9 +84,12 @@ describe('organizer evening slot selection', () => {
          FROM evening_participants
         WHERE evening_id='ev-organizer-slots' AND player_id='player-organizer-slots'`,
     );
-    expect(Number(participant?.amount_due)).toBe(300);
+    expect(Number(participant?.amount_due)).toBe(200);
     expect(participant?.attendance_status).toBe('attended');
 
+    // Even changing a slot's price cannot rewrite an actual charge.
+    await db.run('UPDATE evening_game_slots SET price_rub=999 WHERE id=?', [allSlotIds[1]]);
+    expect(await db.get<any>('SELECT amount_due,amount_paid,payment_status FROM evening_participants WHERE evening_id=? AND player_id=?', ['ev-organizer-slots','player-organizer-slots'])).toMatchObject({ amount_due: 200, amount_paid: 100, payment_status: 'partial' });
     const removed = await replaceOrganizerPlayerSlotSelection(
       db,
       'ev-organizer-slots',
@@ -103,8 +106,9 @@ describe('organizer evening slot selection', () => {
         WHERE evening_id='ev-organizer-slots' AND player_id='player-organizer-slots'`,
     );
     expect(participant?.response_status).toBe('declined');
-    expect(Number(participant?.amount_due)).toBe(0);
-    expect(participant?.payment_status).toBe('waived');
+    expect(Number(participant?.amount_due)).toBe(200);
+    expect(Number(participant?.amount_paid)).toBe(100);
+    expect(participant?.payment_status).toBe('partial');
     expect(participant?.attendance_status).toBe('attended');
   });
 });

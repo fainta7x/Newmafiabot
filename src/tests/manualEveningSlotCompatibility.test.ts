@@ -16,7 +16,7 @@ describe('manual organizer add compatibility', () => {
     expect(bulkAddParticipantsSchema.parse({ player_ids: ['p1'], registration_status: 'late' }).response_status).toBe('late');
   });
 
-  it('treats a legacy manual going add as the whole club evening and caps it at 400 rubles', async () => {
+  it('treats a legacy manual going add as the whole club evening with a capped estimate and no planned debt', async () => {
     db = createDatabaseConnection(':memory:');
     const now = new Date().toISOString();
     await db.run(
@@ -41,7 +41,7 @@ describe('manual organizer add compatibility', () => {
          attendance_status, arrival_status, payment_status, amount_due, amount_paid,
          registered_at, confirmed_at, created_at, updated_at)
        VALUES ('participant-manual-add', 'ev-manual-add', 'player-manual-add', 'going', 'going',
-               'pending', 'unknown', 'unpaid', 100, 0, ?, ?, ?, ?)`,
+               'pending', 'unknown', 'waived', 0, 0, ?, ?, ?, ?)`,
       [now, now, now, now],
     );
 
@@ -55,7 +55,10 @@ describe('manual organizer add compatibility', () => {
     );
 
     expect(Number(registrations?.count)).toBe(6);
-    expect(Number(participant?.amount_due)).toBe(400);
-    expect(participant?.payment_status).toBe('unpaid');
+    const booked = await loadEveningSlotPlan(db, 'ev-manual-add', 'player-manual-add');
+    expect(booked.selection.games).toBe(6);
+    expect(booked.selection.total).toBe(400);
+    expect(Number(participant?.amount_due)).toBe(0);
+    expect(participant?.payment_status).toBe('waived');
   });
 });

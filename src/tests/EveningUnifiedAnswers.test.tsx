@@ -34,6 +34,23 @@ const setup = (failDelivery = false) => {
 };
 
 describe('one organizer response and delivery worklist', () => {
+  it('keeps the main work filters immediately available and remembers a collapsed secondary filter', async () => {
+    setup();
+    render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
+    await screen.findByTestId('evening-answer-row-p-failed');
+    expect(screen.getByRole('button', { name: /^\d+ Состав$/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^\d+ Ожидаем$/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^\d+ На месте$/ })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /^\d+ Думают$/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Другие фильтры/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^\d+ Думают$/ }));
+    expect(screen.getByTestId('evening-answer-row-p-thinking')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /Другие фильтры/ }));
+    expect(screen.getByRole('button', { name: /Думают 1/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByTestId('evening-answer-row-p-thinking')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /^\d+ Все$/ }));
+    expect(screen.getByTestId('evening-answer-row-p-failed')).toBeDefined();
+  });
   it('shows replies, failed/unsent announcements and the personal chat action in the SAME row', async () => {
     const { fetcher } = setup();
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);

@@ -94,6 +94,7 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
   const [deliveryWarning, setDeliveryWarning] = useState('');
   const [filter, setFilter] = useState<Filter>(unified ? 'working' : 'unknown');
   const [showDelivery, setShowDelivery] = useState(!unified);
+  const [showFilters, setShowFilters] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState<string | null>(null);
   const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>('all');
   const [search, setSearch] = useState('');
@@ -403,13 +404,18 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
     { id: 'all', label: 'Все', count: rows.length },
   ];
 
+  const primaryFilters: Filter[] = ['working', 'expected', 'present'];
+  const isPrimary = (id: Filter) => primaryFilters.includes(id) || id === 'all';
+  const extraSelection = !isPrimary(filter) ? filterItems.find(item => item.id === filter) : null;
+  const renderFilter = (item: (typeof filterItems)[number]) => <button key={item.id} type="button" aria-label={`${item.count} ${item.label}`} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-11 min-w-0 rounded-[10px] px-2 text-[12px] font-semibold ${filter === item.id ? 'bg-accent text-white' : 'bg-surface-2 text-text-secondary'}`}>{item.label} <span className="ml-1 opacity-70">{item.count}</span></button>;
+
   return (
     <section className="rounded-[16px] border border-border-soft bg-surface-1 p-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[16px] font-bold text-text-primary">{unified ? 'Участники вечера' : 'Ответы игроков'}</h2>
-          <p className="mt-1 text-[12px] leading-5 text-text-secondary">{unified ? 'Ответ, предварительный план игр и фактическая явка — в одном списке.' : 'Ответ, доставка анонса, личный контакт и игры — в одном списке.'}</p>
-          {unified ? <button type="button" className="mt-2 min-h-11 rounded-lg bg-surface-2 px-2 text-[12px] text-text-secondary" aria-expanded={showDelivery} onClick={() => { setShowDelivery(value => !value); setDeliveryFilter('all'); }}>Доставка приглашений {showDelivery ? '▴' : '▾'}</button> : null}
+          {!unified ? <p className="mt-1 text-[12px] leading-5 text-text-secondary">Ответ, доставка анонса, личный контакт и игры — в одном списке.</p> : null}
+          {unified ? <button type="button" className="mt-2 min-h-11 rounded-lg bg-surface-2 px-2 text-[12px] text-text-secondary" aria-expanded={showDelivery} onClick={() => { if (!showDelivery) setShowFilters(true); setShowDelivery(value => !value); setDeliveryFilter('all'); }}>Доставка приглашений {showDelivery ? '▴' : '▾'}</button> : null}
           {showDelivery ? <p className="mt-1 text-[11px] text-text-muted">В рассылке: {audienceCount} · доставлено: {sentCount} · ошибок доставки: {failedCount}</p> : null}
           {showDelivery && !loading && !deliveryWarning ? <p data-testid="audience-explainer" className="mt-1 text-[11px] leading-4 text-text-muted">
             В списке все игроки клуба с привязанным Telegram, не на паузе и подходящие по уровню и формату этого вечера — не только записавшиеся.
@@ -426,10 +432,11 @@ export default function EveningGameRegistrationDashboard({ eveningId, refreshKey
       </div>
 
       <div className="mt-3" role="group" aria-label="Фильтр по ответу">
-        <p className="mb-2 text-[12px] font-semibold text-text-secondary">{unified ? 'Ответ и явка' : 'Ответ игрока'}</p>
-        <div className="flex flex-wrap gap-1.5">
-          {filterItems.map((item) => <button key={item.id} type="button" aria-label={`${item.count} ${item.label}`} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-11 rounded-[10px] px-3 text-[12px] font-semibold ${filter === item.id ? 'bg-accent text-white' : 'bg-surface-2 text-text-secondary'}`}>{item.label} <span className="ml-1 opacity-70">{item.count}</span></button>)}
-        </div>
+        {unified ? <>
+          <div className="grid grid-cols-3 gap-1.5">{filterItems.filter(item => primaryFilters.includes(item.id)).map(renderFilter)}</div>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">{filterItems.filter(item => item.id === 'all').map(renderFilter)}<button type="button" aria-expanded={showFilters} aria-controls="evening-extra-filters" onClick={() => setShowFilters(value => !value)} className={`min-h-11 min-w-0 rounded-[10px] px-2 text-[12px] font-semibold ${extraSelection && !showFilters ? 'bg-accent text-white' : 'bg-surface-2 text-text-secondary'}`}>{extraSelection && !showFilters ? `${extraSelection.label} ${extraSelection.count}` : 'Другие фильтры'} {showFilters ? '▴' : '▾'}</button></div>
+          <div id="evening-extra-filters" hidden={!showFilters} className={showFilters ? 'mt-1.5 grid grid-cols-2 gap-1.5' : 'hidden'}>{showFilters ? filterItems.filter(item => !isPrimary(item.id)).map(renderFilter) : null}</div>
+        </> : <><p className="mb-2 text-[12px] font-semibold text-text-secondary">Ответ игрока</p><div className="flex flex-wrap gap-1.5">{filterItems.map(renderFilter)}</div></>}
       </div>
       {showDelivery ? <div className="mt-3" role="group" aria-label="Фильтр доставки анонса">
         <p className="mb-1 text-[12px] text-text-muted">Доставка анонса</p>

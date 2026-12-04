@@ -37,6 +37,9 @@ for (const width of [360, 390]) {
       await page.getByRole('button', { name: 'Участники', exact: true }).click();
       await expect(roster).toBeVisible();
       await expect(answers.getByTestId('evening-answer-row-pristan')).toHaveCount(0);
+      // On the initial mobile viewport a participant, not only filters, must be visible.
+      await expect(answers.getByTestId('evening-answer-row-bogdan')).toBeInViewport();
+      await expect(answers.getByRole('button', { name: /Другие фильтры/ })).toHaveAttribute('aria-expanded', 'false');
       await expectNoHorizontalOverflow(page, 'roster');
       await attachViewport(page, testInfo, `crm-active-roster-${width}.png`);
 

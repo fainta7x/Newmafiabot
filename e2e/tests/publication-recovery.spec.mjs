@@ -9,7 +9,11 @@ for(const [width,height] of [[360,640],[390,844],[1366,768],[1440,900]]) {
     await queue.getByRole('button',{name:'Пост вышел',exact:true}).first().click();
     await queue.getByRole('textbox',{name:'Ссылка или ID поста'}).fill('https://t.me/club/100');
     await audit('accept confirmation');await queue.getByRole('button',{name:'Подтвердить: пост вышел'}).click();
+    // The confirmation closes before its asynchronous reload completes.
+    // Wait for the accepted article to disappear and the remaining action to be enabled.
+    await expect(queue.locator('article')).toHaveCount(1);
     await expect(queue.getByRole('button',{name:'Пост вышел',exact:true})).toHaveCount(1);
+    await expect(queue.getByRole('button',{name:'Проверил: поста нет',exact:true})).toBeEnabled();
     await queue.getByRole('button',{name:'Проверил: поста нет',exact:true}).click();await audit('absence confirmation');
     expect(await page.evaluate(()=>window.__publicationDecisions)).toHaveLength(1);
     await page.screenshot({path:info.outputPath(`confirmation-${width}.png`),fullPage:true});

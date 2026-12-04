@@ -72,6 +72,51 @@ describe('«Экраны без подгрузки»: ready organizer screens', 
     expect(screenChangingRequest('POST', '/api/presenceX')).toBe(true);
   });
 
+  it('does not overlap startup and scheduled warm-ups, even after invalidation', async () => {
+    const db = fresh();
+    let runs = 0;
+    let release!: () => void;
+    let started!: () => void;
+    const began = new Promise<void>(resolve => { started = resolve; });
+    registerScreen('single-flight-screen', async current => {
+      if (current !== db) return null;
+      runs += 1;
+      if (runs === 1) { started(); await new Promise<void>(resolve => { release = resolve; }); }
+      return runs;
+    });
+    const t = Date.now();
+    const first = warmScreens(db, t);
+    await began;
+    invalidateScreens(db);
+    expect(await warmScreensIfNeeded(db, t + 60_000)).toBe(false);
+    const joined = warmScreens(db, t + 60_000);
+    expect(joined).toBe(first);
+    expect(runs).toBe(1);
+    release();
+    await first;
+    expect(await warmScreensIfNeeded(db, t + 120_000)).toBe(true);
+    expect(runs).toBe(2);
+  });
+
+  it('retries only failed screens on the next minute without delaying the normal refresh', async () => {
+    const db = fresh();
+    let good = 0;
+    let bad = 0;
+    registerScreen('retry-good-screen', async current => { if (current === db) good += 1; return good; });
+    registerScreen('retry-failed-screen', async current => {
+      if (current === db && ++bad === 1) throw new Error('transient read failure');
+      return bad;
+    });
+    const t = Date.now();
+    await warmScreens(db, t);
+    expect([good, bad]).toEqual([1, 1]);
+    expect(await warmScreensIfNeeded(db, t + 60_000)).toBe(true);
+    expect([good, bad]).toEqual([1, 2]);
+    expect(await warmScreensIfNeeded(db, t + 120_000)).toBe(false);
+    expect(await warmScreensIfNeeded(db, t + SCREEN_MAX_AGE_MS - 60_000)).toBe(true);
+    expect([good, bad]).toEqual([2, 3]);
+  });
+
   it('the minute check recomputes only after a change or before the screens get too old', async () => {
     const db = fresh();
     let runs = 0;

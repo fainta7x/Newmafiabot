@@ -12,6 +12,7 @@ import { reconcileExtensionsAfterClose, reconcileOtherFormatExtensions, reconcil
 import { reconcileNoviceEveningCharges } from './eveningSlotPlanningService.ts';
 import { runCrmAutomationsAfterWrite } from './crmAutomationService.ts';
 import { finalizeExistingVkEveningPublications } from './vkDirectJoinPublishingService.ts';
+import { loadEveningPeople } from './eveningPeopleService.ts';
 
 const CLOSEOUT_TASK_PREFIX = 'evening-close:';
 const HOUR_MS = 60 * 60 * 1000;
@@ -133,19 +134,26 @@ export async function ensureEveningCloseoutTask(db: DatabaseWrapper, eveningId: 
   return db.get<any>('SELECT * FROM organizer_tasks WHERE automation_key = ? LIMIT 1', [key]);
 }
 
-export async function loadEveningCloseout(db: DatabaseWrapper, eveningId: string) {
-  const evening = await db.get<any>('SELECT * FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
-  if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
-
-  await ensureEveningCloseoutTask(db, eveningId);
-
-  const participants = await db.all<any>(`
+// The financial closeout still uses the registered account rows. Guest placeholders
+// have their own evening-local accounting; never invent a player debt for them.
+const loadCloseoutAccountParticipants = (db: DatabaseWrapper, eveningId: string) => db.all<any>(`
     SELECT ep.*, p.nickname, p.full_name
       FROM evening_participants ep
       JOIN players p ON p.id = ep.player_id
      WHERE ep.evening_id = ?
      ORDER BY p.nickname COLLATE NOCASE
   `, [eveningId]);
+
+export async function loadEveningCloseout(db: DatabaseWrapper, eveningId: string) {
+  const evening = await db.get<any>('SELECT * FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
+  if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
+
+  await ensureEveningCloseoutTask(db, eveningId);
+
+  // Same participant projection as the organizer roster and route: includes
+  // the guest and every companion, and excludes migrated duplicates.
+  const participants = (await loadEveningPeople(db, eveningId)).sort((a,b) => String(a.nickname).localeCompare(String(b.nickname), 'ru'));
+  const accountParticipants = await loadCloseoutAccountParticipants(db, eveningId);
   const games = await db.all<any>(
     `SELECT id, global_game_number, winner_team, protocol_text, archived_at
        FROM games
@@ -161,7 +169,7 @@ export async function loadEveningCloseout(db: DatabaseWrapper, eveningId: string
   const noShow = participants.filter((item) => String(item.attendance_status) === 'no_show');
   const unplannedAttended = attended.filter((item) =>
     !['going', 'late'].includes(getEveningResponse(item)));
-  const outstanding = attended
+  const outstanding = accountParticipants.filter(item => String(item.attendance_status) === 'attended')
     .map((item) => ({
       ...item,
       balance: Math.max(0, Number(item.amount_due || 0) - Number(item.amount_paid || 0)),
@@ -294,10 +302,15 @@ export async function settleEveningFromCloseout(
   await reconcileNoviceEveningCharges(db, eveningId);
   await reconcileOtherFormatExtensions(db, eveningId);
   const refreshed = await loadEveningCloseout(db, eveningId);
+  if (refreshed.pending_expected.length) throw Object.assign(new Error('Сначала отметь: кто из ожидаемых игроков был, а кто не пришёл'), {
+    statusCode: 409, code: 'attendance_required', details: refreshed.pending_expected.map(item => ({ id: item.id, nickname: item.nickname })),
+  });
 
   const now = new Date().toISOString();
   const unfinishedIds = state.games.unfinished.map((item: any) => Number(item.id)).filter(Number.isFinite);
-  const participants = refreshed.participants;
+  // Preserve the registered-account financial contract independently of the
+  // attendance list, now that the latter also contains guests without profiles.
+  const participants = await loadCloseoutAccountParticipants(db, eveningId);
 
   await db.transaction(async (tx) => {
     const current = await tx.get<any>('SELECT status FROM game_evenings WHERE id=?', [eveningId]);

@@ -1,3 +1,4 @@
+import { installAppReadCache } from './lib/appReadCache.ts';
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.tsx";
@@ -33,6 +34,7 @@ import "./components/crm/liveGameNightStage.css";
 import "./components/crm/liveSeatGrid.css";
 import "./components/public/liveBroadcastCompact.css";
 
+installAppReadCache();
 initializeTelegramWebAppViewport();
 initializeCrmPrimaryTitleOwnership();
 installUiTelemetry();

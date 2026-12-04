@@ -77,6 +77,7 @@ The owner: «должна быть сущность "Игра" со статус
 ## 4. Working style
 
 - Perform one targeted discovery pass, then keep a compact file map.
+- **Owner agreement, 2026-12-02 — work in coherent iterations.** Within an approved direction, group related fixes, tests and documentation into one reviewable PR instead of a PR per minor fix. While external checks run, use available time for independent investigation or a separate non-overlapping branch; avoid idle status-only turns. Reconcile moving bases and preserve exact-head green checks and visual review before merge. Report substantive iteration results and blockers, not routine waiting. New product/business decisions still require owner approval; never imply background work that is not actually scheduled.
 - Prefer `FEATURE_MAP/ERROR_PLAYBOOK -> exact source files -> focused tests`.
 - Never infer that `legacy`, `old`, `V2`, `Base`, etc. means unused; confirm imports/mounts/build transforms.
 - Never infer that an old/open PR is still needed; compare its intended behavior with current `main` first.

@@ -43,6 +43,8 @@ export interface LiveGameEngineProps {
   players: Player[];
   /** Latest complete role assignment observed in the tournament CRM. */
   roleAssignments?: LiveRoleAssignments | null;
+  /** Skip duplicate setup only for an already prepared, fresh game. Saved sessions still take priority. */
+  autoStartWithAssignedRoles?: boolean;
   /** Complete CRM participant identities by seat, independent of historical seat actions. */
   rosterIdentity?: LiveRosterIdentity | null;
   readProtocolEvidence?: () => LiveProtocolEvidence;

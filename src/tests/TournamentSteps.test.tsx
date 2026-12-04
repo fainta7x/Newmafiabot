@@ -11,7 +11,7 @@ const sendSeatMessages = vi.fn(async () => ({ success: true, game_number: 1, pla
 vi.mock('../lib/api.ts', () => ({
   api: { getTournament: vi.fn(async () => tournament), getPlayers: vi.fn(async () => []), sendTournamentSeatMessages: sendSeatMessages },
 }));
-vi.mock('../components/crm/tournaments/TournamentEveningSettingsPanel.tsx', () => ({ TournamentEveningSettingsPanel: () => <div>ПАРАМЕТРЫ</div> }));
+vi.mock('../components/crm/tournaments/TournamentEveningSettingsPanel.tsx', () => ({ TournamentEveningSettingsPanel: ({ section }: { section?: string }) => <div>{section === 'registration' ? 'РЕГИСТРАЦИЯ' : 'ПАРАМЕТРЫ'}</div> }));
 vi.mock('../components/crm/tournaments/TournamentOfficialResults.tsx', () => ({ TournamentOfficialResults: () => <div>ОФИЦИАЛЬНЫЕ ИТОГИ</div> }));
 vi.mock('../components/crm/tournaments/TournamentParticipantsPanel.tsx', () => ({ TournamentParticipantsPanel: () => <div>УЧАСТНИКИ</div> }));
 vi.mock('../components/crm/tournaments/TournamentDetailViewBase.tsx', () => ({

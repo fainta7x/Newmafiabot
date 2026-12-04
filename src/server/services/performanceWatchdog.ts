@@ -47,8 +47,10 @@ export function performanceMiddleware(req: Request, res: Response, next: NextFun
   };
   const id = requestStarted(label);
   let done = false;
-  const finish = () => { if (done) return; done = true; requestFinished(id, res.statusCode); };
-  res.on('finish', finish);
-  res.on('close', finish);
+  const finish = (status: number) => { if (done) return; done = true; requestFinished(id, status); };
+  res.on('finish', () => finish(res.statusCode));
+  // A socket that closes before the response is sent is not a successful 200.
+  // 499 is the diagnostic convention for a client-aborted request, not a response.
+  res.on('close', () => finish(res.writableFinished ? res.statusCode : 499));
   next();
 }

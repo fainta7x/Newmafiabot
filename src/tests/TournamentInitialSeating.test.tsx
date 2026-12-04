@@ -11,6 +11,19 @@ import { TournamentSeatMessagesCard } from '../components/crm/tournaments/Tourna
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe('initial tournament seating', () => {
+  it('copies just the chosen participant’s places in game-number order', async () => {
+    const tournament = { title: 'Кубок', participants: [{ id: 'p1', display_name: 'Первый' }, { id: 'p2', display_name: 'Другой' }], games: [
+      { game_number: 2, status: 'planned', seats: [{ participant_id: 'p1', seat_number: 7 }, { participant_id: 'p2', seat_number: 8 }] },
+      { game_number: 1, status: 'planned', seats: [{ participant_id: 'p1', seat_number: 3 }, { participant_id: 'p2', seat_number: 5 }] },
+    ] } as any;
+    render(<TournamentSeatMessagesCard tournamentId="cup5" status="draft" games={tournament.games} tournament={tournament} />);
+    fireEvent.click(screen.getByText('Личная рассадка игрока'));
+    fireEvent.click(screen.getByRole('button', { name: /Первый/ }));
+    const field = await screen.findByRole('textbox', { name: 'Личная рассадка' }) as HTMLTextAreaElement;
+    expect(field.value).toBe('Кубок\nПервый\n\nИгра №1 — место №3\nИгра №2 — место №7');
+    expect(field.value).not.toContain('Другой');
+  });
+
   it.each(['unique', 'random'] as const)('creates an empty draft with %s and refreshes readiness', async (mode) => {
     generate.mockResolvedValue({ success: true });
     const onChanged = vi.fn();

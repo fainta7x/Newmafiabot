@@ -215,8 +215,8 @@ export const TournamentOrganizationTab: React.FC<Props> = ({
     </div>
   )}
     </div>
-    {/* Roster / Participants Accordion */}
-    <div className="bg-surface-1 border border-border-soft rounded-3xl p-4 sm:p-5 space-y-3">
+    {/* The registration flow has one roster, on the participants step. Keep legacy standalone cards intact. */}
+    {!registrationFlow && <div className="bg-surface-1 border border-border-soft rounded-3xl p-4 sm:p-5 space-y-3">
       <div className="flex items-center justify-between cursor-pointer select-none" onClick={() => setShowRoster(!showRoster)}>
         <div className="flex items-center gap-2">
           <Users className="w-4 h-4 text-accent" />
@@ -263,7 +263,7 @@ export const TournamentOrganizationTab: React.FC<Props> = ({
         ))}
       </div>
       )}
-    </div>
+    </div>}
 
   </div>
   );

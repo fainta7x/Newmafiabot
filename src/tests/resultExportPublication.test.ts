@@ -157,12 +157,12 @@ describe('result export publication assets', () => {
     expect(pages[0].svg).toContain('Игрок 1');
     expect(pages[0].svg).toContain('Игрок 2');
     expect(pages[0].svg).toContain('Игрок 3');
-    expect(pages[0].svg).not.toContain('ФИНАЛЬНЫЙ РЕЙТИНГ');
+    expect(pages[0].svg).not.toContain('ИТОГОВАЯ ТАБЛИЦА');
     expect(pages[0].svg).not.toContain('НОМИНАЦИИ ТУРНИРА');
 
     standings.forEach((item) => expect(pages[1].svg).toContain(item.display_name));
     expect(pages[1].block_ids.filter((id) => id.startsWith('ranking-'))).toHaveLength(10);
-    expect(pages[1].svg).toContain('ФИНАЛЬНЫЙ РЕЙТИНГ');
+    expect(pages[1].svg).toContain('ИТОГОВАЯ ТАБЛИЦА');
     expect(pages[1].svg).not.toContain('MVP ТУРНИРА');
 
     expect(pages[2].svg).toContain('НОМИНАЦИИ ТУРНИРА');
@@ -173,10 +173,13 @@ describe('result export publication assets', () => {
     expect(pages[2].svg).toContain('ЛУЧШИЙ ДОН');
     expect(pages[2].svg).not.toContain('Игровые начисления');
     expect(pages[2].svg).not.toContain('Доп. баллы');
-    expect(pages[2].svg).toContain('ПОБЕДИЛ ПО ОЦЕНКЕ СУДЕЙ');
-    expect(pages[2].svg).toContain('ЛУЧШЕ ПО БОНУСАМ И ШТРАФАМ');
-    expect(pages[2].svg).toContain('Итог бонусов и штрафов');
-    expect(pages[2].svg).toContain('Штраф по протоколу');
+    expect(pages[2].svg).toContain('Баллы');
+    expect(pages[2].svg).not.toContain('ПОБЕДИЛ ПО ОЦЕНКЕ СУДЕЙ');
+    expect(presentation.nominations.find(item => item.key === 'nomination_mvp')?.nomination_reason).toMatchObject({ decisive_criterion: 'points', points: 2.4 });
+    expect(pages[2].svg).not.toContain('ЛУЧШЕ ПО БОНУСАМ И ШТРАФАМ');
+    expect(presentation.nominations.find(item => item.key === 'nomination_best_citizen')?.nomination_reason).toMatchObject({ decisive_criterion: 'additional_points', additional_points: 0.6 });
+    expect(pages[2].svg).toContain('Протокол');
+    expect(pages[2].svg).toContain('Протокол −');
     expect(pages[2].svg).toContain('ПРИ ПОЛНОМ РАВЕНСТВЕ ·');
     expect(pages[2].svg).toContain('ЛИЧНЫЕ ВСТРЕЧИ 2:1');
     expect(pages[2].svg).not.toMatch(/ГЛАВНОГО СУДЬИ|ЖЕРЕБ|СЛУЧАЙН/i);

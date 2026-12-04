@@ -8,6 +8,8 @@ import { auditScreen } from './support/layoutAudit.mjs';
 const cabinet = (route, extra = '') => `/e2e/player-cabinet.html?route=${encodeURIComponent(route)}${extra}`;
 
 export const PAGES = [
+  ['crm-evening-cached', '/e2e/crm-evening-roster.html?cache=1'],
+  ['evening-cancel', '/e2e/evening-cancel.html'],
   ['player-avatar', '/e2e/player-avatar.html'],
   ...['new','long','playing','won','lost','admin','card','error'].map(mode=>[`daily-word-${mode}`,`/e2e/daily-word.html?mode=${mode}`]),
   ...['new','playing','notes','won','lost','error'].map(mode=>[`daily-sudoku-${mode}`,`/e2e/daily-sudoku.html?mode=${mode}`]),
@@ -73,7 +75,7 @@ export const PAGES = [
   ['tournament-live-game', '/e2e/tournament-live-game.html?mode=audit'],
   ['free-game', '/e2e/live-game.html?mode=free'],
   ['free-game-parked', '/e2e/live-game.html?mode=free&parked=1'],
-  ...['games-open','games-hidden','results-hidden','seating-choice','seating-empty','public-link','seating-active'].map(mode=>[`player-tournament-${mode}`,`/e2e/player-tournament.html?mode=${mode}`]),
+  ...['games-open','games-hidden','results-hidden','seating-choice','seating-empty','public-link','seating-active','official-results'].map(mode=>[`player-tournament-${mode}`,`/e2e/player-tournament.html?mode=${mode}`]),
   ['live-game-cabinet', '/e2e/live-game-cabinet.html', 'phone'],
   ['live-game-cabinet-night', '/e2e/live-game-cabinet.html?phase=night', 'phone'],
   ['live-game-overlay', '/e2e/live-game-overlay.html', 'broadcast'],

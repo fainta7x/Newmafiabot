@@ -185,7 +185,8 @@ describe('Tournament Results Export Utility Tests', () => {
 
       const standingsSvg = generateStandingsSvg(mockTournament, mockStandings, 5, 10);
       expect(standingsSvg).toContain('ПРОМЕЖУТОЧНЫЕ ИТОГИ');
-      expect(standingsSvg).toContain('ТЕКУЩИЙ РЕЙТИНГ');
+      expect(standingsSvg).toContain('ТУРНИРНАЯ ТАБЛИЦА');
+      expect(standingsSvg).not.toContain('ТЕКУЩИЙ РЕЙТИНГ');
       expect(standingsSvg).toContain('После 5 из 10 игр');
       expect(standingsSvg).toContain('Победитель');
       expect(standingsSvg).toContain('4,2');

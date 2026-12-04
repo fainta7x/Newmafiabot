@@ -1,3 +1,11 @@
+## Тема «Инфо от бота» (владелец, 2026-11-30)
+
+Все новые публикации, ранее направлявшиеся в тему «Новости» основной группы через `club_mvp`, направляются в «Инфо от бота» (группа `-1001628595679`, тема 29081 вместо 5925). Включая мини-игры, дайджест, голосования/результаты MVP, итоги вечеров и турниров, сезонов, Тайного Санту и проклятия. Остальные назначения, анонсы, личные сообщения и ранее опубликованные сообщения не меняются. Перенос старого адреса выполняется один раз; индивидуальные настройки и состояние активности сохраняются. Дополнительный перенос из «Чатика» отдельно не подтверждён.
+
+## Отмена без сообщений (владелец, 2026-11-30)
+
+Организатор может выбрать «Отменить без сообщений»: отменяется только выбранный вечер, без публичного поста в Telegram/ВК и без личных уведомлений. Решение сохраняется: повторы и фоновые проверки не публикуют отмену позже. Уже опубликованные анонсы этим действием не удаляются; удаление — отдельная операция. Обычная отмена с сообщениями остаётся по умолчанию.
+
 ## Темы Telegram для игровых вечеров
 
 У каждого формата свой адрес анонсов и свой адрес общения. Анонсы, запись, переносы и отмены идут в тему записи. Для обычных вечеров это «Запись на игровой вечер». Фото «Мы собрались», итоги игр и вечера, голосование и результаты MVP идут в тему общения. Для обычных вечеров это «Чатик». Адреса общения настраиваются отдельно в CRM, без подстановки темы записи. Если обычный вечер не анонсировали ни в Telegram, ни в ВК, при отмене записавшиеся получают личные уведомления, а публичный пост не отправляется.
@@ -531,6 +539,8 @@ The event/announcement model is centered on an evening with linked player contac
 Evening restrictions are product-level event restrictions (for example newcomer/rating/tournament type), not an invitation-reservation system by default.
 
 ### RSVP and exact game-slot plan
+
+**Owner clarification, 2026-12-04 (regular CASUAL evenings):** game selection is a gathering forecast, not a binding obligation or permission to play. The target is ten players plus one judge per game; actual seating, played games and per-game charges remain independent. Adding a person in advance must not mark attendance. An explicit arrival action records attendance, and the player need not update a plan when leaving early. Editing a regular-evening plan after attendance must not rewrite factual attendance or the historical RSVP used for arrival rewards. Approved external players retain the same level-based self-booking access; announcement exclusions are separate.
 
 Planned evening response and exact game-slot commitment are related but separate facts.
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image as ImageIcon, RefreshCw, Send } from 'lucide-react';
+import { Copy, Image as ImageIcon, RefreshCw, Send } from 'lucide-react';
 import type { Tournament } from '../../../lib/api.ts';
 import { appConfirm } from '../../../lib/appConfirm.ts';
 import { SeatingExportModal } from './SeatingExportModal.tsx';
@@ -13,6 +13,7 @@ import { api } from '../../../lib/api.ts';
  */
 export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status: string; games: Array<{ status?: string; started_at?: string | null; completed_at?: string | null }>; tournament?: Tournament; onChanged?: () => void }> = ({ tournamentId, status, games, tournament, onChanged }) => {
   const [showPng, setShowPng] = useState(false);
+  const [personalText, setPersonalText] = useState('');
   const [regenBusy, setRegenBusy] = useState(false);
   // «Перегенерировать рассадку» asks which one (owner, 2026-11-18): unique seats or a fully random draw.
   const [choosingMode, setChoosingMode] = useState(false);
@@ -76,6 +77,23 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
     }
   };
 
+  const copyPersonalSeating = async (participant: NonNullable<Tournament['participants']>[number]) => {
+    if (!tournament) return;
+    const entries = (tournament.games || []).slice().sort((a, b) => a.game_number - b.game_number).flatMap(game => {
+      const seat = game.seats?.find(item => item.participant_id === participant.id);
+      return seat ? [`Игра №${game.game_number} — место №${seat.seat_number}`] : [];
+    });
+    if (!entries.length) return;
+    const text = [tournament.title, participant.player_nickname || participant.display_name, '', ...entries].join('\n');
+    setPersonalText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote({ type: 'success', text: 'Личная рассадка скопирована.' });
+    } catch {
+      setNote({ type: 'error', text: 'Не удалось скопировать автоматически. Скопируйте текст ниже.' });
+    }
+  };
+
   return (
     <section className="rounded-[18px] border border-border-soft bg-surface-1 p-3.5" data-testid="tournament-seat-messages">
       <h3 className="text-[12px] font-black uppercase tracking-wider text-text-primary">Рассадка</h3>
@@ -125,6 +143,20 @@ export const TournamentSeatMessagesCard: React.FC<{ tournamentId: string; status
           </div>
         ) : null}
       </div>
+      {tournament && hasSeating ? (
+        <details className="mt-3 rounded-xl border border-border-soft bg-surface-2 p-3">
+          <summary className="cursor-pointer text-sm font-bold text-text-primary">Личная рассадка игрока</summary>
+          <div className="mt-2 grid gap-1">
+            {(tournament.participants || []).map(participant => (
+              <button key={participant.id} type="button" onClick={() => void copyPersonalSeating(participant)}
+                className="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-surface-1 px-3 text-left text-sm text-text-primary">
+                <span>{participant.player_nickname || participant.display_name}</span><Copy className="h-4 w-4 shrink-0 text-accent" aria-label="Скопировать" />
+              </button>
+            ))}
+          </div>
+          {personalText ? <textarea readOnly value={personalText} aria-label="Личная рассадка" onFocus={event => event.currentTarget.select()} rows={Math.min(14, personalText.split('\n').length)} className="mt-2 w-full rounded-lg border border-border-soft bg-surface-1 p-3 text-sm text-text-primary" /> : null}
+        </details>
+      ) : null}
       {tournament ? <SeatingExportModal isOpen={showPng} onClose={() => setShowPng(false)} tournament={tournament} /> : null}
     </section>
   );

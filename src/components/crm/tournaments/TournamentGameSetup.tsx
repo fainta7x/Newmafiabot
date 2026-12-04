@@ -35,6 +35,7 @@ export const TournamentGameSetup: React.FC<TournamentGameSetupProps> = ({
 }) => {
   const dealApi = useMemo(() => tournamentRoleDealApi(tournamentId, String(game.id)), [tournamentId, game.id]);
   const [saving, setSaving] = useState(false);
+  const [choosingDeal, setChoosingDeal] = useState(false);
   const [showPhysicalDeal, setShowPhysicalDeal] = useState(false);
   const [showVirtualDeal, setShowVirtualDeal] = useState(false);
   // A physical deal whose start failed (network, server): kept, so the organizer retries instead of dealing again.
@@ -44,7 +45,7 @@ export const TournamentGameSetup: React.FC<TournamentGameSetupProps> = ({
 
   // ONE reason, shown on top, instead of a grey note inside a disabled button.
   const blockedReason = tournamentStatus !== 'active'
-    ? 'Сначала нажмите «Запустить турнир» на вкладке «Организация»: игры запускаются только в идущем турнире.'
+    ? 'Сначала нажмите «Запустить турнир» в разделе «Игры»: игры запускаются только в идущем турнире.'
     : isAnotherGameActive ? `Сначала завершите идущую игру №${activeGameNumber}.` : null;
 
   // The one way a game starts, for every way of dealing (owner, 2026-11-09): roles are saved, the game starts, the engine opens.
@@ -64,15 +65,6 @@ export const TournamentGameSetup: React.FC<TournamentGameSetupProps> = ({
 
   return (
     <div className="space-y-4">
-      {canSwapSeats ? <div className="flex justify-end">
-        {canSwapSeats && (
-          <button type="button" onClick={onOpenSwapModal} className="bg-surface-1 hover:bg-surface-hover text-text-primary border border-border-soft font-semibold px-3 py-1.5 rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer">
-            <ArrowLeftRight className="w-3.5 h-3.5 text-accent" />
-            <span>Исправить игроков на местах</span>
-          </button>
-        )}
-      </div> : null}
-
       {unstarted ? (
         <div role="alert" data-testid="role-deal-unstarted" className="space-y-2 rounded-2xl border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
           <p className="font-bold">Роли розданы, но игра не запустилась.</p>
@@ -82,15 +74,23 @@ export const TournamentGameSetup: React.FC<TournamentGameSetupProps> = ({
         </div>
       ) : null}
 
-      {canEditJudgeAndRoles && (
-        <RoleDealChoice
-          blockedReason={blockedReason}
-          busy={saving}
-          virtualTestId="tournament-setup-virtual-deal"
-          physicalTestId="tournament-setup-physical-deal"
-          onVirtual={() => setShowVirtualDeal(true)}
-          onPhysical={() => setShowPhysicalDeal(true)}
-        />
+      {canEditJudgeAndRoles && !unstarted && (
+        <div className="space-y-2">
+          {blockedReason ? <p role="status" data-testid="role-deal-blocked" className="rounded-xl bg-surface-2 p-3 text-xs text-text-secondary">{blockedReason}</p> : null}
+          {!choosingDeal || blockedReason ? <button type="button" data-testid="tournament-start-game" disabled={saving || Boolean(blockedReason)} onClick={() => setChoosingDeal(true)} className="min-h-14 w-full rounded-2xl bg-accent px-4 text-base font-bold text-white disabled:opacity-40">Начать игру</button> : (
+            <div className="rounded-2xl border border-border-soft bg-surface-2 p-3">
+              <h4 className="mb-2 text-sm font-bold text-text-primary">Как раздать карты?</h4>
+              <RoleDealChoice
+                busy={saving}
+                virtualTestId="tournament-setup-virtual-deal"
+                physicalTestId="tournament-setup-physical-deal"
+                onVirtual={() => { setChoosingDeal(false); setShowVirtualDeal(true); }}
+                onPhysical={() => { setChoosingDeal(false); setShowPhysicalDeal(true); }}
+              />
+              <button type="button" className="mt-2 min-h-11 w-full text-sm text-text-secondary" onClick={() => setChoosingDeal(false)}>Отмена</button>
+            </div>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="tournament-game-setup-grid">
@@ -101,6 +101,15 @@ export const TournamentGameSetup: React.FC<TournamentGameSetupProps> = ({
           </div>
         ))}
       </div>
+
+      {canSwapSeats ? <div className="flex justify-end">
+        {canSwapSeats && (
+          <button type="button" onClick={onOpenSwapModal} className="bg-surface-1 hover:bg-surface-hover text-text-primary border border-border-soft font-semibold px-3 py-1.5 rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer">
+            <ArrowLeftRight className="w-3.5 h-3.5 text-accent" />
+            <span>Исправить игроков на местах</span>
+          </button>
+        )}
+      </div> : null}
 
       {showVirtualDeal && (
         <div className="fixed inset-0 z-[120] overflow-y-auto bg-black/80 p-3">

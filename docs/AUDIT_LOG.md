@@ -1,3 +1,78 @@
+## 2026-12-02 — аудит надёжности checkpoint
+
+- AC07: readJsonResponse намеренно совместим с пустыми/не-JSON 2xx, но checkpoint нуждается в подтверждённой revision; строгая проверка только checkpoint API, не глобальная смена контракта. Некорректная или чужая турнирная копия не передаётся локальной записи.
+- AC08: failed() снимал блокировку конфликта при сетевой ошибке restore/takeover. Блок сохраняется до подтверждённого явного разрешения, revision выбора не присваивается до ACK. При отключении writer очищаются busy и действия; поздний ACK не меняет локальный статус. Тесты ожидаются, реальные игры и рассылки не выполнялись.
+
+Первый CI #1341: UI/CodeQL/Gitleaks зелёные; один старый тест LiveGameContinueGate ожидает предложение восстановления из фикстуры без revision, activePlayers и sessionKey. Серверный контракт уже требует revision и валидный session; тестовая фикстура приведена к нему, добавлены отрицательные варианты неполной и чужой копии. Строгая проверка не ослаблена. Финальные проверки ожидаются.
+
+## 2026-12-02 — фоновые расчёты CRM и диагностика
+
+- AC05: startup warm-up не защищён от пересечения с минутным; при ошибке warmedAt/warmedGeneration обновлялись до результата. Single-flight на БД, retry только failed keys, при изменении следующий проход новой generation, регулярное окно не продлевается повтором. Регрессии на overlap, invalidate, failure и следующий refresh.
+- AC06: performance middleware при close до finish записывал default status 200. Диагностический status 499 при !writableFinished, один record на запрос; HTTP/доставка не меняются. Тесты и production замер ожидаются.
+
+## 2026-12-02 — аудит кеша
+
+- AC04: в appReadCache размер тела проверялся после clone().text(); Content-Length отсутствует или может отражать сжатый размер. Чтение ограничено в процессе, отмена только копии без ожидания другой ветки, невалидный/оборванный ответ не сохраняется. Проверки потоков и CI ожидаются. Производственная задержка от этой причины не измерена; правила кеширования и сетевые ошибки потребителя не изменены.
+
+Проверки первого head: все 5 Vitest shards зелёные; блокеры — новая high уязвимость ws GHSA-37g9-w4hg-h9qr и гонка ожидания перезагрузки очереди публикаций в E2E. Ожидание исправлено, повторный UI зелёный. npm runner подтвердил ws 8.23.1 с integrity, lockfile точечно обновлён; временный workflow удалён. Финальные проверки ожидаются.
+
+## 2026-12-01 — повторные тесты focused CI
+
+- CI16: runFocusedCi.mjs выполнял явные тесты, затем related, допуская пересечение. Планировщик получает обе коллекции Vitest, проверяет точный union, запускает его один раз. Неизвестный/пустой related, ошибка или несколько проектов сохраняют два прежних запуска; ошибки тестов не скрываются. Реальная проверка JSON-отчётов включает explicit-only, graph-only, overlap; CI ожидается.
+
+## 2026-12-01 — CI scope и npm cache
+
+- CI13: UI долгов и восстановления публикаций были немаппированы, а карта «Дела» не включала существующие сценарии долгов/публикаций. Добавлены точечные карты и full preview для publication-recovery; backend остаётся full. CI pending.
+- CI14: UI diff мог считать удалённый spec точечной проверкой несуществующего файла. Без подтверждённого base, при удалении/переименовании non-neutral source запускаем full; регрессия добавлена.
+- CI15: cache hit не исключил 47 секунд npm ci в #1334. prefer-offline использует lockfile и существующий кеш, аудит не отключён. Эффект ещё не измерен.
+
+## 2026-12-01 — календарная зависимость теста профиля
+
+- CI12 (fix pending verification): на #1334 основной CI shard 4/5 упал только в `premiumPlayerProfile.integration.test.ts:100`: текущий сезон 1 декабря закономерно «Зима 2026/27», фикстура ожидает «Осень 2026». Фиксируем Date на 30.11.2026 в тесте, оставляем реальные таймеры, прежние assertions и production-код. UI 295 сценариев прошёл; новый SHA требует повторного CI.
+
+## 2026-12-01 — дисбаланс шардов UI preview
+
+- CI11 (implemented, CI pending): `ui-preview.yml` делил весь набор по общим шардам; #1333 запустил все 14 случаев `live-game-text-audit.spec.mjs` на шарде 2 (11,5 мин из 13,9 мин браузерных тестов), поэтому полная проверка заняла 15:11, другие runners простаивали. Отдельный шард этого spec на каждом из трёх прежних runners, автоматическое сравнение полного/разделённого/точечного списка, раздельные артефакты. Сценарии, размеры, таймеры, детектор и обязательные jobs неизменны.
+
+## 2026-11-30 — сохранение проверки публикации в сокращённом CI
+
+- CI10: после слияния #1326 тест tournament-results-publication.spec.mjs должен запускаться при изменениях турнирного UI и экспорта результатов. Добавлен в оба отображения селектора; отдельная регрессия проверяет карту. Полный CI/UI предыдущего SHA #1331 зелёный, новый SHA требует повторной проверки.
+
+## 2026-11-30 — завершение PR #1328
+
+- PX01 (fixed): `resultExportPublication.test.ts` ожидает старую подпись «ФИНАЛЬНЫЙ РЕЙТИНГ» после согласованной замены в `tournamentResultsExport.ts` на «ИТОГОВАЯ ТАБЛИЦА». Содержимое и порядок трёх страниц сохранены; проверка ожидает согласованные подписи таблицы/номинаций; старые пояснения не возвращаются. Добавлены отдельные проверки неизменных points=2.4 и additional_points=0.6; порядок страниц и отрицательная проверка первой страницы остаются.
+
+## 2026-11-30 — лимит мобильного UI preview
+
+- CI09: второй шард полного UI preview у #1331 и #1328 отменялся по истечении 15 минут; остальные шарды и layout audit прошли. Лимит задания увеличен до 25 минут без исключения тестов; новый CI обязателен.
+
+## 2026-11-29 — TR01/TR02, скачивание и публикация итогов
+
+Найдены и исправлены blob/timer download в Telegram WebView и недоступный из UI publish endpoint. 25 целевых тестов, typecheck/lint/build проходят; CI/UI прошли; #1326 смёржен, выпуск ожидается. Production прочитан только публичными GET, посты не отправлялись. Подробности: [аудит](audits/tournament-results-mobile-2026-11-29.md).
+
+## 2026-11-30 — согласование ускоренных проверок с кешем приложения
+
+- CI08 (fixed): карта UI scope для EveningWorkspace/Participants/Answers не включала добавленный #1332 `app-read-cache.spec.mjs` и `crm-evening-cached`. Оба включены в existing evening mapping; тест селектора проверяет сохранение этой проверки при сокращении набора.
+
+## 2026-11-30 — общая загрузка CRM и личного кабинета
+
+- AC01 (implemented; local checks passed, release pending): `main.tsx`, `api.ts`, `requestJson.ts` и прямые fetch экранов не имеют общего короткого кеша/объединения чтений; screenCache подключён лишь выборочно. Повторное открытие снова ждёт сеть. Владелец разрешил общую работу для CRM и Player, отдельно от ускорения тестов.
+- AC02 (implemented; local checks passed, browser CI pending): `EveningWorkspace.tsx` размонтирует раздел при переключении; `EveningRouteView` и `EveningGameRegistrationDashboard` начинают с пустого состояния. Проверка: повторное открытие уже посещённых вкладок сохраняет содержимое; запись обновляет связанные данные.
+- AC03 (implemented; local checks passed, production measurement pending): production `GET /api/health/performance` (30.11 ~21:00 МСК) показывает worst stall 1389ms и минутный personal_notifications/elo: 211 SQLite вызовов. `loadSettledEloNoteKeys` повторно направляет каждую unroutable заметку через resolver (несколько SQL на игрока), даже пока у игрока нет ни Telegram, ни VK. Проверка: общий SQL пропускает неизменившиеся недоставляемые заметки, но сразу возвращает их к работе при появлении канала/смене настройки; восстановление отсутствующего outbox сохраняется. Runtime читался только диагностически, реальных отправок нет.
+- Границы: данные в оперативной памяти текущей вкладки, очистка при смене сессии/прав и business-записях, нельзя возвращать ответы предыдущего пользователя или незавершённого чтения после записи. Авторизация, текущая игра и финансовые операции требуют свежего чтения. Первое открытие всё ещё зависит от сети.
+
+## 2026-11-30 — отмена без сообщений и поля CRM
+
+- SC01 (implemented, local tests passed; CI/runtime pending): `CancelEveningSheet.tsx` и `eveningCancelService.ts` всегда отправляют отмену; владелец разрешил выбор отмены без публикаций и личных уведомлений. Проверка: статус cancelled, ни одной доставки, повтор/worker сохраняют тишину.
+- SC02 (implemented; visual CI pending): `OrganizerCRM.tsx` ограничивает внешний фон max-w-7xl (1280px); на скриншоте 1534px видны чёрные полосы по ~127px. Содержимое не обрезано. Исправить внешний фон на всю ширину, сохранить читаемую ширину содержимого.
+## 2026-11-30 — broader CI turnaround (owner request)
+
+- Scope: .github/workflows/ci.yml, UI preview, test groups and verified merge. Existing fast mode accepts a small allowlist; almost all CRM TSX changes run five full Vitest shards and rebuild the combined container. Full main push repeats the work. Owner requests risk-based affected checks, including tiny changes. Plan: reviewed isolated UI and direct test-only changes get related + named domain tests, smoke, typecheck/lint and build as applicable; unknown/shared/backend/game/payment/API/DB/dependency/CI changes fail closed to full; full scheduled and manual CI remains; security and release gate preserved. Status: open; actual timings require CI verification.
+
+## 2026-11-30 — UI preview scope and slow unrelated checks
+
+- Scope: UI preview on PR #1326, run 46458967671. Layout audit 773 cases / 6.4 min, mobile shard 2 80 cases / 13.7 min; live-game text audit alone ~691 s. The selector treats documentation, unit tests and unmapped CRM files as unknown, so even local changes trigger full checks. Fix: explicit reviewed section mappings and neutral non-rendered changes, preserve full fallback for shared or unknown source and full scheduled/manual run. Status: implementation in branch ci-focus-ui-on-changed-sections; mapping tests added and referenced specs verified against repository tree. Actual Actions run and timing not yet verified.
+
 ## 2026-11-22 — игры с гостями не в зачёт
 
 Прод (GET, вечер 20.11, игры №42–45): в каждой игре гости без профиля «Мария Гость новичок» и «Мария Гость новичок +1», остальным Эло посчитано (например, Гриня −44 в №42, Millourt −49 в №45). Остальные игроки — уровень club/tournament. Сделано: `gameStatsExclusion.ts` (`decideGameStatsExclusion`, `games.stats_excluded`, правило действует с 2026-11-20 МСК). Фильтр стоит в Эло (`prepareCanonicalEloEvents`), в слое «Игра» (`listPlayerGameResults`, `listCompletedGames`, `COMPLETED_GAME_PLAYERS_SQL`), в `loadStatGames`, в достижениях и в таблицах рейтинговых периодов. Сохранение протокола сбрасывает решение. Разовая миграция `2026-11-22-guest-games-no-stats` (решение по сыгранным играм + пересчёт Эло). Поправлены тесты, где игроки, созданные вручную, были новичками (триггер уровня). Тесты: guestGamesNoStats 3; Эло, статистика, достижения, рейтинг, профиль — 316 файлов зелёные. Пометка «не в зачёт» на экранах пока не показывается.

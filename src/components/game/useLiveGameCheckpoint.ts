@@ -24,16 +24,21 @@ export const useLiveGameCheckpoint = (key: GameKey, livePhase: string, enabled: 
   phase.current = livePhase;
   const actions = useRef({ retry: async () => {}, restore: async () => {}, useThisDevice: async () => {} });
   useEffect(() => {
-    if (!enabled) return;
+    setError(null); setConflict(false); setBusy(false);
+    if (!enabled) {
+      actions.current = { retry: async () => {}, restore: async () => {}, useThisDevice: async () => {} };
+      return;
+    }
     let disposed = false;
     let inFlight = false;
     let blocked = false;
     let lastSent = '';
     let revision = readCheckpointRevision(key);
-    setError(null); setConflict(false);
     const failed = (cause: unknown) => {
       if (disposed) return;
-      blocked = cause instanceof RequestJsonError && cause.body?.code === 'checkpoint_conflict';
+      // Once a conflict is known, a later offline/invalid response cannot
+      // resolve it. Only a successful explicit takeover or restore may do so.
+      blocked = blocked || (cause instanceof RequestJsonError && cause.body?.code === 'checkpoint_conflict');
       setConflict(blocked);
       setError(blocked ? 'На сервере есть другая копия игры. Выберите, какую продолжить.' : 'Серверная копия не обновляется. Игра на этом устройстве продолжается.');
     };
@@ -45,16 +50,17 @@ export const useLiveGameCheckpoint = (key: GameKey, livePhase: string, enabled: 
       if (!takeOver && signature === lastSent) return;
       inFlight = true; setBusy(true);
       try {
+        let expected = revision;
         if (takeOver) {
-          try { revision = (await liveGameCheckpointApi.load(key)).revision; }
+          try { expected = (await liveGameCheckpointApi.load(key)).revision; }
           catch (cause) {
             // A completed/reopened game may no longer have its earlier copy.
-            if (cause instanceof RequestJsonError && cause.status === 404) revision = null;
+            if (cause instanceof RequestJsonError && cause.status === 404) expected = null;
             else throw cause;
           }
         }
         if (disposed) return;
-        const answer = await liveGameCheckpointApi.save(key, checkpoint, revision);
+        const answer = await liveGameCheckpointApi.save(key, checkpoint, expected);
         revision = answer.revision;
         // The server may have accepted a response that never reached us. In that
         // case the next attempt conflicts safely instead of blindly overwriting.

@@ -152,11 +152,13 @@ export function generateGameResultsSvg(
       parts.push({ key, label, value });
     };
     add('wins', 'За победу', row.win_point);
-    add('judge', 'Оценка судей', row.judge_bonus);
-    add('protocol', row.protocol_bonus < 0 ? 'Штраф по протоколу' : 'Бонус по протоколу', row.protocol_bonus);
+    add('judge', 'Допы', row.judge_bonus);
+    add('protocol', row.protocol_bonus < 0 ? 'Протокол −' : 'Протокол +', row.protocol_bonus);
     add('best_move', 'Лучший ход', row.best_move_points);
     add('ci', 'Компенсация первого убитого', row.ci_points);
-    add('game_penalty', 'Штрафы в игре', -Math.abs(row.game_penalty_points));
+    // Negative judge/protocol values are already shown above, do not count them twice in the picture.
+    const explainedPenalty = Math.max(0, -row.judge_bonus) + Math.max(0, -row.protocol_bonus);
+    add('game_penalty', 'Прочие минусы', -Math.max(0, Math.abs(row.game_penalty_points) - explainedPenalty));
     add('discipline', 'Дисциплинарный штраф', -Math.abs(row.disciplinary_penalty_points));
     return parts;
   };
@@ -268,7 +270,7 @@ export function generateStandingsSvg(
     currentStandings,
     {
       section: 'ПРОМЕЖУТОЧНЫЕ ИТОГИ',
-      heading: 'ТЕКУЩИЙ РЕЙТИНГ',
+      heading: 'ТУРНИРНАЯ ТАБЛИЦА',
       metaLead: `После ${completedGamesCount} из ${totalGamesCount} игр`,
       footer: 'Промежуточные данные · не финальные итоги',
     },
@@ -490,12 +492,16 @@ export function getOfficialScoreComponents(item: TournamentStandingItem): Offici
   };
 
   push('wins', 'За победы', wins, 'base', false);
-  push('judge', 'Оценка судей', positiveJudge, 'bonus');
-  push('protocol', 'Игровые бонусы', positiveProtocol, 'bonus');
+  const negativeJudge = Math.abs(Number(item.negative_judge_points || 0));
+  const negativeProtocol = Math.abs(Number(item.negative_protocol_points || 0));
+  push('judge', 'Допы', positiveJudge, 'bonus');
+  push('game_penalty', 'Допы −', -negativeJudge, 'penalty');
+  push('protocol', 'Протокол +', positiveProtocol, 'bonus');
   push('legacy_bonus', 'Дополнительные баллы', legacyPositive, 'bonus');
   push('best_move', 'Лучший ход', bestMove, 'bonus');
   push('ci', 'Компенсация первого убитого', firstKilledCompensation, 'bonus');
-  push('game_penalty', 'Штрафы в игре', -gamePenalty, 'penalty');
+  push('game_penalty', 'Протокол −', -negativeProtocol, 'penalty');
+  push('game_penalty', 'Прочие минусы', -Math.max(0, gamePenalty - negativeJudge - negativeProtocol), 'penalty');
   push('discipline', 'Дисциплинарный штраф', -discipline, 'penalty');
 
   const shownTotal = roundOfficial(components.reduce((sum, component) => sum + component.value, 0));
@@ -528,12 +534,12 @@ function buildOfficialNominationReason(
   const criterion = result.comparison.decisive_criterion;
   if (!criterion || criterion === 'exact_tie') return null;
 
-  let headline = 'ПОБЕДИЛ ПО ОЦЕНКЕ СУДЕЙ';
+  let headline = '';
   let headToHeadLabel: string | null = null;
   if (criterion === 'points') {
-    headline = `ПОБЕДИЛ ПО ОЦЕНКЕ СУДЕЙ · ${formatPosterNumber(candidate.points)}`;
+    headline = '';
   } else if (criterion === 'additional_points') {
-    headline = `ПРИ РАВНОЙ ОЦЕНКЕ СУДЕЙ · ЛУЧШЕ ПО БОНУСАМ И ШТРАФАМ`;
+    headline = '';
   } else if (criterion === 'role_wins') {
     headline = `ПРИ РАВНЫХ БАЛЛАХ · ${nominationRoleWinLabel(result.category, candidate.role_wins)}`;
   } else if (criterion === 'head_to_head') {
@@ -980,10 +986,10 @@ interface AwardTileLayout {
 const nominationMetricComponents = (reason: OfficialNominationReason | null | undefined): OfficialScoreComponent[] => {
   if (!reason?.show_metrics) return [];
   if (reason.decisive_criterion === 'points') {
-    return [{ kind: 'judge', label: 'Оценка судей', value: roundOfficial(reason.points), tone: 'base', show_plus: false }];
+    return [{ kind: 'judge', label: 'Баллы', value: roundOfficial(reason.points), tone: 'base', show_plus: false }];
   }
   if (reason.decisive_criterion === 'additional_points') {
-    return [{ kind: 'protocol', label: 'Итог бонусов и штрафов', value: roundOfficial(reason.additional_points), tone: 'base', show_plus: true }];
+    return [{ kind: 'protocol', label: 'Протокол', value: roundOfficial(reason.additional_points), tone: 'base', show_plus: true }];
   }
   if (reason.decisive_criterion === 'role_wins') {
     return [{ kind: 'wins', label: 'Победы в роли', value: roundOfficial(reason.role_wins), tone: 'base', show_plus: false }];
@@ -998,7 +1004,7 @@ const nominationBreakdownComponents = (reason: OfficialNominationReason | null |
   if (Math.abs(protocol) >= 0.0001) {
     items.push({
       kind: 'protocol',
-      label: protocol < 0 ? 'Штраф по протоколу' : 'Бонус по протоколу',
+      label: protocol < 0 ? 'Протокол −' : 'Протокол +',
       value: protocol,
       tone: protocol < 0 ? 'penalty' : 'bonus',
       show_plus: true,
@@ -1347,8 +1353,7 @@ function generateRankingPublicationSvg(
     ${officialSvgTextLines(titleLines, margin, 150, 44, `font-family="${font}" font-size="42" font-weight="900" fill="${NOIR_EXPORT_COLORS.warmText}" letter-spacing="-0.7"`)}
     <text x="${margin}" y="${190 + titleExtra}" font-family="${font}" font-size="18" font-weight="650" fill="${NOIR_EXPORT_COLORS.mutedText}">${escapeXml(meta)}</text>
     <line x1="${margin}" y1="${headerHeight - 8}" x2="${width - margin}" y2="${headerHeight - 8}" stroke="${NOIR_EXPORT_COLORS.divider}" stroke-width="1"/>
-    <text x="${margin}" y="${headerHeight + 37}" font-family="${font}" font-size="28" font-weight="900" fill="${NOIR_EXPORT_COLORS.warmText}" letter-spacing="1.0">${escapeXml(options.heading)}</text>
-    <text x="${totalRight}" y="${headerHeight + 37}" text-anchor="end" font-family="${font}" font-size="17" font-weight="700" fill="${NOIR_EXPORT_COLORS.subduedText}">${standings.length} ${russianPlural(standings.length, 'участник', 'участника', 'участников')}</text>`;
+    <text x="${margin}" y="${headerHeight + 37}" font-family="${font}" font-size="28" font-weight="900" fill="${NOIR_EXPORT_COLORS.warmText}" letter-spacing="1.0">${escapeXml(options.heading)}</text>`;
 
   let y = rowsStart;
   layouts.forEach((layout, index) => {
@@ -1446,9 +1451,9 @@ export function generateOfficialFinalRankingSvg(
     presentation.standings,
     {
       section: 'ИТОГИ ТУРНИРА',
-      heading: 'ФИНАЛЬНЫЙ РЕЙТИНГ',
-      metaLead: `${presentation.standings.length} ${russianPlural(presentation.standings.length, 'участник', 'участника', 'участников')}`,
-      footer: 'Финальный рейтинг',
+      heading: 'ИТОГОВАЯ ТАБЛИЦА',
+      metaLead: '',
+      footer: '',
     },
   );
 }
@@ -1693,8 +1698,7 @@ export function generateOfficialTournamentResultsSvg(
     <line x1="${margin}" y1="${y + secondaryPodiumHeight}" x2="${width - margin}" y2="${y + secondaryPodiumHeight}" stroke="rgba(255,255,255,0.10)" stroke-width="1"/>`;
 
   y = heroHeight;
-  svg += `<text x="${margin}" y="${y + 62}" font-family="${officialSvgFont}" font-size="34" font-weight="900" fill="${warmWhite}" letter-spacing="1.4">ФИНАЛЬНЫЙ РЕЙТИНГ</text>
-    <text x="${width - margin}" y="${y + 62}" text-anchor="end" font-family="${officialSvgFont}" font-size="21" font-weight="650" fill="#706A64">${presentation.standings.length} ${russianPlural(presentation.standings.length, 'участник', 'участника', 'участников')}</text>`;
+  svg += `<text x="${margin}" y="${y + 62}" font-family="${officialSvgFont}" font-size="34" font-weight="900" fill="${warmWhite}" letter-spacing="1.4">ИТОГОВАЯ ТАБЛИЦА</text>`;
   y += rankingTitleHeight;
 
   rankingLayouts.forEach((layout, index) => {

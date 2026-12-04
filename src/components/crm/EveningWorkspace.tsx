@@ -1,3 +1,4 @@
+import { APP_DATA_CHANGED } from '../../lib/appReadCache.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Gamepad2, Route, Users } from 'lucide-react';
 import EveningNextStepBanner from './EveningNextStepBanner.tsx';
@@ -28,17 +29,25 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
   initialSection = 'overview',
   onSectionChange,
 }) => {
-  const [section, setSection] = useState<EveningSection>(initialAddOpen ? 'management' : initialSection);
+  const [section, setSection] = useState<EveningSection>(initialAddOpen ? 'participants' : initialSection);
+  const [visited, setVisited] = useState({ eveningId, route: initialSection === 'overview', answers: initialAddOpen || initialSection === 'participants' });
   const [headerKey, setHeaderKey] = useState(0);
   const [eveningStatus, setEveningStatus] = useState<string | null>(null);
+  useEffect(() => {
+    const refresh = () => setHeaderKey(key => key + 1);
+    window.addEventListener(APP_DATA_CHANGED, refresh);
+    return () => window.removeEventListener(APP_DATA_CHANGED, refresh);
+  }, []);
   // The route (first tab) is the evening's home in every state; it shows what to do next.
   const autoSectionFor = useRef<string | null>(null);
 
   useEffect(() => {
-    setSection(initialAddOpen ? 'management' : initialSection);
+    setSection(initialAddOpen ? 'participants' : initialSection);
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || initialSection === 'overview', answers: (current.eveningId === eveningId && current.answers) || initialAddOpen || initialSection === 'participants' }));
   }, [eveningId, initialAddOpen, initialSection]);
 
   const openSection = (next: EveningSection) => {
+    setVisited(current => ({ eveningId, route: (current.eveningId === eveningId && current.route) || next === 'overview', answers: (current.eveningId === eveningId && current.answers) || next === 'participants' }));
     autoSectionFor.current = eveningId;
     setSection(next);
     onSectionChange?.(next);
@@ -52,7 +61,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
 
   const tabs: Array<{ id: EveningSection; label: string; mobileLabel: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Маршрут', mobileLabel: 'Маршрут', icon: <Route className="h-4 w-4" /> },
-    { id: 'participants', label: 'Ответы', mobileLabel: 'Ответы', icon: <Users className="h-4 w-4" /> },
+    { id: 'participants', label: 'Участники', mobileLabel: 'Участники', icon: <Users className="h-4 w-4" /> },
     { id: 'management', label: 'Вечер', mobileLabel: 'Вечер', icon: <ClipboardCheck className="h-4 w-4" /> },
     { id: 'games', label: 'Игры', mobileLabel: 'Игры', icon: <Gamepad2 className="h-4 w-4" /> },
   ];
@@ -70,7 +79,7 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
                 type="button"
                 onClick={() => openSection(tab.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[10px] px-1 text-[13px] font-semibold leading-tight transition-colors sm:flex-row sm:gap-1.5 sm:text-[14px] ${active ? 'bg-accent text-white' : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'}`}
+                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[10px] px-0.5 text-[12px] font-semibold leading-tight transition-colors sm:flex-row sm:gap-1.5 sm:text-[14px] ${active ? 'bg-accent text-white' : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'}`}
               >
                 {tab.icon}
                 <span className="truncate sm:hidden">{tab.mobileLabel}</span><span className="hidden truncate sm:inline">{tab.label}</span>
@@ -81,11 +90,11 @@ export const EveningWorkspace: React.FC<EveningWorkspaceProps> = ({
       </div>
 
       {section !== 'closeout' && section !== 'overview' ? <EveningNextStepBanner eveningId={eveningId} status={eveningStatus} refreshKey={headerKey} onOpenCloseout={() => openSection('closeout')} /> : null}
-      {section === 'overview'
-        ? <EveningRouteView eveningId={eveningId} refreshKey={headerKey} onOpenSection={openSection} onChanged={() => setHeaderKey((key) => key + 1)} />
+      {(section === 'overview' || (visited.eveningId === eveningId && visited.route))
+        ? <div hidden={section !== 'overview'}><EveningRouteView key={eveningId} active={section === 'overview'} eveningId={eveningId} refreshKey={headerKey} onOpenSection={openSection} onChanged={() => setHeaderKey((key) => key + 1)} /></div>
         : null}
-      {section === 'participants' ? <EveningParticipantsView eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={false} onInitialAddHandled={onInitialAddHandled} /> : null}
-      {section === 'management' || section === 'payments' || section === 'tables' || section === 'closeout' ? <EveningManagementView onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={onInitialAddHandled} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : undefined} onEveningChanged={() => setHeaderKey((key) => key + 1)} /> : null}
+      {(section === 'participants' || (visited.eveningId === eveningId && visited.answers)) ? <div hidden={section !== 'participants'}><EveningParticipantsView key={eveningId} refreshKey={headerKey} active={section === 'participants'} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={initialAddOpen} onInitialAddHandled={() => { if (initialAddOpen) onSectionChange?.('participants'); onInitialAddHandled?.(); }} /></div> : null}
+      {section === 'management' || section === 'payments' || section === 'tables' || section === 'closeout' ? <EveningManagementView onOpenParticipants={() => openSection('participants')} onOpenGames={() => openSection('games')} eveningId={eveningId} onBack={onBack} onOpenPlayerCard={onOpenPlayerCard} initialAddOpen={false} onInitialAddHandled={onInitialAddHandled} initialPane={section === 'payments' || section === 'tables' || section === 'closeout' ? section : undefined} onEveningChanged={() => setHeaderKey((key) => key + 1)} /> : null}
       {section === 'games' ? <EveningGamesView eveningId={eveningId} /> : null}
     </div>
   );

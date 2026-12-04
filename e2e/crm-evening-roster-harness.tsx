@@ -1,3 +1,4 @@
+import { createAppReadCache } from '../src/lib/appReadCache.ts';
 import ReactDOM from 'react-dom/client';
 import { api } from '../src/lib/api.ts';
 import { EveningWorkspace } from '../src/components/crm/EveningWorkspace.tsx';
@@ -16,7 +17,7 @@ const participants = [
 ] as any[];
 
 const players = [
-  { id: 'bogdan', nickname: 'Богдан' }, { id: 'matroskina', nickname: 'Матроскина' }, { id: 'pristan', nickname: 'Пристань' }, { id: 'vid', nickname: 'Вид' }, { id: 'manual', nickname: 'Ручной Игрок С Очень Длинным Ником' },
+  { id: 'bogdan', nickname: 'Богдан' }, { id: 'matroskina', nickname: 'Матроскина' }, { id: 'pristan', nickname: 'Пристань' }, { id: 'vid', nickname: 'Вид' }, { id: 'manual', nickname: 'Ручной Игрок С Очень Длинным Ником' }, { id: 'visitor', nickname: 'Иногородний игрок', from_other_city: 1, game_level: 'club', club_stage: 'CLUB_PLAYER' },
 ] as any[];
 
 const getEveningFixture = () => ({
@@ -27,7 +28,12 @@ api.getEvening = async () => getEveningFixture();
 api.updateParticipant = async (participantId: string, data: any) => {
   const participant = participants.find((item) => item.id === participantId);
   if (!participant) throw new Error('Participant not found');
-  Object.assign(participant, data, { updated_at: new Date().toISOString() });
+  const { attendance_fact: fact, left, ...rest } = data;
+  Object.assign(participant, rest, { updated_at: new Date().toISOString() });
+  if (fact === 'attended_on_time' || fact === 'attended_late') { participant.attendance_status = 'attended'; participant.arrival_status = fact === 'attended_late' ? 'late' : 'on_time'; }
+  else if (fact === 'pending' || fact === 'no_show') { participant.attendance_status = fact; participant.arrival_status = 'unknown'; }
+  if (left !== undefined) participant.left_at = left ? new Date().toISOString() : null;
+  if (data.response_status) participant.registration_status = data.response_status;
   return { ...participant } as any;
 };
 api.bulkUpdateParticipants = async (_eveningId: string, updates: any[]) => {
@@ -48,6 +54,9 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const url = new URL(raw, window.location.origin);
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (url.pathname.endsWith('/route')) return json({ evening: getEveningFixture(), current_stage: 'gather', stages: [{ id: 'gather', title: 'Сбор', hint: 'Ответы игроков', state: 'current', steps: [{ id: 'answers', title: 'Ответы игроков', detail: 'Состав и ответы', status: 'info', target: 'participants' }] }] });
+  if (url.pathname.endsWith('/announcement-overview')) return json({ players: [], summary: { audience: participants.length } });
+  if (url.pathname === '/api/crm/curses') return json({ items: [] });
   if (url.pathname.endsWith('/staff')) return json({ organizer: null, organizers: [], judges: [], game_judges: [] });
   if (url.pathname.endsWith('/participants/bulk') && init?.method === 'POST') {
     const body = JSON.parse(String(init.body || '{}'));
@@ -75,6 +84,18 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.pathname.includes('/avatar')) return new Response(JSON.stringify({ error: 'No avatar' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
   return new Response(JSON.stringify({ error: 'E2E route not mocked' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
 };
+
+if (new URLSearchParams(location.search).has('cache')) {
+  const network = globalThis.fetch;
+  const counts: Record<string, number> = {};
+  globalThis.fetch = createAppReadCache(async (input, init) => {
+    const path = new URL(String(input), location.origin).pathname;
+    counts[path] = (counts[path] || 0) + 1;
+    document.body.dataset.requestCounts = JSON.stringify(counts);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return network(input, init);
+  }, location.origin).fetch;
+}
 
 function Harness() {
   return <div className="crm-premium mx-auto min-h-screen w-full max-w-[430px] lg:max-w-6xl overflow-x-hidden bg-[#090a0d] font-sans text-white"><main className="px-3 py-3"><EveningWorkspace eveningId="evening-active" initialSection="management" onBack={() => { document.body.dataset.back = '1'; }} onOpenPlayerCard={(id) => { document.body.dataset.openPlayer = id; }} /></main></div>;

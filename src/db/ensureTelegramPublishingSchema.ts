@@ -6,9 +6,10 @@ import { oncePerDatabase } from './oncePerDatabase.ts';
 export const NOVICE_GROUP_CHAT_ID = '-1003925510303';
 export const NOVICE_GROUP_TOPIC_ID = 128;
 
-// The MVP topics (owner, 2026-11-10): main group «Новости» and novice group «История». Set once; later changes in CRM are kept.
+// The MVP topics (owner, 2026-11-10): main group «Инфо от бота» and novice group «История». Set once; later changes in CRM are kept.
 export const CLUB_GROUP_CHAT_ID = '-1001628595679';
-export const CLUB_NEWS_TOPIC_ID = 5925;
+export const CLUB_NEWS_TOPIC_ID = 29081;
+const LEGACY_CLUB_NEWS_TOPIC_ID = 5925;
 export const NOVICE_HISTORY_TOPIC_ID = 134;
 
 export const TELEGRAM_DESTINATION_IDS = ['public', 'novice', 'club', 'rating', 'novice_chat', 'club_chat', 'rating_chat', 'club_mvp', 'novice_mvp'] as const;
@@ -37,7 +38,7 @@ const DEFAULT_DESTINATIONS: Array<{ id: TelegramDestinationId; name: string; des
   },
   { id: 'novice_chat', name: 'Новички · чат', description: 'Итоги, голосования и MVP вечеров новичков.' },
   { id: 'club_chat', name: 'Обычные вечера · Чатик', description: 'Итоги, голосования и MVP обычных вечеров.' },
-  { id: 'club_mvp', name: 'Основной клуб · MVP', description: 'Основная группа, тема «Новости»: голосование и итоги MVP обычных вечеров; сюда же итоги рейтинговых вечеров и турниров.' },
+  { id: 'club_mvp', name: 'Основной клуб · Инфо от бота', description: 'Основная группа: мини-игры, новости бота, голосования MVP и итоги вечеров и турниров.' },
   { id: 'novice_mvp', name: 'Новички · MVP', description: 'Группа новичков, тема «История»: голосование и итоги MVP вечеров новичков.' },
   { id: 'rating_chat', name: 'Рейтинг и турниры · чат', description: 'Итоги, голосования и MVP рейтинговых вечеров и турниров.' },
 ];
@@ -344,6 +345,17 @@ export async function ensureTelegramPublishingSchema(db: DatabaseWrapper): Promi
       );
     }
     await db.run('INSERT OR IGNORE INTO app_data_migrations (id, applied_at) VALUES (?, ?)', [mvpTopicsMigrationId, now]);
+  }
+  // Owner, 2026-11-30: move the existing news destination, not announcement destinations.
+  // Only the known old address is migrated; preserve active state and later/custom CRM settings.
+  const clubBotInfoMigrationId = '2026-11-30-club-bot-info-topic';
+  if (!(await db.get('SELECT id FROM app_data_migrations WHERE id = ?', [clubBotInfoMigrationId]))) {
+    await db.run(
+      `UPDATE telegram_destinations SET topic_id = ?, updated_at = ?
+        WHERE id = 'club_mvp' AND chat_id = ? AND topic_id = ?`,
+      [CLUB_NEWS_TOPIC_ID, now, CLUB_GROUP_CHAT_ID, LEGACY_CLUB_NEWS_TOPIC_ID],
+    );
+    await db.run('INSERT OR IGNORE INTO app_data_migrations (id, applied_at) VALUES (?, ?)', [clubBotInfoMigrationId, now]);
   }
   const noviceGroupKey = '2026-09-novice-group-destination';
   if (!(await db.get('SELECT id FROM app_data_migrations WHERE id = ?', [noviceGroupKey]))) {

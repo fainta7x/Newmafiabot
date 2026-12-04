@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
 import { clearLiveGameCheckpoint, ensureLiveGameCheckpointSchema, loadLiveGameCheckpoint, normalizeCheckpoint, saveLiveGameCheckpoint } from '../server/services/liveGameCheckpointService.ts';
-import { readDeviceSession, readLiveGameCheckpoint, writeLiveGameCheckpoint } from '../lib/liveGameCheckpoint.ts';
+import { liveGameCheckpointApi, readDeviceSession, readLiveGameCheckpoint, writeLiveGameCheckpoint } from '../lib/liveGameCheckpoint.ts';
 import { clubLiveEvidenceKey, clubLiveSessionKey } from '../lib/liveClubSession.ts';
 import { beginTournamentDeathProtocolScope, readStoredDeathProtocols, storeDeathProtocol, tournamentDeathProtocolKey } from '../lib/liveDeathProtocol.ts';
 
@@ -108,5 +108,35 @@ describe('tournament killed-player will isolation', () => {
     const next = beginTournamentDeathProtocolScope('new');
     expect(readStoredDeathProtocols()).toEqual({});
     next.stop();
+  });
+});
+
+describe('checkpoint HTTP acknowledgements', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it.each(['', 'not json', '{}', '{"ok":true}', '{"ok":true,"revision":""}', '{"ok":false,"revision":"r1"}'])('rejects invalid HTTP 200 acknowledgement %s', async body => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    await expect(liveGameCheckpointApi.save('club:7', { session: session() })).rejects.toThrow('Сервер не подтвердил сохранение игры');
+  });
+
+  it('accepts a confirmed revision and retains the explicit conflict error', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, revision: 'r1' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'checkpoint_conflict' }), { status: 409 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(liveGameCheckpointApi.save('club:7', { session: session() })).resolves.toEqual({ ok: true, revision: 'r1' });
+    await expect(liveGameCheckpointApi.save('club:7', { session: session() }, 'r1')).rejects.toMatchObject({ status: 409, body: { code: 'checkpoint_conflict' } });
+  });
+
+  it('refuses broken or unrelated server copies before they can replace local state', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ session: 'broken', saved_at: now, revision: 'r2' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ session: session({ sessionKey: 'tournament:other' }), saved_at: now, revision: 'r3' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ session: session({ sessionKey: 'tournament:tg1' }), saved_at: now, revision: 'r4' })));
+    vi.stubGlobal('fetch', fetcher);
+    for (let i = 0; i < 3; i += 1) {
+      await expect(liveGameCheckpointApi.load('tournament:tg1')).rejects.toThrow('Сервер вернул некорректную копию игры');
+    }
+    await expect(liveGameCheckpointApi.load('tournament:tg1')).resolves.toMatchObject({ revision: 'r4' });
   });
 });

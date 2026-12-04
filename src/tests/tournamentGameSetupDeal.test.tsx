@@ -17,6 +17,8 @@ const props = (over: Record<string, unknown> = {}) => ({ tournamentId: 't1', gam
 describe('tournament game setup: two ways to deal, one way to start (owner, 2026-11-09)', () => {
   it('offers virtual and physical cards and no manual role picker', () => {
     render(<TournamentGameSetup {...props()} />);
+    expect(screen.queryByTestId('tournament-setup-virtual-deal')).toBeNull();
+    fireEvent.click(screen.getByTestId('tournament-start-game'));
     expect(screen.getByRole('button', { name: /Раздать виртуальные карты/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Раздать физические карты/ })).toBeTruthy();
     expect(screen.queryByTestId('seat-button-1')).toBeNull();
@@ -26,13 +28,14 @@ describe('tournament game setup: two ways to deal, one way to start (owner, 2026
   it('one reason on top disables both ways while another game is running', () => {
     render(<TournamentGameSetup {...props({ isAnotherGameActive: true, activeGameNumber: 2 })} />);
     expect(screen.getByTestId('role-deal-blocked').textContent).toContain('игру №2');
-    expect((screen.getByTestId('tournament-setup-virtual-deal') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId('tournament-setup-physical-deal') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('tournament-start-game') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId('tournament-setup-virtual-deal')).toBeNull();
   });
 
   it('a physical deal saves the roles and starts the game at once', async () => {
     const p = props();
     render(<TournamentGameSetup {...p} />);
+    fireEvent.click(screen.getByTestId('tournament-start-game'));
     fireEvent.click(screen.getByTestId('tournament-setup-physical-deal'));
     fireEvent.click(screen.getByText('КАРТЫ-ГОТОВО'));
     await waitFor(() => expect(p.onGameStarted).toHaveBeenCalledWith('g1'));
@@ -46,6 +49,7 @@ describe('tournament game setup: two ways to deal, one way to start (owner, 2026
     startTournamentGame.mockRejectedValueOnce(new Error('Сервер недоступен'));
     const p = props();
     render(<TournamentGameSetup {...p} />);
+    fireEvent.click(screen.getByTestId('tournament-start-game'));
     fireEvent.click(screen.getByTestId('tournament-setup-physical-deal'));
     fireEvent.click(screen.getByText('КАРТЫ-ГОТОВО'));
     expect(await screen.findByTestId('role-deal-unstarted')).toBeTruthy();

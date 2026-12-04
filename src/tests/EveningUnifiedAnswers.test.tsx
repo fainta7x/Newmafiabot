@@ -38,11 +38,14 @@ describe('one organizer response and delivery worklist', () => {
     const { fetcher } = setup();
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
     const failed = await screen.findByTestId('evening-answer-row-p-failed');
+    expect(screen.queryByTestId('audience-explainer')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Все$/ }));
     expect(within(failed).getByText('Нет ответа')).toBeDefined();
     expect(within(failed).getByText('Анонс не доставлен')).toBeDefined();
     expect(within(failed).getByText('Причина: Бот заблокирован')).toBeDefined();
     expect(within(failed).getByRole('link', { name: 'Написать Не доставлено Ирина' }).getAttribute('href')).toBe('https://t.me/irina');
-    expect(screen.getAllByText('Ответы игроков')).toHaveLength(1);
+    expect(screen.getAllByText('Участники вечера')).toHaveLength(1);
     expect(screen.queryByText('Написать игрокам лично')).toBeNull();
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/announcement-overview'))).toHaveLength(1);
 
@@ -84,9 +87,10 @@ describe('one organizer response and delivery worklist', () => {
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Все$/ }));
     const guest = await screen.findByTestId('evening-answer-row-guest:g1');
+    fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
     expect(within(guest).getByText('Идёт')).toBeDefined();
     expect(within(guest).getByText('Гость · записан организатором')).toBeDefined();
-    expect(within(guest).getByText(/Игры: 1 /)).toBeDefined();
+    expect(within(guest).getByText(/План игр: 1 /)).toBeDefined();
     expect(within(guest).getByRole('link', { name: 'Написать Екатерина' }).getAttribute('href')).toBe('https://vk.com/kitten64');
     expect(screen.getByTestId('evening-answer-row-guest:g2')).toBeDefined();
     expect(within(guest).queryByRole('button', { name: /Игры/ })).toBeNull();
@@ -95,6 +99,7 @@ describe('one organizer response and delivery worklist', () => {
   it('explains who is in the list and why the announcement is not sent yet', async () => {
     setup();
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
     const explainer = await screen.findByTestId('audience-explainer');
     expect(explainer.textContent).toContain('не только записавшиеся');
     expect(explainer.textContent).toContain('у 1: личная рассылка до них ещё не дошла');
@@ -109,6 +114,8 @@ describe('one organizer response and delivery worklist', () => {
         participants: [],
       } as any);
       render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /Все$/ }));
       const explainer = await screen.findByTestId('audience-explainer');
       expect(explainer.textContent).toContain('Анонс отправится сам сегодня в 19:00 МСК');
       fireEvent.click(screen.getByRole('button', { name: /Не отправлено/ }));
@@ -154,6 +161,7 @@ describe('one organizer response and delivery worklist', () => {
     const { update } = setup();
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
     await screen.findByTestId('evening-answer-row-p-failed');
+    fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Любая' }));
     fireEvent.click(screen.getByRole('button', { name: /Все$/ }));
     const row = await screen.findByTestId('evening-answer-row-p-going');
@@ -172,6 +180,8 @@ describe('one organizer response and delivery worklist', () => {
     const { update } = setup();
     render(<EveningParticipantsView eveningId="evening-1" onBack={vi.fn()} />);
     await screen.findByTestId('evening-answer-row-p-failed');
+    fireEvent.click(screen.getByRole('button', { name: /Доставка приглашений/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^\d+ Нет ответа$/ }));
     expect(screen.queryByRole('button', { name: /Нужен ответ/ })).toBeNull();
     expect(screen.queryByTestId('evening-answer-row-p-thinking')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Думают$/ }));

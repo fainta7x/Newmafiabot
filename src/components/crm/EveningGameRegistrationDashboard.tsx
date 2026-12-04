@@ -77,7 +77,7 @@ const slotTime = (value: string) => new Date(value).toLocaleTimeString('ru-RU', 
 
 const isPresent = (row: Row) => row.participant?.attendance_status === 'attended' && !row.participant?.left_at;
 const isExpected = (row: Row) => row.state === 'games' && Boolean(row.participant && (row.participant.attendance_status || 'pending') === 'pending');
-const isWorking = (row: Row) => Boolean(row.participant && (row.state === 'games' || row.state === 'unknown' || row.participant.attendance_status !== 'pending'));
+const isWorking = (row: Row) => Boolean(row.participant && (row.state === 'games' || row.state === 'unknown' || (row.participant.attendance_status || 'pending') !== 'pending'));
 const attendanceLabel = (row: Row) => row.participant?.attendance_status === 'no_show' ? 'Не пришёл' : row.participant?.attendance_status === 'attended' ? (row.participant.left_at ? 'Ушёл' : 'На месте') : 'Явка не отмечена';
 
 export default function EveningGameRegistrationDashboard({ eveningId, refreshKey = 0, active = true, onChanged, unified = false, onOpenPlayerCard, onEditGuest }: { eveningId: string; refreshKey?: number; active?: boolean; onChanged?: () => void; unified?: boolean; onOpenPlayerCard?: (id: string) => void; onEditGuest?: (participant: EveningParticipant) => void }) {

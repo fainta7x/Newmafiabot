@@ -1,5 +1,5 @@
 import { organizerHeaders } from './organizerAuth.ts';
-import type { EveningResponseStatus, EveningAttendanceFact } from './eveningResponse.ts';
+import type { EveningAttendanceFact } from './eveningResponse.ts';
 import type { GameExitType, RemovalReason } from '../shared/gameExit.ts';
 import { clearScreenCache } from './screenCache.ts';
 
@@ -364,7 +364,6 @@ export interface EveningParticipant {
   lifecycle_status: string;
   elo: number;
   registration_status: EveningRegistrationStatus;
-  response_status?: EveningResponseStatus;
   attendance_fact?: EveningAttendanceFact;
   attendance_status: 'pending' | 'attended' | 'no_show';
   arrival_status: 'unknown' | 'on_time' | 'late';

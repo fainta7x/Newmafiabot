@@ -254,7 +254,11 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
   const guests = eveningPeople.filter((person) => person.is_guest);
   const regularForecast = normalizeEveningFormat(evening.format) === 'CASUAL' && isOpenEvening(evening);
   // Historical registration remains visible. In the live forecast a confirmed absence or departure is not a playing seat.
-  const activeForecastCondition = regularForecast ? "AND COALESCE(ep.attendance_status,'pending') <> 'no_show' AND ep.left_at IS NULL" : '';
+  const activeForecastCondition = regularForecast ? "AND COALESCE(ep.attendance_status,'pending') <> 'no_show'" : '';
+  // The canonical people loader tolerates legacy databases without left_at.
+  const departedPlayerIds = new Set(regularForecast
+    ? eveningPeople.filter(person => !person.is_guest && person.left_at).map(person => String(person.player_id))
+    : []);
   const exactResponseCondition = regularForecast ? "(ep.response_status IN ('going','late') OR ep.attendance_status='attended')" : "ep.response_status IN ('going','late')";
   const own = playerId
     ? await db.get<any>('SELECT id FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1', [eveningId, playerId])
@@ -288,7 +292,7 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
   // without slot registrations. Treat those players as registered for every
   // game until they choose an exact slot plan, so public announcements do not
   // show 0 after a successful whole-evening registration.
-  const legacyWholeEveningRows = await db.all<any>(
+  const legacyRows = await db.all<any>(
     `SELECT ep.id AS participant_id, p.id, p.nickname
        FROM evening_participants ep
        JOIN players p ON p.id = ep.player_id
@@ -307,8 +311,10 @@ export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string
       ORDER BY p.nickname COLLATE NOCASE`,
     [eveningId, eveningId],
   );
+  const legacyWholeEveningRows = legacyRows.filter(person => !departedPlayerIds.has(String(person.id)));
   const peopleBySlot = new Map<string, Array<{ id: string; nickname: string; whole_evening?: boolean; is_guest?: boolean; is_judge?: boolean }>>();
   for (const person of peopleRows) {
+    if (departedPlayerIds.has(String(person.id))) continue;
     const slotId = String(person.slot_id);
     const group = peopleBySlot.get(slotId) || [];
     group.push({ id: String(person.id), nickname: String(person.nickname || 'Игрок') });

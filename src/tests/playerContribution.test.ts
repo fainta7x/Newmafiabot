@@ -563,3 +563,55 @@ describe('the opinion of a red voted out counts like a death protocol', () => {
     expect(black.items.some((item) => item.kind === 'not_named')).toBe(false);
   });
 });
+
+
+describe('double vote Elo at nine on sheriff/don reveals (owner, 2026-12-04)', () => {
+  const roles = ['sheriff', 'citizen', 'citizen', 'citizen', 'citizen', 'citizen', 'citizen', 'mafia', 'mafia', 'don'];
+  const run = (target: number, out: number, options: { reveal?: boolean; late?: boolean; eight?: boolean; split?: boolean; omitDon?: boolean } = {}) => {
+    let seq = 0;
+    const ev = (round: number, phase: string, kind: string, data = {}) => ({ seq: ++seq, at: 'x', round, phase, kind, ...data });
+    const round = options.eight ? 3 : 2;
+    const events = [
+      ev(1, 'zero_night', 'game_start'),
+      ev(1, 'night', 'exit', { seat: 7, value: 'killed' }),
+      ...(options.eight ? [ev(2, 'night', 'exit', { seat: 6, value: 'killed' })] : []),
+      ...(options.reveal === false || options.late ? [] : [ev(round, 'day', 'reveal', { seat: 10 })]),
+      ev(round, 'day_voting', 'nomination', { seat: 1, by: 3 }),
+      ...(options.omitDon ? [] : [ev(round, 'day_voting', 'nomination', { seat: 10, by: 4 })]),
+      ...(out !== 1 && out !== 10 ? [ev(round, 'day_voting', 'nomination', { seat: out, by: 5 })] : []),
+      ev(round, 'day_voting', 'vote', { seat: 2, target }),
+      ev(round, 'day_voting', 'vote_round_result', { value: '1:single_eliminated' }),
+      ev(round, 'day_voting', 'exit', { seat: out, value: 'voted_day' }),
+      ...(options.late ? [ev(round + 1, 'day', 'reveal', { seat: 10 })] : []),
+      ev(round + 1, 'night', 'game_end', { value: 'red' }),
+    ];
+    const player_results = roles.map((role, i) => seat(i + 1, role));
+    const protocol = { winner_team: 'red', events, votes: [{ round_number: 1, day_number: round - 1, no_scoring: options.split === true, eliminated_seats: [out] }] };
+    return gameContribution({ protocol, player_results }).find((item) => item.seat === 2)!;
+  };
+  const points = (target: number, out: number, options = {}) => {
+    const item = run(target, out, options).items.find((item) => item.kind === 'found_black' || item.kind === 'vote_red');
+    return item ? Math.round(item.points * 40) : undefined;
+  };
+  it('doubles the normal vote reward and penalty, including the existing elimination weight', () => {
+    expect(points(10, 10)).toBe(16);
+    expect(points(10, 1)).toBe(8);
+    expect(points(1, 10)).toBe(-8);
+    expect(points(1, 1)).toBe(-16);
+  });
+  it('leaves ordinary votes and other circles unchanged', () => {
+    expect(points(3, 10)).toBe(-4);
+    expect(points(10, 10, { reveal: false })).toBe(8);
+    expect(points(10, 10, { late: true })).toBe(8);
+    expect(points(1, 1, { omitDon: true })).toBe(-8);
+    expect(points(10, 10, { eight: true })).toBe(8);
+    expect(points(10, 10, { split: true })).toBeUndefined();
+  });
+  it('explains the factor without treating it as another find', () => {
+    const good = run(10, 10);
+    expect(good.items.filter((item) => item.kind === 'found_black')).toHaveLength(1);
+    expect(contributionBreakdown(good.role, good.items).some((line) => line.includes('×2') && line.includes('+16'))).toBe(true);
+    const bad = run(1, 1);
+    expect(contributionBreakdown(bad.role, bad.items).some((line) => line.includes('×2 за вскрытие') && line.includes('−16'))).toBe(true);
+  });
+});

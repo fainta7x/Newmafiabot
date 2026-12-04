@@ -82,7 +82,7 @@ export async function planEveningTimeRemap(
     const old=oldById.get(seat.slot_id);
     const key=seat.player_id+':'+seat.slot_id;
     const slotId=seatTargets.has(key) ? seatTargets.get(key) : (old && mapTime(old.starts_at)?.id);
-    if (!slotId) fail('При переносе не остаётся подходящей игры для забронированного места. Сначала согласуйте рассадку.');
+    if (!slotId) throw Object.assign(new Error('При переносе не остаётся подходящей игры для забронированного места. Сначала согласуйте рассадку.'),{statusCode:409});
     const place=slotId+':'+seat.table_id+':'+seat.seat_number, player=slotId+':'+seat.player_id;
     if (occupied.has(place)||assigned.has(player)) fail('При переносе пересекаются забронированные места. Сначала согласуйте рассадку.');
     occupied.add(place); assigned.add(player); remappedSeats.push({...seat,slot_id:slotId});

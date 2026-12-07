@@ -101,6 +101,16 @@
 }
 
 @media (min-width: 1024px) {
+  /* The global base CSS fixes #root to 100% and overflow-x:hidden,
+     implicitly making it a vertical scroll container. For desktop evenings
+     only, let the real document own scrolling and its existing scroll-padding. */
+  html:has(.player-cabinet-shell > [data-testid="player-evenings-hub"]),
+  body:has(.player-cabinet-shell > [data-testid="player-evenings-hub"]),
+  #root:has(.player-cabinet-shell > [data-testid="player-evenings-hub"]) {
+    height: auto;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
   /* The evenings page uses document scrolling; preserve clearance below
      its last focus target even when the list is very short. */
   .player-cabinet-shell [data-testid="player-evenings-hub"] { padding-bottom: 12px; }

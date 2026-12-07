@@ -35,6 +35,7 @@ export default function PlayerClocktower({ initialRoomId = null, onExit, onOpenR
 }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -45,19 +46,19 @@ export default function PlayerClocktower({ initialRoomId = null, onExit, onOpenR
     const data = await request('/api/player/clocktower/rooms', 'GET');
     if (!Array.isArray(data?.rooms)) throw new Error('Не удалось подтвердить доступность комнат.');
     setRooms(data.rooms);
-    setError(null);
+    setLoadError(null);
   }, []);
 
   useEffect(() => {
-    void load().catch((e: Error) => setError(e.message));
-    const timer = window.setInterval(() => void load().catch((e: Error) => setError(e.message)), 10_000);
+    void load().catch((e: Error) => setLoadError(e.message));
+    const timer = window.setInterval(() => void load().catch((e: Error) => setLoadError(e.message)), 10_000);
     return () => window.clearInterval(timer);
   }, [load]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
-    try { await work(); await load(); } catch (e: any) { setError(e?.message || 'Не получилось.'); } finally { setBusy(false); }
+    try { await work(); await load().catch((e: Error) => setLoadError(e.message)); } catch (e: any) { setError(e?.message || 'Не получилось.'); } finally { setBusy(false); }
   };
 
   const current = initialRoomId ? rooms?.find((room) => room.id === initialRoomId) || null : null;
@@ -129,9 +130,10 @@ export default function PlayerClocktower({ initialRoomId = null, onExit, onOpenR
           <button type="button" data-testid="clocktower-rules" onClick={onOpenRules} className="mt-3 min-h-10 rounded-xl border border-white/15 px-3 text-sm text-white/80">Правила и роли →</button>
         </section>
 
-        {error ? <div role="alert" className="rounded-2xl bg-rose-400/15 p-3 text-sm text-rose-100"><p>Комнаты сейчас недоступны. {error}</p><button type="button" onClick={() => void load().catch((e: Error) => setError(e.message))} className="ds-focus-ring mt-2 min-h-11 rounded-xl border border-white/15 px-3">Повторить загрузку</button></div> : null}
+        {error ? <div role="alert" className="rounded-2xl bg-rose-400/15 p-3 text-sm text-rose-100">{error}</div> : null}
+        {loadError ? <div role="alert" className="rounded-2xl bg-rose-400/15 p-3 text-sm text-rose-100"><p>Комнаты сейчас недоступны. {loadError}</p><button type="button" onClick={() => void load().catch((e: Error) => setLoadError(e.message))} className="ds-focus-ring mt-2 min-h-11 rounded-xl border border-white/15 px-3">Повторить загрузку</button></div> : null}
 
-        {rooms === null ? (!error && <p role="status" className="p-4 text-center text-sm text-white/55">Проверяем доступность настольных встреч…</p>) : error ? null : <>
+        {rooms === null ? (!loadError && <p role="status" className="p-4 text-center text-sm text-white/55">Проверяем доступность настольных встреч…</p>) : loadError ? null : <>
         <p className="text-xs text-white/60">Комнаты для организации настольных встреч (не онлайн-игра).</p>
         {current ? roomCard(current, true) : initialRoomId && rooms ? (
           <div className="rounded-2xl border border-dashed border-white/15 p-4 text-center text-sm text-white/50">Эта комната закрыта или её уже нет.</div>

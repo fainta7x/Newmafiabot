@@ -93,7 +93,9 @@ for(const[width,height]of [[360,640],[390,844],[1366,768],[1440,900],[1920,889],
     await page.keyboard.press('Enter');
     const full=page.getByRole('button',{name:'Открыть полный протокол ›',exact:true});
     await expect(full).toBeVisible();
-    await expect(page.getByText('Игра №'+number,{exact:true})).toBeVisible();
+    const spotlight=page.locator('section').filter({has:full});
+    await expect(spotlight).toHaveCount(1);
+    await expect(spotlight.getByText('Игра №'+number,{exact:true})).toBeVisible();
     await full.focus();await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp('/player/games/'+encodeURIComponent(key)+'$'));
     await expect(page.getByTestId('game-score-sheet')).toContainText('Итоговый бланк · №'+number);

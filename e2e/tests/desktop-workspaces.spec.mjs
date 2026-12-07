@@ -165,9 +165,18 @@ for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
     await open('/player/club/games');
     const tower=page.getByTestId('player-club-clocktower');
     await expect(tower).toBeVisible();
+    // The catalog card is below the fold on mobile. Capture the actual card,
+    // not an unrelated screenshot of the first three games.
+    await tower.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
     await shot('clocktower-catalog');
     if(!progressBaseline)await expect(tower).toContainText('Анонс · онлайн-игра пока недоступна');
-    await tower.focus();await page.keyboard.press('Enter');
+    await tower.focus();
+    if(!progressBaseline){
+      const [c,h,n]=await Promise.all([tower.boundingBox(),page.getByTestId('player-top-bar').boundingBox(),page.getByTestId('player-bottom-nav').boundingBox()]);
+      expect(c.y).toBeGreaterThanOrEqual(h.y+h.height-1);
+      expect(c.y+c.height).toBeLessThanOrEqual(n.y+1);
+    }
+    await page.keyboard.press('Enter');
     const screen=page.getByTestId('player-clocktower');
     await expect(screen.getByRole('alert')).toBeVisible();
     await shot('clocktower');
@@ -175,6 +184,10 @@ for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
       await expect(screen).toContainText('В приложении пока нет онлайн-игры');
       await expect(screen.getByTestId('clocktower-create')).toHaveCount(0);
       await expect(screen.getByTestId('clocktower-rules')).toBeVisible();
+      const title=screen.locator('header').getByText('Кровь на часовой башне',{exact:true});
+      const [heading,bar]=await Promise.all([title.boundingBox(),screen.locator('header').boundingBox()]);
+      expect(heading.y).toBeGreaterThanOrEqual(bar.y);
+      expect(heading.y+heading.height).toBeLessThanOrEqual(bar.y+bar.height);
       await noOverflow();
       await page.goto('/e2e/player-cabinet.html?progressUxFixture=1&roomsAvailable=1&route=%2Fplayer%2Fclocktower');
       await expect(page.getByTestId('clocktower-create')).toBeVisible();

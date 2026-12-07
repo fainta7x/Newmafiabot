@@ -72,9 +72,9 @@ export default function PlayerClocktower({ initialRoomId = null, onExit, onOpenR
 
   const header = (
     <header className="fixed inset-x-0 top-0 z-50 flex h-14 items-center justify-between border-b border-white/10 bg-[#0b0a12]/95 px-3 backdrop-blur">
-      <button type="button" data-testid="clocktower-back" onClick={() => (current ? onOpenRoom?.(null) : onExit?.())} className="min-h-10 rounded-xl border border-white/10 px-3 text-sm text-white/70">← {current ? 'К комнатам' : 'В приложение'}</button>
-      <div className="text-center"><div className="text-sm font-semibold">Кровь на часовой башне</div><div className="text-[9px] uppercase tracking-[.2em] text-rose-200/50">Анонс · онлайн-игра пока недоступна</div></div>
-      <span className="w-[106px]" />
+      <button type="button" data-testid="clocktower-back" onClick={() => (current ? onOpenRoom?.(null) : onExit?.())} className="ds-focus-ring min-h-11 shrink-0 rounded-xl border border-white/10 px-2 text-xs text-white/70 sm:px-3 sm:text-sm">← {current ? 'К комнатам' : 'В приложение'}</button>
+      <div className="min-w-0 flex-1 text-center"><div className="text-xs font-semibold leading-4 sm:text-sm">Кровь на часовой башне</div><div className="text-[9px] uppercase leading-3 tracking-[.12em] text-rose-200/65">Анонс</div></div>
+      <span aria-hidden="true" className="w-6 shrink-0 sm:w-[106px]" />
     </header>
   );
 

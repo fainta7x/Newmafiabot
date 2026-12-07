@@ -45,3 +45,58 @@ for(const[width,height]of [[360,640],[390,844],[1366,768],[1440,900]])test(`Resu
   await page.getByRole('button',{name:'Показать места 6–10',exact:true}).click();
   await expect(page.getByText('Показаны места 1–10. Участников в сезоне: 21.',{exact:true})).toBeVisible();await check('current-season-more');
 });
+
+
+// Reproduce identical match rows opening different existing protocol keys.
+// All fixtures are synthetic; no production requests or contact information.
+const historyBaseline=process.env.PLAYER_HISTORY_BASELINE==='1';
+for(const[width,height]of [[360,640],[390,844],[1366,768],[1440,900],[1920,889],[1920,1089]]) test(`${historyBaseline?'baseline match numbers':'distinct match numbers'} at ${width}x${height}`,async({page},info)=>{
+  await page.setViewportSize({width,height});
+  const go=()=>page.goto('/e2e/player-cabinet.html?root=1&historyMatchFixture=1&route='+encodeURIComponent('/player/club/history'));
+  await go();
+  const matches=page.getByRole('button',{name:/Игровой вечер — 4 декабря/});
+  await expect(matches).toHaveCount(2);
+  const first=matches.nth(0),second=matches.nth(1);
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await first.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+  await page.screenshot({path:info.outputPath(`recent-matches-${historyBaseline?'before':'after'}-${width}x${height}.png`),animations:'disabled'});
+  if(historyBaseline)return;
+  await expect(first).toContainText('Игра №51');
+  await expect(second).toContainText('Игра №50');
+  await expect(first).toHaveAccessibleName(/Игра №51.*Игровой вечер/);
+  await expect(second).toHaveAccessibleName(/Игра №50.*Игровой вечер/);
+  const region=page.getByRole('region',{name:'Последние матчи'});
+  const rows=region.getByRole('button');
+  await expect(rows).toHaveCount(5);
+  for(const row of await rows.all()){
+    const geometry=await row.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      const clipped=[...el.querySelectorAll('div,span')].some(n=>n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1);
+      return {left:r.left,right:r.right,width:innerWidth,clipped};
+    });
+    expect(geometry.left).toBeGreaterThanOrEqual(0);
+    expect(geometry.right).toBeLessThanOrEqual(geometry.width);
+    expect(geometry.clipped).toBe(false);
+  }
+  for(const row of (await rows.all()).slice(2)){
+    await expect(row).not.toContainText('Игра №');
+    await expect(row).not.toHaveAccessibleName(/Игра №/);
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  for(const[index,number,key]of [[0,51,'club:synthetic-match-a'],[1,50,'club:synthetic-match-b']]){
+    if(index)await go();
+    // Tab traverses the actual adjacent native buttons in list order.
+    await matches.nth(0).focus();
+    await page.keyboard.press('Tab');
+    await expect(matches.nth(1)).toBeFocused();
+    if(index===0){await page.keyboard.press('Shift+Tab');await expect(matches.nth(0)).toBeFocused();}
+    await page.keyboard.press('Enter');
+    const full=page.getByRole('button',{name:'Открыть полный протокол ›',exact:true});
+    await expect(full).toBeVisible();
+    await expect(page.getByText('Игра №'+number,{exact:true})).toBeVisible();
+    await full.focus();await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp('/player/games/'+encodeURIComponent(key)+'$'));
+    await expect(page.getByTestId('game-score-sheet')).toContainText('Итоговый бланк · №'+number);
+    await page.screenshot({path:info.outputPath(`protocol-${number}-${width}x${height}.png`),animations:'disabled'});
+  }
+});

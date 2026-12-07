@@ -12,7 +12,7 @@ type StoryGame = {
   event_id: string;
   title: string;
   played_at: string;
-  game_number: number;
+  game_number?: number | null;
   winner_team: 'red' | 'black';
   players: Array<{ player_id: string; nickname: string; seat_number: number }>;
 };
@@ -196,7 +196,27 @@ export default function PlayerStoriesPanel({viewerId=''}:{viewerId?:string}) {
       <div className="mt-4"><div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/30">Как шёл вечер</div><div className="mt-2 space-y-1.5">{selectedEvening.timeline.map((item) => <button key={item.game_key} type="button" onClick={() => setSelectedGameKey(item.game_key)} className="flex w-full items-center gap-3 rounded-xl bg-black/20 px-3 py-2 text-left"><div className={`h-2 w-2 shrink-0 rounded-full ${item.winner_team === 'red' ? 'bg-rose-400' : 'bg-white/70'}`} /><div className="min-w-0 flex-1"><div className="text-[11px] font-medium">Игра {item.local_number} · победа {winnerText(item.winner_team).toLocaleLowerCase('ru-RU')}</div><div className="text-[11px] text-white/25">{timeText(item.played_at)}</div></div><div className="shrink-0 text-xs font-black tabular-nums"><span className="text-rose-300">{item.score_after.red}</span><span className="mx-1 text-white/20">:</span><span>{item.score_after.black}</span></div></button>)}</div></div>
     </div>}
 
-    <div className="mt-4"><div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/35">Последние матчи</div><div className="mt-2 space-y-1.5">{data.recent_games.slice(0, 5).map((game) => <button key={game.game_key} type="button" onClick={() => setSelectedGameKey(game.game_key)} className="flex w-full items-center gap-3 rounded-2xl border border-white/[0.04] bg-white/[0.03] p-3 text-left"><div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-lg ${game.winner_team === 'red' ? 'bg-rose-400/10' : 'bg-white/[0.06]'}`}>{game.winner_team === 'red' ? '🔴' : '⚫'}</div><div className="min-w-0 flex-1"><div className="truncate text-xs font-semibold">{game.title}</div><div className="mt-0.5 text-[11px] text-white/30">{dateText(game.played_at)} · {winnerText(game.winner_team)} · {countPlayers(game.players.length)}</div></div><span className="text-sm text-white/25">›</span></button>)}</div></div>
+    <section className="mt-4" aria-labelledby="recent-matches-title">
+      <h2 id="recent-matches-title" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/35">Последние матчи</h2>
+      <div className="mt-2 space-y-1.5">
+        {data.recent_games.slice(0, 5).map((game) => {
+          // Existing canonical game number, not the index in this list or the evening timeline.
+          const number = typeof game.game_number === 'number' && Number.isSafeInteger(game.game_number) && game.game_number > 0
+            ? `Игра №${game.game_number}` : null;
+          const metadata = [dateText(game.played_at), winnerText(game.winner_team), countPlayers(game.players.length)].filter(Boolean).join(' · ');
+          return <button key={game.game_key} type="button" onClick={() => setSelectedGameKey(game.game_key)}
+            aria-label={['Открыть матч', number, game.title, metadata].filter(Boolean).join(' · ')}
+            className="ds-focus-ring flex min-h-11 w-full items-center gap-3 rounded-2xl border border-white/[0.04] bg-white/[0.03] p-3 text-left">
+            <div aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-lg ${game.winner_team === 'red' ? 'bg-rose-400/10' : 'bg-white/[0.06]'}`}>{game.winner_team === 'red' ? '🔴' : '⚫'}</div>
+            <div className="min-w-0 flex-1">
+              <div className="break-words text-xs font-semibold">{number && <span className="mr-1.5 inline-block whitespace-nowrap text-white/95">{number}</span>}{game.title}</div>
+              <div className="mt-0.5 break-words text-[11px] text-white/45">{metadata}</div>
+            </div>
+            <span aria-hidden="true" className="shrink-0 text-sm text-white/25">›</span>
+          </button>;
+        })}
+      </div>
+    </section>
 
     {selectedGameKey && <MatchSpotlight gameKey={selectedGameKey} onClose={() => setSelectedGameKey(null)} />}
   </>;

@@ -57,29 +57,3 @@ jobs:
           name: player-history-match-before-after
           path: e2e/preview-results
           retention-days: 14
-
-  runtime-revision-readonly:
-    name: Temporary public runtime revision read (no deploy)
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      contents: read
-    steps:
-      - name: Read public runtime revision only
-        shell: bash
-        run: |
-          set -u
-          for origin in https://app.2lamafia.ru https://2la-noire-chagina7x.waw0.amvera.tech; do
-            response=$(mktemp)
-            if code=$(curl --silent --show-error --max-time 15 --output "$response" --write-out '%{http_code}' "$origin/api/health/runtime"); then
-              echo "runtime_origin=$origin http_status=$code"
-              if jq -e 'type == "object" and (.build | type == "object")' "$response" >/dev/null 2>&1; then
-                jq -c '{status: .status, build: {sha: .build.sha, source: .build.source}}' "$response"
-                rm -f "$response"
-                break
-              fi
-            else
-              echo "runtime_origin=$origin read_unavailable"
-            fi
-            rm -f "$response"
-          done

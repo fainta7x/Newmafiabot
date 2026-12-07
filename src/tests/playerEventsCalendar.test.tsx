@@ -215,3 +215,26 @@ describe('PlayerEventsCalendar with a poker tournament', () => {
     await waitFor(() => expect(calls.some((call) => call.startsWith('POST') && call.endsWith('/ptr_1/register'))).toBe(true));
   });
 });
+
+// Regression: an old still-open evening is not a future date, and remains
+// accessible via the calendar when its live overview owns the list entry.
+describe('upcoming date presentation', () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  it('uses the future event for Ближайшее and separates the live evening', async () => {
+    const old = { ...event, id: 'old-live', title: 'Незакрытый вечер', starts_at: new Date(Date.now() - 3 * 86400000).toISOString(), status: 'published' };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ events: [old, event] }) } as Response);
+    const { rerender } = render(<PlayerEventsCalendar liveEveningId={old.id} />);
+    expect((await screen.findByTestId('player-nearest-event')).textContent).toContain(event.title);
+    expect(screen.queryByRole('button', { name: /Незакрытый вечер/ })).toBeNull();
+    rerender(<PlayerEventsCalendar />);
+    expect(await screen.findByRole('button', { name: /Незакрытый вечер/ })).toBeTruthy();
+    expect(screen.getByText('Более ранние даты')).toBeTruthy();
+    expect(screen.getByTestId('player-nearest-event').textContent).toContain(event.title);
+  });
+  it('never promotes an old date when no future event exists', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ events: [{ ...event, starts_at: new Date(Date.now() - 86400000).toISOString() }] }) } as Response);
+    render(<PlayerEventsCalendar />);
+    expect(await screen.findByRole('button', { name: /Пятничная игра/ })).toBeTruthy();
+    expect(screen.queryByTestId('player-nearest-event')).toBeNull();
+  });
+});

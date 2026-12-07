@@ -91,6 +91,27 @@ jobs:
           name: ui-preview-site
           path: temp/ui-preview
           retention-days: 14
+      - name: Capture player desktop baseline (same synthetic fixture, exact PR base)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.shard == 1 && (steps.mobile.outcome == 'success' || steps.mobile.outcome == 'failure') }}
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only "$PR_BASE_SHA" HEAD)
+          if ! grep -Fxq 'src/components/player/PlayerEveningLiveOverview.tsx' <<< "$changed" || ! grep -Fxq 'e2e/tests/cabinet-desktop-layout.spec.mjs' <<< "$changed"; then
+            exit 0
+          fi
+          baseline="$RUNNER_TEMP/player-cabinet-before"
+          git worktree add --detach "$baseline" "$PR_BASE_SHA"
+          trap 'git worktree remove --force "$baseline"' EXIT
+          cp e2e/player-cabinet-harness.tsx "$baseline/e2e/player-cabinet-harness.tsx"
+          cp e2e/tests/cabinet-desktop-layout.spec.mjs "$baseline/e2e/tests/cabinet-desktop-layout.spec.mjs"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          ln -s "$GITHUB_WORKSPACE/e2e/node_modules" "$baseline/e2e/node_modules"
+          (cd "$baseline" && node scripts/buildUiPreview.mjs)
+          (cd "$baseline/e2e" && PLAYER_DESKTOP_BASELINE=1 npx playwright test --config playwright-preview.config.mjs --grep 'baseline stale live evening')
+          mkdir -p e2e/preview-results/baseline
+          cp -R "$baseline/e2e/preview-results/." e2e/preview-results/baseline/
       - name: Save mobile screenshots
         if: always() && steps.scope.outputs.preview_skip == 'false' && (steps.scope.outputs.mode == 'full' || matrix.shard == 1)
         uses: actions/upload-artifact@v4

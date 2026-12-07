@@ -154,9 +154,30 @@ for (const [width, height] of [[390, 713], [1366, 768], [1920, 889], [1920, 1080
       expect(card.y).toBeGreaterThan(header.y + header.height);
       expect(card.y + 48).toBeLessThan(footer.y);
       await nearest.focus();
-      const focused = await nearest.boundingBox();
-      expect(focused.y).toBeGreaterThan(header.y + header.height - 1);
-      expect(focused.y + focused.height).toBeLessThanOrEqual(footer.y + 1);
+      const assertFocusClear = async () => {
+        await expect(nearest).toBeFocused();
+        const focused = await nearest.boundingBox();
+        expect(focused.y).toBeGreaterThan(header.y + header.height - 1);
+        expect(focused.y + focused.height).toBeLessThanOrEqual(footer.y + 1);
+      };
+      await assertFocusClear();
+      // Real sequential keyboard navigation must meet the same bounds, in
+      // both directions, starting with the card at its original scroll offset.
+      const documentScroller = await nearest.evaluate(el => {
+        for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+          if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return false;
+        }
+        return document.scrollingElement === document.documentElement || document.scrollingElement === document.body;
+      });
+      expect(documentScroller).toBe(true);
+      await page.getByRole('button', { name: /Формат:/ }).focus();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.keyboard.press('Tab');
+      await assertFocusClear();
+      await page.keyboard.press('Tab');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.keyboard.press('Shift+Tab');
+      await assertFocusClear();
     } else {
       expect((await nav.boundingBox()).width).toBe(width);
     }

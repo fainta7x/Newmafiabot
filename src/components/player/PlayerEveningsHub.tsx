@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FocusEvent } from 'react';
 import type { PlayerMeResponse } from '../../types/player.ts';
 import { playerPathForSection } from '../../lib/appNavigation.ts';
 import { SegmentedControl } from '../ui/SegmentedControl.tsx';
@@ -43,8 +43,25 @@ export default function PlayerEveningsHub({
     window.history.replaceState({ ...window.history.state, gameReturn: returnPath }, '', window.location.pathname);
   };
 
+  // Native focus scrolling checks the viewport, not the fixed cabinet chrome.
+  // scrollIntoView uses the actual scrolling ancestor(s), including the document
+  // on the calendar page, rather than assuming this hub itself scrolls.
+  const keepFocusVisible = (event: FocusEvent<HTMLDivElement>) => {
+    if (!window.matchMedia('(min-width: 1024px)').matches) return;
+    if (!(event.target instanceof HTMLElement)) return;
+    const target = event.target;
+    const shell = event.currentTarget.closest('.player-cabinet-shell');
+    const header = shell?.querySelector('[data-testid="player-top-bar"]')?.getBoundingClientRect();
+    const footer = shell?.querySelector('[data-testid="player-bottom-nav"]')?.getBoundingClientRect();
+    if (!header || !footer) return;
+    const bounds = target.getBoundingClientRect();
+    if (bounds.top < header.bottom + 5 || bounds.bottom > footer.top - 5) {
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    }
+  };
+
   return (
-    <div className="bg-[#090a0d] text-white" data-testid="player-evenings-hub">
+    <div className="bg-[#090a0d] text-white" data-testid="player-evenings-hub" onFocusCapture={keepFocusVisible}>
       <div className="player-workspace mx-auto w-full max-w-5xl px-3 pt-3">
         <header className="px-1 pb-3 pt-1">
           <h1 className="text-2xl font-semibold">Вечера</h1>

@@ -66,8 +66,24 @@
   .player-cabinet-shell .player-workspace-page { padding-inline: 0; min-height: 0; padding-bottom: calc(var(--app-bottom-nav-height, 68px) + var(--tg-content-safe-area-bottom, 0px) + 24px); }
   .player-cabinet-shell .player-workspace { width: 100%; max-width: 1152px; padding-inline: 24px; }
   .player-cabinet-shell .player-payment-content { max-width: none; }
-  .player-cabinet-toolbar { max-width: 1152px; padding-left: 24px; padding-right: 58px; }
-  .player-cabinet-navigation { max-width: 640px; gap: 8px; }
+  .player-cabinet-shell [data-testid="player-top-bar"] {
+    left: max(0px, calc((100% - 1152px) / 2));
+    right: max(0px, calc((100% - 1152px) / 2));
+  }
+  .player-cabinet-toolbar { max-width: 1152px; padding-left: 24px; padding-right: 80px; }
+  .player-cabinet-shell [data-testid="player-notification-trigger"] {
+    right: max(24px, calc((100% - 1152px) / 2 + 24px));
+    top: calc(var(--tg-content-safe-area-top, 0px) + 6px);
+  }
+  .player-cabinet-shell [data-testid="player-bottom-nav"] {
+    left: max(0px, calc((100% - 1152px) / 2)) !important;
+    right: max(0px, calc((100% - 1152px) / 2)) !important;
+  }
+  .player-cabinet-navigation { max-width: 1152px; gap: 8px; padding-inline: 24px; }
+  html:has(.player-cabinet-shell) {
+    scroll-padding-top: calc(var(--app-player-top-bar-height, 56px) + var(--tg-content-safe-area-top, 0px) + 8px);
+    scroll-padding-bottom: calc(var(--app-content-bottom, 68px) + 8px);
+  }
   .player-cabinet-shell [data-testid="profile-completion-reminder"] { width: calc(100% - 48px); max-width: 1104px; }
   .player-cabinet-shell .player-home-layout, .player-cabinet-shell .player-settings-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
   .player-home-layout > *, .player-settings-layout > * { min-width: 0; margin-block: 0; }
@@ -87,7 +103,7 @@
 @media (min-width: 1024px) {
   .player-cabinet-shell .player-event-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
   .player-event-list > * { margin-block: 0; min-width: 0; }
-  .player-event-list > button:first-child { grid-column: 1 / -1; }
+  .player-event-list > [data-testid="player-nearest-event"] { grid-column: 1 / -1; }
   .player-event-calendar > .grid:last-child > div { min-height: 90px; }
   .player-cabinet-shell .player-rating-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(240px, 1fr); gap: 20px; align-items: start; }
   .player-rating-layout > * { margin-block: 0; min-width: 0; }

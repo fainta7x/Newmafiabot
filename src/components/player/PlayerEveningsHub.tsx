@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { PlayerMeResponse } from '../../types/player.ts';
 import { playerPathForSection } from '../../lib/appNavigation.ts';
 import { SegmentedControl } from '../ui/SegmentedControl.tsx';
@@ -33,6 +34,7 @@ export default function PlayerEveningsHub({
   /** A poker tournament in the calendar leads to the poker section. */
   onOpenPoker?: (tableId?: string | null) => void;
 }) {
+  const [liveEveningId, setLiveEveningId] = useState<string | null>(null);
   const openProtocol = (gameKey: string, returnSection: 'events' | 'recaps', eveningId: string) => {
     // Preserve the exact evening as the return destination for browser and Telegram Back.
     const returnPath = playerPathForSection(returnSection, eveningId);
@@ -50,10 +52,10 @@ export default function PlayerEveningsHub({
         <SegmentedControl className="max-w-lg" ariaLabel="Разделы вечеров" value={section} items={TABS} onValueChange={(next) => onOpen(next)} itemClassName="!px-1 text-[13px]" />
       </div>
 
-      {section === 'events' && !target ? <PlayerEveningLiveOverview onOpenGame={(gameKey, eveningId) => openProtocol(gameKey, 'events', eveningId)} onOpenEvening={(id) => onOpen('events', id)} /> : null}
+      {section === 'events' && !target ? <PlayerEveningLiveOverview onLiveEveningChange={setLiveEveningId} onOpenGame={(gameKey, eveningId) => openProtocol(gameKey, 'events', eveningId)} onOpenEvening={(id) => onOpen('events', id)} /> : null}
 
       {section === 'events' ? (
-        <PlayerEventsCalendar embedded initialEventId={target} onEventChange={(eventId) => onOpen('events', eventId)} onOpenGame={(gameKey, eveningId) => openProtocol(gameKey, 'events', eveningId)} onOpenPoker={onOpenPoker} />
+        <PlayerEventsCalendar embedded liveEveningId={liveEveningId} initialEventId={target} onEventChange={(eventId) => onOpen('events', eventId)} onOpenGame={(gameKey, eveningId) => openProtocol(gameKey, 'events', eveningId)} onOpenPoker={onOpenPoker} />
       ) : section === 'recaps' ? (
         <PlayerEveningSummaries initialEveningId={target} onOpenGame={(gameKey, eveningId) => openProtocol(gameKey, 'recaps', eveningId)} onEveningChange={(id) => onOpen('recaps', id)} embedded />
       ) : (

@@ -52,14 +52,16 @@ const paymentData = {
  online_payment_available: false,
  online_payment: { available: false, provider: null, setup_required: true, purposes: [], token_packages: [], campaigns: [], recent_intents: [] },
 };
+const staleLive = new URLSearchParams(location.search).get('scenario') === 'stale-live';
+const oldEvening = { ...calendarEvent, id: 'old-live-evening', title: 'Незакрытый клубный вечер', starts_at: new Date(Date.now() - 3 * 86400000).toISOString() };
 const liveJourney = {
  phase: 'live',
- evening: { ...evening, starts_at: new Date().toISOString(), title: 'Игровой вечер 2LA Noire' },
+ evening: staleLive ? oldEvening : { ...evening, id: 'live-preview-evening', starts_at: new Date().toISOString(), title: 'Игровой вечер 2LA Noire' },
  participation: { response_status: 'going', attendance_status: 'present', state: 'waiting', seat_number: null },
- score: { red: 2, black: 1, completed: 3, total_created: 4 },
+ score: staleLive ? { red: 3, black: 3, completed: 6, total_created: 6 } : { red: 2, black: 1, completed: 3, total_created: 4 },
  present_count: 14,
- current_game: { id: 4, game_key: 'preview-game-4', local_number: 4, global_number: 148, table_name: 'Главный стол', judge_name: 'Кавасаки', created_at: new Date().toISOString(), status: 'draft', winner_team: null, players: Array.from({ length: 10 }, (_, index) => ({ seat_number: index + 1, player_id: `player-${index + 1}`, nickname: ['Насон', 'Камсчастман', 'Кавасаки', 'Пристань', 'Знак', 'Чагин', 'Карагора', 'Дина', 'Гриня', 'Матроскина'][index] })) },
- recent_results: [
+ current_game: staleLive ? null : { id: 4, game_key: 'preview-game-4', local_number: 4, global_number: 148, table_name: 'Главный стол', judge_name: 'Кавасаки', created_at: new Date().toISOString(), status: 'draft', winner_team: null, players: Array.from({ length: 10 }, (_, index) => ({ seat_number: index + 1, player_id: `player-${index + 1}`, nickname: ['Насон', 'Камсчастман', 'Кавасаки', 'Пристань', 'Знак', 'Чагин', 'Карагора', 'Дина', 'Гриня', 'Матроскина'][index] })) },
+ recent_results: staleLive ? Array.from({ length: 6 }, (_, index) => ({ id: index + 1, game_key: `preview-game-${index + 1}`, local_number: index + 1, winner_team: index % 2 ? 'black' : 'red', table_name: 'Главный стол', judge_name: 'Кавасаки', self_played: true, self_won: index % 2 === 0 })) : [
   { id: 3, game_key: 'preview-game-3', local_number: 3, winner_team: 'red', table_name: 'Главный стол', judge_name: 'Кавасаки', self_played: true, self_won: true },
   { id: 2, game_key: 'preview-game-2', local_number: 2, winner_team: 'black', table_name: 'Главный стол', judge_name: 'Кавасаки', self_played: false, self_won: null },
  ],
@@ -142,7 +144,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   case '/api/player/relationships': return json({ content:connectionContentFixture(url.searchParams), club_stories: clubStoriesFixture, rivals: rankingRows.slice(0,3).map(r => ({ ...r, avatar_url: '' })), teammates: rankingRows.slice(3,6).map(r => ({ ...r, avatar_url: '' })), club_duos: { red: [{ a_id: 'p1', b_id: 'p2', a_name: 'Александра с длинным никнеймом', b_name: 'Богданчик', team: 'red', games: 12, wins: 8, win_rate: 67, a_avatar_url: '', b_avatar_url: '' }], black: [] }, club_most_played: { red: [{ a_id: 'p3', b_id: 'p4', a_name: 'Чагин', b_name: 'Ночной игрок', team: 'red', games: 20, wins: 11, win_rate: 55, a_avatar_url: '', b_avatar_url: '' }], black: [] }, club_first_games: { red: [], black: [{ a_id: 'p5', b_id: 'p6', a_name: 'Новая пара', b_name: 'Второй игрок', team: 'black', games: 1, wins: 1, win_rate: 100, a_avatar_url: '', b_avatar_url: '' }] }, recent_event: { title: 'Клубный вечер 2 октября', date: '2026-10-02T18:00:00Z', teammates: rankingRows.slice(0,3).map(r => ({ ...r, avatar_url: '' })), rivals: rankingRows.slice(3,6).map(r => ({ ...r, avatar_url: '' })) } });
   case '/api/player/evening-summaries': return json({ summaries: [{ id: 'past-1', title: 'Вечер клуба — итоги', starts_at: new Date(Date.now()-86400000).toISOString(), settled_at: next, venue: 'Суп с котом', games: 4, red_wins: 3, black_wins: 1, score: '3:1', player: { games: 3, wins: 2, losses: 1, win_rate: 67, elo_before: 1520, elo_after: 1542, elo_delta: 22, roles: ['citizen','sheriff'] }, best_elo_rise: null, most_games: null, awards: [], facts: ['Красные выиграли три игры'], game_ids: [] }] });
   case '/api/player/evenings': return json({ evenings: new URLSearchParams(location.search).get('scenario') === 'personal' ? [{ ...evening, id: 'earlier-evening', title: 'Ближайший открытый вечер', starts_at: new Date(Date.now() + 86400000).toISOString(), response_status: 'unanswered' }, personalEvening] : [evening] });
-  case '/api/player/calendar': return json({ events: [calendarEvent] });
+  case '/api/player/calendar': return json({ events: staleLive ? [oldEvening, calendarEvent] : [calendarEvent] });
   case '/api/player/economy': return json({ balance: 100, shop_items: [{ id: 'item-1', name: 'Игровая привилегия', description: 'Пример доступного клубного предложения', price: 50, icon: '◇', item_type: 'service' }], purchases: [], ledger: { items: [], total: 0 } });
   case '/api/player/bets': return json({ balance: 100, active: null, blocked: null, history: [], club_stats: { games: 0, black_wins: 0, red_wins: 0, black_win_rate: null, red_win_rate: null } });
   case '/api/player/gift-collections': return json({ items: [{ collection_id: 'gift-1', status: 'invited', pledged_amount: 0, paid_amount: 0, collection_status: 'open', honoree_nickname: 'Дина', owed: 0 }], payee: null, amounts: [100, 200, 300, 400, 500], min_amount: 100 });
@@ -153,8 +155,8 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   case '/api/rating': return json({ players: NAMES.map((nickname,index) => ({ player_id: nickname === 'Чагин' ? data.player.id : `p-${index}`, nickname, elo: 1600-index*20, place: index+1 })) });
   case '/api/player/judging': return json({ player: { judge_level: 'judge', judge_level_label: 'Судья' }, permissions: { novice: true, casual: true, rating: true, tournament: false }, club_games: [], tournament_games: [] });
-  case '/api/player/evening-journey': return json({ journey: new URLSearchParams(location.search).get('scenario') === 'live' ? liveJourney : { phase: 'idle' } });
-  case '/api/player/evening-live-status': return json({ live: new URLSearchParams(location.search).get('scenario') === 'live' });
+  case '/api/player/evening-journey': return json({ journey: new URLSearchParams(location.search).get('scenario') === 'live' || staleLive ? liveJourney : { phase: 'idle' } });
+  case '/api/player/evening-live-status': return json({ live: new URLSearchParams(location.search).get('scenario') === 'live' || staleLive });
   case '/api/player/notifications': return json({ items: [], unread_count: 0 });
   case '/api/player/games/all': return json({ games: [1,2,3].map(number => ({ id: `club:g${number}`, source: 'club', title: 'Клубный вечер', date: new Date(Date.now()-86400000).toISOString(), game_number: number, format: 'CASUAL', winner_team: number===2 ? 'black' : 'red', judge_name: 'Кавасаки' })) });
   case '/api/player/games/elo': return json({ games: [] });

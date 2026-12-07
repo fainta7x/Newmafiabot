@@ -47,6 +47,7 @@ jobs:
           git worktree add --detach "$baseline" "$BASE_SHA"
           trap 'git worktree remove --force "$baseline"' EXIT
           cp e2e/tests/current-booking-preview.spec.mjs "$baseline/e2e/tests/current-booking-preview.spec.mjs"
+          cp e2e/player-cabinet-harness.tsx "$baseline/e2e/player-cabinet-harness.tsx"
           ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
           ln -s "$GITHUB_WORKSPACE/e2e/node_modules" "$baseline/e2e/node_modules"
           (cd "$baseline" && node scripts/buildUiPreview.mjs)

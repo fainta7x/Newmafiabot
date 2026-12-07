@@ -56,10 +56,11 @@ const suiteName = baseline ? 'baseline booking settings' : 'desktop booking sett
 for (const [width,height] of desktopSizes) {
   test(`${suiteName}: booking at ${width}x${height}`, async ({page},info) => {
     await page.setViewportSize({width,height});
-    await page.goto('/e2e/player-cabinet.html?route=%2Fplayer%2Fevents%2Fpreview-evening');
+    await page.goto('/e2e/player-cabinet.html?bookingSettingsFixture=1&route=%2Fplayer%2Fevents%2Fpreview-evening');
     const slots = page.getByRole('button',{name:/^Выбрать игру \d+$/});
     await expect(slots).toHaveCount(4);
     await expect(page.getByRole('button',{name:'Изменений нет'})).toBeDisabled();
+    await expect(page.getByTestId('price-depends-on-activity')).toContainText('Вы были у нас за последние 3 недели');
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); });
     const suffix = baseline ? 'before' : 'after';
     await page.screenshot({path:info.outputPath(`booking-${suffix}-${width}x${height}.png`),animations:'disabled'});
@@ -75,6 +76,13 @@ for (const [width,height] of desktopSizes) {
       expect(b.y+b.height).toBeLessThan(n.y);
       expect(c.y+c.height).toBeLessThan(n.y);
     }
+    const explanation = page.getByTestId('booking-price-explanation');
+    await expect(explanation).toHaveJSProperty('open',false);
+    await explanation.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(explanation).toHaveJSProperty('open',true);
+    await page.keyboard.press('Enter');
+    await expect(explanation).toHaveJSProperty('open',false);
     await slots.nth(1).focus();
     await page.keyboard.press('Space');
     const save = page.getByRole('button',{name:'Сохранить мой план'});
@@ -87,11 +95,14 @@ for (const [width,height] of desktopSizes) {
   });
   test(`${suiteName}: settings at ${width}x${height}`, async ({page},info) => {
     await page.setViewportSize({width,height});
-    await page.goto('/e2e/player-cabinet.html?route=%2Fplayer%2Fsettings');
+    await page.goto('/e2e/player-cabinet.html?bookingSettingsFixture=1&route=%2Fplayer%2Fsettings');
     const settings = page.getByTestId('player-settings');
     const toc = page.getByRole('navigation',{name:'Разделы настроек'});
     await expect(settings.getByTestId('profile-save')).toBeVisible();
     await expect(toc.getByRole('link')).toHaveCount(5);
+    await expect(page.locator('#player-identity-nickname')).toHaveValue('Тестовый игрок');
+    await expect(page.locator('#player-identity-phone')).toHaveValue('');
+    await expect(page.locator('#player-identity-full-name')).toHaveValue('');
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); });
     const suffix = baseline ? 'before' : 'after';
     await page.screenshot({path:info.outputPath(`settings-${suffix}-${width}x${height}.png`),animations:'disabled'});

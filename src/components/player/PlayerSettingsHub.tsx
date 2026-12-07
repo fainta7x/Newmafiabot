@@ -26,6 +26,16 @@ export default function PlayerSettingsHub({ data, onPlayerChange }: { data: Play
       const last = root.current?.querySelector('#settings-music');
       const footerTop = document.querySelector('[data-testid="player-bottom-nav"]')?.getBoundingClientRect().top || window.innerHeight;
       if (last && last.getBoundingClientRect().top < footerTop && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4) active = 'music';
+      // An explicitly focused anchor remains selected while its start is visible,
+      // including near the document end where the browser cannot align it at the top.
+      const focused = document.activeElement;
+      for (const [id] of SETTINGS_SECTIONS) {
+        const node = root.current?.querySelector(`#settings-${id}`);
+        if (node && node === focused) {
+          const top = node.getBoundingClientRect().top;
+          if (top >= headerBottom - 1 && top < footerTop) active = id;
+        }
+      }
       setActiveSection(active);
     };
     window.addEventListener('scroll', sync, { passive: true });
@@ -35,7 +45,10 @@ export default function PlayerSettingsHub({ data, onPlayerChange }: { data: Play
   }, []);
   const focusSection = (id: SettingsSection) => {
     setActiveSection(id);
-    window.requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`#settings-${id}`)?.focus({ preventScroll: true }));
+    window.requestAnimationFrame(() => {
+      root.current?.querySelector<HTMLElement>(`#settings-${id}`)?.focus({ preventScroll: true });
+      setActiveSection(id);
+    });
   };
   const updatePlayer = (next: PlayerMeResponse['player']) => { setPlayer(next); onPlayerChange?.(next); };
   return (
@@ -47,7 +60,7 @@ export default function PlayerSettingsHub({ data, onPlayerChange }: { data: Play
         </header>
         <nav aria-label="Разделы настроек" className="player-settings-toc flex gap-2 overflow-x-auto pb-1">{SETTINGS_SECTIONS.map(([id,label]) => <a key={id} href={`#settings-${id}`} onClick={() => focusSection(id)} aria-current={activeSection === id ? 'location' : undefined} className="ds-focus-ring inline-flex min-h-11 shrink-0 items-center rounded-xl border border-white/10 px-3 text-xs text-white/75">{label}</a>)}</nav>
         <div className="player-settings-forms min-w-0 space-y-4">
-        <div id="settings-data" tabIndex={-1} aria-label="Данные" className="scroll-mt-20"><PlayerProfileSettings player={player} onPlayerChange={updatePlayer} /></div>
+        <div id="settings-data" tabIndex={-1} role="region" aria-label="Данные" className="scroll-mt-20"><PlayerProfileSettings player={player} onPlayerChange={updatePlayer} /></div>
         <section id="settings-notifications" tabIndex={-1} aria-label="Уведомления" className="scroll-mt-20"><p className="mb-1 text-xs text-white/55">Изменения сохраняются сразу</p><PlayerNotificationSettings nickname={player.nickname} /></section>
         <section id="settings-invites" tabIndex={-1} aria-label="Приглашения" className="scroll-mt-20"><p className="mb-1 text-xs text-white/55">Изменения сохраняются сразу</p><PlayerInviteSettings /></section>
         <section id="settings-privacy" tabIndex={-1} aria-label="Приватность" className="scroll-mt-20"><p className="mb-1 text-xs text-white/55">Изменения сохраняются сразу</p><PlayerProfilePrivacySettings /></section>

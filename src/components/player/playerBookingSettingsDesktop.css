@@ -5,6 +5,10 @@
   color: #fff;
   font-weight: 600;
 }
+/* Keep the existing mobile sticky total relative to the whole booking section. */
+@media (max-width: 1023px) {
+  .player-booking-summary, .player-booking-slots { display: contents; }
+}
 @media (min-width: 1024px) {
   .player-booking-layout {
     display: grid;

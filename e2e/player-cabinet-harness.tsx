@@ -19,6 +19,8 @@ const data: PlayerMeResponse = {
  games: { all: [], stats: { totalGames: 24, completedGames: 24, wins: 14, losses: 10, winRate: 58.3, clubGames: 24, tournamentGames: 0, redGames: 16, blackGames: 8, bestMoves: 2, firstKilled: 3, zeroRoundVoted: 0, lastGameAt: null, roleCounts: { citizen: 12, sheriff: 4, mafia: 5, don: 3, unknown: 0 } } },
  tournaments: { games: [], awards: [], award_stats: { firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, nominations: 0 }, completed_participations: [] },
 };
+const bookingSettingsFixture = new URLSearchParams(location.search).has('bookingSettingsFixture');
+if (bookingSettingsFixture) data.player.nickname = 'Тестовый игрок';
 // Dedicated density fixture: the real cabinet receives four complete, synthetic game rows.
 if (new URLSearchParams(location.search).get('scenario') === 'compact') {
  data.games.all = ['citizen', 'sheriff', 'mafia', 'don'].map((role, index) => ({
@@ -30,7 +32,7 @@ if (new URLSearchParams(location.search).get('scenario') === 'compact') {
 }
 const booking = new URLSearchParams(location.search).get('booking');
 const next = new Date(Date.now() + 7 * 86400000).toISOString();
-const evening = { id: 'preview-evening', title: 'Пятничный вечер клуба 2LA Noire', starts_at: next, venue: 'Суп с котом', format: booking === 'novice' ? 'NOVICE' : booking === 'rating' ? 'RATING' : 'CASUAL', status: 'published', default_price: 400 };
+const evening = { id: 'preview-evening', title: 'Пятничный вечер клуба 2LA Noire', starts_at: next, venue: bookingSettingsFixture ? 'Тестовая площадка' : 'Суп с котом', format: booking === 'novice' ? 'NOVICE' : booking === 'rating' ? 'RATING' : 'CASUAL', status: 'published', default_price: 400 };
 const personalEvening = { ...evening, response_status: 'late', participation: { response_status: 'late', registration_status: 'waitlist', attendance_status: 'pending', slot_numbers: [1, 3] } };
 let paymentFailures = Number(new URLSearchParams(location.search).get('paymentFailures') || (new URLSearchParams(location.search).get('payments') === 'error' ? 1 : 0));
 let overviewFailures = Number(new URLSearchParams(location.search).get('overviewFailures') || 0);
@@ -42,6 +44,7 @@ const bookingSlots = (booking === 'novice' ? eventSlots.slice(0,2) : eventSlots)
 let slotPlan = {
  event: { ...evening, event_type: 'evening', assembled: true, assembled_slots: booking === 'novice' ? 2 : 1, required_slots: booking === 'novice' ? 2 : 4, required_players_per_slot: booking === 'novice' ? 8 : 10, judge: { id: 'judge-preview', nickname: 'Очень длинный ник ведущего вечера' }, price_per_game: booking === 'rating' ? 500 : booking === 'novice' ? 200 : 100, max_evening_price: booking ? null : 400 },
  pricing: DEFAULT_EVENING_PRICES, slots: bookingSlots,
+ personal_price: bookingSettingsFixture && !booking ? { tier: 'regular', game: 100, cap: 400, regular_cap: 400, sometimes_cap: 500, stopped_game: 150, stopped_cap: 600 } : undefined,
  selection: { slot_ids: bookingSlots.filter(s=>s.selected).map(s=>s.id), games: 2, total: booking === 'rating' ? 500 : booking === 'novice' ? 400 : 200 },
 };
 const paymentData = {

@@ -104,7 +104,7 @@ function SlotLoadGrid({ event, compact = false }: { event: EventItem; compact?: 
   if (event.event_type !== 'evening' || !event.slots?.length) return null;
 
   return (
-    <div className={compact ? 'mt-2 flex flex-wrap gap-1' : 'mt-3 grid grid-cols-2 gap-1.5'}>
+    <div className={compact ? 'mt-2 flex flex-wrap gap-1' : 'mt-3 grid grid-cols-2 gap-1.5 lg:grid-cols-4'}>
       {event.slots.map((slot) => {
         const ready = Number(slot.registered_count || 0) >= SLOT_CAPACITY;
         return (
@@ -144,6 +144,7 @@ export default function PlayerEventsCalendar({
   initialEventId = null,
   onEventChange,
   embedded = false,
+  liveEveningId = null,
   onOpenGame,
   onOpenPoker,
 }: {
@@ -151,6 +152,8 @@ export default function PlayerEventsCalendar({
   onEventChange?: (eventId: string | null) => void;
   /** Inside «Вечера»: the section already has its title and tabs. */
   embedded?: boolean;
+  /** Presentation only: the current live evening has its own overview. */
+  liveEveningId?: string | null;
   onOpenGame?: (gameKey: string, eveningId: string) => void;
   /** Opens the poker section (at the player's tournament table when there is one). */
   onOpenPoker?: (tableId?: string | null) => void;
@@ -292,10 +295,13 @@ export default function PlayerEventsCalendar({
     [events, filter],
   );
 
-  const nearest = useMemo(() => {
-    const now = Date.now();
-    return visible.find((event) => (!event.event_type || event.event_type === 'evening') || new Date(event.starts_at).getTime() >= now - 6 * 60 * 60 * 1000) || null;
-  }, [visible]);
+  // A date in the past is not the next date, even if the server still reports
+  // an open evening. Keep its actual status and actions unchanged.
+  const listEvents = visible.filter(event => !((!event.event_type || event.event_type === 'evening') && event.id === liveEveningId));
+  const now = Date.now();
+  const upcoming = listEvents.filter(event => new Date(event.starts_at).getTime() >= now);
+  const earlier = listEvents.filter(event => !(new Date(event.starts_at).getTime() >= now));
+  const nearest = upcoming[0] || null;
 
   const pendingApplication = noviceState?.applications.find((application) => application.status === 'NEW') || null;
 
@@ -414,14 +420,14 @@ export default function PlayerEventsCalendar({
           <span aria-hidden="true" className="text-white/35">›</span>
         </a>
 
-        <section className="rounded-[24px] border border-white/[0.07] bg-white/[0.035] p-2.5">
+        <section className="player-event-controls rounded-[24px] border border-white/[0.07] bg-white/[0.035] p-2.5">
           <div className="flex items-center justify-between gap-2">
             <button type="button" aria-label="Предыдущий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-lg text-white/65">‹</button>
             <b className="min-w-0 flex-1 text-center text-sm capitalize">{month.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric', timeZone: 'Europe/Moscow' })}</b>
             <button type="button" aria-label="Следующий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-lg text-white/65">›</button>
           </div>
           {/* View and format share one row: less space before the evenings themselves (owner, 2026-10-06). */}
-          <div className="mt-2 flex items-stretch gap-1.5">
+          <div className="mt-2 flex items-stretch gap-1.5 lg:mt-0">
             <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-black/20 p-1">
               <button type="button" onClick={() => setView('list')} className={`min-h-10 rounded-lg text-[13px] font-semibold ${view === 'list' ? 'bg-white text-black' : 'text-white/55'}`}>Список</button>
               <button type="button" onClick={() => setView('calendar')} className={`min-h-10 rounded-lg text-[13px] font-semibold ${view === 'calendar' ? 'bg-white text-black' : 'text-white/55'}`}>Календарь</button>
@@ -463,7 +469,7 @@ export default function PlayerEventsCalendar({
         {!loading && (!error || loadedMonth.current === monthKey) && view === 'list' && (
           <div className="player-event-list mt-3 space-y-2">
             {nearest && (
-              <button type="button" onClick={() => openEvent(nearest)} className="min-h-11 w-full rounded-[28px] border border-white/12 bg-gradient-to-br from-white/[0.10] to-white/[0.035] p-4 text-left shadow-[0_18px_60px_rgba(0,0,0,0.20)] active:bg-white/[0.08]">
+              <button data-testid="player-nearest-event" type="button" onClick={() => openEvent(nearest)} className="min-h-11 w-full rounded-[28px] border border-white/12 bg-gradient-to-br from-white/[0.10] to-white/[0.035] p-4 text-left shadow-[0_18px_60px_rgba(0,0,0,0.20)] active:bg-white/[0.08]">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-white/50">Ближайшее</div>
@@ -481,11 +487,17 @@ export default function PlayerEventsCalendar({
               </button>
             )}
 
-            {visible.filter((event) => event.id !== nearest?.id).map((event) => (
+            {upcoming.slice(1).map((event) => (
               <EventRow key={`${event.event_type}-${event.id}`} event={event} onOpen={() => openEvent(event)} />
             ))}
+            {earlier.length > 0 && <section className="space-y-2 lg:col-span-2">
+              <h2 className="px-1 text-xs font-semibold text-white/50">Более ранние даты</h2>
+              <div className="grid gap-2 lg:grid-cols-2">
+                {earlier.map(event => <EventRow key={`${event.event_type}-${event.id}`} event={event} onOpen={() => openEvent(event)} />)}
+              </div>
+            </section>}
 
-            {!visible.length && <div className="rounded-2xl bg-white/[0.035] p-4 text-sm text-white/50">В этом месяце событий выбранного формата пока нет.</div>}
+            {!listEvents.length && <div className="rounded-2xl bg-white/[0.035] p-4 text-sm text-white/50">В этом месяце событий выбранного формата пока нет.</div>}
           </div>
         )}
 

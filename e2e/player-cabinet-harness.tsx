@@ -100,6 +100,10 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if(url.pathname==='/api/player/club-world')return json(structureClubWorld(url.searchParams.get('period')));
   if(url.pathname==='/api/player/pulse')return json(structurePulse);
  }
+ if (staleLive && /^\/api\/player\/games\/preview-game-[1-6]$/.test(url.pathname)) {
+  const number = Number(url.pathname.split('-').pop());
+  return json({ game: { id: `preview-game-${number}`, source: 'club', title: oldEvening.title, date: oldEvening.starts_at, game_number: number, format: 'CASUAL', winner_team: number % 2 ? 'red' : 'black', judge_name: 'Кавасаки', table_name: 'Главный стол', elo_affected: false }, protocol: { events: [], votes: [], shots: [], end_reason: 'normal', replacement: null, judge_notes: null, first_killed: null, zero_round_voted: null, ppk_culprit: null }, players: [] });
+ }
  if (url.pathname === '/api/player/evenings/preview-evening/slots') {
   if (init?.method === 'PUT') {
    if (saveFailures-- > 0) return json({ error: 'Не удалось сохранить: нет связи' },503);

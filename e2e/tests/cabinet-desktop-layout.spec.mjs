@@ -177,5 +177,29 @@ for (const [width, height] of [[390, 713], [1366, 768], [1920, 889], [1920, 1080
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath(`evenings-${name}-${width}x${height}.png`), animations: 'disabled' });
     }
+    await page.getByLabel('Разделы вечеров').getByRole('button', { name: 'Скоро', exact: true }).click();
+    await expect(protocols).toHaveJSProperty('open', false);
+    await protocols.locator('summary').click();
+    await protocols.getByRole('button', { name: /Игра 6/ }).click();
+    await expect(page.getByTestId('game-score-sheet')).toContainText('Итоговый бланк · №6');
+    await page.screenshot({ path: info.outputPath(`protocol-detail-after-${width}x${height}.png`), animations: 'disabled' });
   });
+}
+
+// Screenshot-only run against the exact PR base with the same synthetic fixture.
+// It is deliberately excluded from normal test collection.
+if (process.env.PLAYER_DESKTOP_BASELINE === '1') {
+  for (const [width, height] of [[390, 713], [1366, 768], [1920, 889], [1920, 1080]]) {
+    test(`baseline stale live evening at ${width}x${height}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/e2e/player-cabinet.html?scenario=stale-live');
+      await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Вечера', exact: true }).click();
+      const live = page.getByTestId('player-evening-live-overview');
+      await expect(live).toContainText('Незакрытый клубный вечер');
+      await expect(live.getByRole('button', { name: /Протокол/ })).toHaveCount(6);
+      await expect(page.locator('.player-event-list')).toContainText('Ближайшее');
+      await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
+      await page.screenshot({ path: info.outputPath(`evenings-before-${width}x${height}.png`), animations: 'disabled' });
+    });
+  }
 }

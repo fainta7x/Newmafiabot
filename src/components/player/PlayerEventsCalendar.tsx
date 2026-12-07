@@ -104,7 +104,7 @@ function SlotLoadGrid({ event, compact = false }: { event: EventItem; compact?: 
   if (event.event_type !== 'evening' || !event.slots?.length) return null;
 
   return (
-    <div className={compact ? 'mt-2 flex flex-wrap gap-1' : 'mt-3 grid grid-cols-2 gap-1.5'}>
+    <div className={compact ? 'mt-2 flex flex-wrap gap-1' : 'mt-3 grid grid-cols-2 gap-1.5 lg:grid-cols-4'}>
       {event.slots.map((slot) => {
         const ready = Number(slot.registered_count || 0) >= SLOT_CAPACITY;
         return (
@@ -420,14 +420,14 @@ export default function PlayerEventsCalendar({
           <span aria-hidden="true" className="text-white/35">›</span>
         </a>
 
-        <section className="rounded-[24px] border border-white/[0.07] bg-white/[0.035] p-2.5">
+        <section className="player-event-controls rounded-[24px] border border-white/[0.07] bg-white/[0.035] p-2.5">
           <div className="flex items-center justify-between gap-2">
             <button type="button" aria-label="Предыдущий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-lg text-white/65">‹</button>
             <b className="min-w-0 flex-1 text-center text-sm capitalize">{month.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric', timeZone: 'Europe/Moscow' })}</b>
             <button type="button" aria-label="Следующий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-lg text-white/65">›</button>
           </div>
           {/* View and format share one row: less space before the evenings themselves (owner, 2026-10-06). */}
-          <div className="mt-2 flex items-stretch gap-1.5">
+          <div className="mt-2 flex items-stretch gap-1.5 lg:mt-0">
             <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-black/20 p-1">
               <button type="button" onClick={() => setView('list')} className={`min-h-10 rounded-lg text-[13px] font-semibold ${view === 'list' ? 'bg-white text-black' : 'text-white/55'}`}>Список</button>
               <button type="button" onClick={() => setView('calendar')} className={`min-h-10 rounded-lg text-[13px] font-semibold ${view === 'calendar' ? 'bg-white text-black' : 'text-white/55'}`}>Календарь</button>

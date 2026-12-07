@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CanonicalPremiumPlayerProfile from '../components/player/CanonicalPremiumPlayerProfile.tsx';
 
@@ -224,10 +224,20 @@ describe('CanonicalPremiumPlayerProfile', () => {
     }));
     render(<CanonicalPremiumPlayerProfile playerId="self" selfPlayerId="self" mode="self" />);
     await screen.findByText('Игрок');
-    expect(await screen.findByText('Осень 2026')).toBeDefined();
-    // The season place is one of the four key numbers and repeats inside «Подробная статистика».
-    expect(screen.getByTestId('profile-key-stats').textContent).toContain('#2');
-    expect(screen.getByTestId('profile-key-stats').textContent).toContain('57%');
+    const season = await screen.findByTestId('profile-season');
+    const keyStats = screen.getByTestId('profile-key-stats');
+    // Both surfaces intentionally name the same season: the detailed season block
+    // and the key-stat card distinguishing seasonal wins from club Elo.
+    expect(within(season).getByRole('heading', { name: 'Осень 2026', exact: true })).toBeDefined();
+    expect(within(keyStats).getByText('Осень 2026', { exact: true })).toBeDefined();
+    expect(screen.getAllByText('Осень 2026', { exact: true })).toHaveLength(2);
+    expect(within(season).getByText('3 побед из 4 · 75%', { exact: true })).toBeDefined();
+    expect(within(season).getByText('по победам · из 18', { exact: true })).toBeDefined();
+    expect(within(keyStats).getByText('Место в сезоне по победам', { exact: true })).toBeDefined();
+    expect(within(keyStats).getByTestId('profile-season-place').textContent).toBe('#2');
+    // The season place repeats inside «Подробная статистика».
+    expect(keyStats.textContent).toContain('#2');
+    expect(keyStats.textContent).toContain('57%');
     expect(screen.getAllByText('#2')).toHaveLength(2);
     expect(screen.getByText('Рекорд серии')).toBeDefined();
     expect(screen.getByText('За красных')).toBeDefined();

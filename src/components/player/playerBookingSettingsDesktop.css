@@ -1,0 +1,53 @@
+/* Local screen layouts only; shared cabinet chrome belongs to PR #1352. */
+.player-settings-toc a[aria-current="location"] {
+  background: rgba(255,255,255,.12);
+  border-color: rgba(255,255,255,.28);
+  color: #fff;
+  font-weight: 600;
+}
+@media (min-width: 1024px) {
+  .player-booking-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    gap: 20px;
+    align-items: start;
+  }
+  .player-booking-summary { grid-column: 2; grid-row: 1; }
+  .player-booking-slots { grid-column: 1; grid-row: 1; }
+  .player-booking-total { position: static; }
+  .player-booking-slots > :first-child { margin-top: 12px; }
+  .player-booking-slots > :last-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .player-booking-slots > :last-child > * { margin-block: 0; min-width: 0; }
+  .player-booking-slots button { overflow-wrap: anywhere; }
+  .player-settings-page-layout {
+    display: grid;
+    grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .player-settings-page-layout > * { margin-block: 0; min-width: 0; }
+  .player-settings-page-layout > header { grid-column: 1 / -1; }
+  .player-settings-toc {
+    position: sticky;
+    top: calc(var(--app-player-top-bar-height, 56px) + var(--tg-content-safe-area-top, 0px) + 12px);
+    flex-direction: column;
+    padding: 4px;
+    overflow: visible;
+  }
+  .player-settings-toc a { min-height: 44px; font-size: 14px; }
+  .player-settings-forms { padding-bottom: 12px; }
+  .player-settings-forms > [id^="settings-"] {
+    scroll-margin-top: calc(var(--app-player-top-bar-height, 56px) + var(--tg-content-safe-area-top, 0px) + 16px);
+    min-width: 0;
+  }
+  [data-testid="player-settings"] :is(button, a, input, select, textarea, summary),
+  [data-testid="player-booking-detail"] :is(button, a, input, select, textarea, summary) {
+    scroll-margin-top: 80px;
+    scroll-margin-bottom: 84px;
+  }
+  [data-testid="player-settings"] :is(a, button, input, select, textarea, summary):focus-visible,
+  [data-testid="player-booking-detail"] :is(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--ds-accent, #fbbf24);
+    outline-offset: 3px;
+  }
+}

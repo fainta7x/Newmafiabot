@@ -1,4 +1,5 @@
 import ConfirmDialog from '../ui/ConfirmDialog.tsx';
+import './playerBookingSettingsDesktop.css';
 import PlayerEveningSeatBooking from './PlayerEveningSeatBooking.tsx';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges.ts';
 import { confirmPageLeave } from '../../lib/pageLeave.ts';
@@ -239,8 +240,8 @@ export default function PlayerEventSlotDetail({
   );
 
   return (
-    <main ref={rootRef} className="min-h-screen bg-[#090a0d] px-3 pb-28 pt-3 text-white">
-      <div className="mx-auto max-w-[430px]">
+    <main ref={rootRef} data-testid="player-booking-detail" className="player-workspace-page min-h-screen bg-[#090a0d] px-3 pb-28 pt-3 text-white">
+      <div className="player-workspace mx-auto max-w-[430px]">
         <button type="button" onClick={() => { if (confirmPageLeave()) onBack(); }} className="min-h-11 rounded-xl bg-white/[0.05] px-3 text-xs font-semibold text-white/50">← События</button>
 
         <header className="mt-3 px-1">
@@ -259,7 +260,8 @@ export default function PlayerEventSlotDetail({
         {workspaceFirst && workspace}
 
         {plan && (
-          <section aria-label="Выбор игр и стоимость">
+          <section aria-label="Выбор игр и стоимость" className="player-booking-layout">
+            <div className="player-booking-summary min-w-0">
             <section className="mt-3 rounded-[24px] border border-white/[0.07] bg-white/[0.035] p-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -270,10 +272,10 @@ export default function PlayerEventSlotDetail({
                 </div>
                 <div className="rounded-xl bg-black/20 px-3 py-2 text-center"><div className="text-base font-black">{plan.event.assembled_slots}{requiredSlots ? `/${requiredSlots}` : ''}</div><div className="text-[11px] text-white/25">игр</div></div>
               </div>
-              {plan.personal_price && <PriceDependsOnActivity price={plan.personal_price} />}
+              {plan.personal_price && <PriceDependsOnActivity price={plan.personal_price} collapseExplanation />}
             </section>
 
-            <section className="sticky top-16 z-20 mt-3 rounded-[24px] border border-white/10 bg-[#15171d] p-3 shadow-[0_14px_40px_rgba(0,0,0,0.22)]">
+            <section data-testid="player-booking-total" className="player-booking-total sticky top-16 z-20 mt-3 rounded-[24px] border border-white/10 bg-[#15171d] p-3 shadow-[0_14px_40px_rgba(0,0,0,0.22)]">
               <div className="flex items-center justify-between gap-3">
                 <div className="shrink-0"><div className="text-[11px] text-white/55">{countGames(draft.length)}</div><div className="text-lg font-semibold">{formatRubles(total)}</div></div>
                 <button disabled={busy || responseBusy || !changed || registrationLocked} type="button" onClick={() => { if (hasBooking && draft.length === 0) { setSaveError(null); setCancelOpen(true); } else void save(); }} className="min-h-12 flex-1 rounded-xl bg-white px-3 text-xs font-semibold text-black disabled:bg-white/[0.07] disabled:text-white/50">{registrationLocked ? 'Запись закрыта' : busy ? 'Сохраняю…' : changed ? draft.length ? 'Сохранить мой план' : 'Отменить запись' : 'Изменений нет'}</button>
@@ -291,6 +293,8 @@ export default function PlayerEventSlotDetail({
               ) : null}
 
             </section>
+            </div>
+            <div className="player-booking-slots min-w-0">
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button disabled={selectionLocked} type="button" onClick={() => { setSaved(false); setDraft(plan.slots.map((slot) => slot.id)); }} className="min-h-11 rounded-xl bg-white/[0.07] text-xs font-semibold text-white/60">Весь вечер</button>
               <button disabled={selectionLocked} type="button" onClick={() => { if (hasBooking) { setSaveError(null); setCancelOpen(true); } else { setSaved(false); setDraft([]); } }} className="min-h-11 rounded-xl bg-white/[0.035] text-xs font-semibold text-white/35">{hasBooking ? 'Отменить запись' : 'Очистить выбор'}</button>
@@ -302,7 +306,7 @@ export default function PlayerEventSlotDetail({
                 const target = slot.target_players ?? plan.event.required_players_per_slot ?? 0;
                 const ready = slotGathered(slot.registered_count, target, plan.event.judge);
                 return (
-                  <div key={slot.id} className={`w-full rounded-2xl border p-3 transition ${selected ? 'border-white/30 bg-white/[0.10]' : 'border-white/[0.07] bg-black/20'}`}>
+                  <div key={slot.id} data-testid={`player-booking-slot-${slot.slot_number}`} className={`w-full rounded-2xl border p-3 transition ${selected ? 'border-white/30 bg-white/[0.10]' : 'border-white/[0.07] bg-black/20'}`}>
                     <div className="flex items-center gap-2">
                       <button disabled={selectionLocked || changed} type="button" onClick={() => setOpenedSlotId(slot.id)} className="min-h-11 flex-1 text-left text-sm font-semibold">Игра {slot.slot_number} · {slotTime(slot.starts_at)} · Выбрать место</button>
                       <button disabled={selectionLocked} type="button" aria-label={`Выбрать игру ${slot.slot_number}`} aria-pressed={selected} onClick={() => { setSaved(false); setDraft(current => current.includes(slot.id) ? current.filter(id => id !== slot.id) : [...current, slot.id]); }} className={`min-h-11 rounded-xl px-3 text-xs font-semibold ${selected ? 'bg-white text-black' : 'bg-white/10 text-white'}`}>{selected ? '✓ Записан' : 'Записаться'}</button>
@@ -324,8 +328,7 @@ export default function PlayerEventSlotDetail({
                 );
               })}
             </div>
-
-
+            </div>
           </section>
         )}
         {!workspaceFirst && workspace}

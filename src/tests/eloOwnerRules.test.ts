@@ -38,7 +38,7 @@ describe('Elo follows the owner rules (2026-10-01)', () => {
     expect(delta(equal, 'red', 7)).toBeCloseTo(-35, 6);
   });
 
-  it('never adjusts a win for a player's strength relative to allies, in either colour', () => {
+  it('never adjusts a win for strength relative to allies, in either colour', () => {
     const players = table([1300, 700, ...Array(5).fill(1000), 1500, 500, 1000]);
     for (const winner of ['red', 'black'] as const) {
       const winners = calculateCanonicalEloGame(players, winner).filter((_, index) => players[index].team === winner);

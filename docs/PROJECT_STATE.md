@@ -1,8 +1,8 @@
 ## 2026-12-07 — второй пакет UX кабинета игрока
 
-P1 — отдельный Draft: запись на вечер с основным расписанием и итогом рядом; настройки с оглавлением и широкими формами, без изменений данных, API, записи и приватности. Приёмка: изолированные 1366×768, 1920×1080 и 390px, сравнение до/после и клавиатура; проверки ожидаются. #1352 остаётся Draft, не сливать и не деплоить.
+P1 — отдельный Draft: запись на вечер с основным расписанием и итогом рядом; настройки с оглавлением и широкими формами, без изменений данных, API, записи и приватности. Приёмка: изолированные 1366×768, 1920×1080 и 390px, сравнение до/после и клавиатура; проверки ожидаются. #1352 смёржен в 6686544 после CI, CodeQL, Gitleaks и UI Preview; автоматическая выкладка разрешена владельцем, runtime пока не подтверждён.
 
-Следующий пакет P2 (одобрено владельцем, пока не реализовано): /player/profile/overview — единая прокрутка, ранний переход к аналитике, явно различать место Elo и место сезона по победам; рейтинг — сохранить «Моё место» справа, поиск, вкладки и клавиатуру. /player/club/games и /player/clocktower — обозначить «Анонс / Пока недоступно», не обещать комнаты до реализации, не реализовывать игру и не ломать существующие данные/API. Проверить текущие комнаты отдельно. Те же требования визуальной приёмки, Draft без слияния/деплоя.
+Следующий пакет P2 (одобрено владельцем, пока не реализовано): /player/profile/overview — единая прокрутка, ранний переход к аналитике, явно различать место Elo и место сезона по победам; рейтинг — сохранить «Моё место» справа, поиск, вкладки и клавиатуру. /player/club/games и /player/clocktower — обозначить «Анонс / Пока недоступно», не обещать комнаты до реализации, не реализовывать игру и не ломать существующие данные/API. Проверить текущие комнаты отдельно. Те же требования визуальной приёмки, Последовательное слияние и автоматическое обновление разрешены владельцем 7 декабря; ручной деплой не разрешён.
 
 ## 2026-12-05 — защита Elo только при поражении
 
@@ -497,6 +497,8 @@ This real-world success and automated coverage are useful evidence, but they are
 
 
 ## Current queue
+
+- 2026-12-07 — first desktop player UX package (P1/P2): separate the live evening from future dates, disclose protocols explicitly, align desktop chrome to the existing workspace. Merged #1352 as 6686544 after all four green gates; automatic Amvera update authorized on 2026-12-07; runtime unconfirmed.
 
 Closed in the 2026-11-10 cleanup (verified against code, see `docs/AUDIT_LOG.md` C01–C09): the old «Current queue (organizer flow, approved 2026-09-24)», the per-day owner-request notes of Oct–Nov 2026 and the historical handoffs. Their delivered behaviour is described in the sections above, in `docs/BUSINESS_RULES.md` and in `docs/FEATURE_MAP.md`.
 

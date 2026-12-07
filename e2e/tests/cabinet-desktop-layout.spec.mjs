@@ -126,3 +126,101 @@ for (const width of [390, 1024, 1366, 1440]) {
     await shot('player-settings-music-bottom');
   });
 }
+
+// The production report: an old live evening with six completed games must
+// not push the next date below the fixed navigation.
+for (const [width, height] of [[390, 713], [1366, 768], [1920, 889], [1920, 1080]]) {
+  test(`stale live evening and cabinet chrome at ${width}x${height}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/e2e/player-cabinet.html?scenario=stale-live');
+    const nav = page.getByRole('navigation', { name: 'Основная навигация' });
+    await nav.getByRole('button', { name: 'Вечера', exact: true }).click();
+    const live = page.getByTestId('player-evening-live-overview');
+    const nearest = page.getByTestId('player-nearest-event');
+    const protocols = page.getByTestId('player-evening-protocols');
+    await expect(live).toContainText('Незакрытый клубный вечер');
+    await expect(nearest).toContainText('Пятничный вечер клуба 2LA Noire');
+    await expect(page.locator('.player-event-list')).not.toContainText('Незакрытый клубный вечер');
+    await expect(protocols).toHaveJSProperty('open', false);
+    await expect(protocols.getByRole('button')).toHaveCount(0);
+    const top = page.getByTestId('player-top-bar');
+    const bell = page.getByTestId('player-notification-trigger');
+    await expect(bell).toBeVisible();
+    if (width >= 1024) {
+      const [header, footer, notification, card] = await Promise.all([top.boundingBox(), nav.boundingBox(), bell.boundingBox(), nearest.boundingBox()]);
+      expect(Math.abs(header.x - footer.x)).toBeLessThan(2);
+      expect(Math.abs(header.width - footer.width)).toBeLessThan(2);
+      expect(Math.abs(header.x + header.width - notification.x - notification.width - 24)).toBeLessThan(2);
+      expect(card.y).toBeGreaterThan(header.y + header.height);
+      expect(card.y + 48).toBeLessThan(footer.y);
+      await nearest.focus();
+      const assertFocusClear = async () => {
+        await expect(nearest).toBeFocused();
+        const focused = await nearest.boundingBox();
+        expect(focused.y).toBeGreaterThan(header.y + header.height - 1);
+        expect(focused.y + focused.height).toBeLessThanOrEqual(footer.y + 1);
+      };
+      await assertFocusClear();
+      // Real sequential keyboard navigation must meet the same bounds, in
+      // both directions, starting with the card at its original scroll offset.
+      const documentScroller = await nearest.evaluate(el => {
+        for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+          if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return false;
+        }
+        return document.scrollingElement === document.documentElement || document.scrollingElement === document.body;
+      });
+      expect(documentScroller).toBe(true);
+      await page.getByRole('button', { name: /Формат:/ }).focus();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.keyboard.press('Tab');
+      await assertFocusClear();
+      await page.keyboard.press('Tab');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.keyboard.press('Shift+Tab');
+      await assertFocusClear();
+    } else {
+      expect((await nav.boundingBox()).width).toBe(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: info.outputPath(`evenings-after-${width}x${height}.png`), animations: 'disabled' });
+    await protocols.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(protocols).toHaveJSProperty('open', true);
+    await expect(protocols.getByRole('button')).toHaveCount(6);
+    await page.screenshot({ path: info.outputPath(`protocols-after-${width}x${height}.png`), fullPage: true, animations: 'disabled' });
+    await page.keyboard.press('Enter');
+    await expect(protocols).toHaveJSProperty('open', false);
+    for (const name of ['Прошедшие', 'Мои игры']) {
+      await page.getByLabel('Разделы вечеров').getByRole('button', { name, exact: true }).click();
+      await expect(live).toHaveCount(0);
+      await expect(nav.getByRole('button', { name: 'Вечера', exact: true })).toHaveAttribute('aria-current', 'page');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`evenings-${name}-${width}x${height}.png`), animations: 'disabled' });
+    }
+    await page.getByLabel('Разделы вечеров').getByRole('button', { name: 'Скоро', exact: true }).click();
+    await expect(protocols).toHaveJSProperty('open', false);
+    await protocols.locator('summary').click();
+    await protocols.getByRole('button', { name: /Игра 6/ }).click();
+    await expect(page.getByTestId('game-score-sheet')).toContainText('Итоговый бланк · №6');
+    await page.screenshot({ path: info.outputPath(`protocol-detail-after-${width}x${height}.png`), animations: 'disabled' });
+  });
+}
+
+// Screenshot-only run against the exact PR base with the same synthetic fixture.
+// It is deliberately excluded from normal test collection.
+if (process.env.PLAYER_DESKTOP_BASELINE === '1') {
+  for (const [width, height] of [[390, 713], [1366, 768], [1920, 889], [1920, 1080]]) {
+    test(`baseline stale live evening at ${width}x${height}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/e2e/player-cabinet.html?scenario=stale-live');
+      await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Вечера', exact: true }).click();
+      const live = page.getByTestId('player-evening-live-overview');
+      await expect(live).toContainText('Незакрытый клубный вечер');
+      await expect(live.getByRole('button', { name: /Протокол/ })).toHaveCount(6);
+      await expect(page.locator('.player-event-list')).toContainText('Ближайшее');
+      await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
+      await page.screenshot({ path: info.outputPath(`evenings-before-${width}x${height}.png`), animations: 'disabled' });
+    });
+  }
+}

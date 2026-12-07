@@ -228,7 +228,7 @@ describe('CanonicalPremiumPlayerProfile', () => {
     const keyStats = screen.getByTestId('profile-key-stats');
     // Both surfaces intentionally name the same season: the detailed season block
     // and the key-stat card distinguishing seasonal wins from club Elo.
-    expect(within(season).getByRole('heading', { name: 'Осень 2026', exact: true })).toBeDefined();
+    expect(within(season).getByRole('heading', { name: /^Осень 2026$/ })).toBeDefined();
     expect(within(keyStats).getByText('Осень 2026', { exact: true })).toBeDefined();
     expect(screen.getAllByText('Осень 2026', { exact: true })).toHaveLength(2);
     expect(within(season).getByText('3 побед из 4 · 75%', { exact: true })).toBeDefined();

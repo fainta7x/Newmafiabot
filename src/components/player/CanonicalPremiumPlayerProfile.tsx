@@ -1,4 +1,5 @@
 import { AvatarImage } from '../ui/AvatarImage.tsx';
+import './playerProgressDesktop.css';
 import { readProfileView, writeProfileView } from '../../lib/profileViewMemory.ts';
 import { countGames } from '../../lib/russianPlural';
 import { openPlayerGame } from './playerProfileNavigation.ts';
@@ -96,13 +97,22 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
   const [result,setResult]=useState(()=>remembered.result||'');
   const [offset,setOffset]=useState(remembered.offset||0);
   const scrollRef=useRef<HTMLElement>(null);
+  // Only the desktop cabinet's own progress page uses document scrolling.
+  // Standalone profiles, modal profiles and mobile retain their own scroll surface.
+  const profileScroller=(): Element|null=>{
+    const content=scrollRef.current;
+    const profile=content?.parentElement;
+    if(profile?.dataset.profileScroll==='cabinet' && profile.parentElement?.classList.contains('player-cabinet-shell') && window.matchMedia('(min-width: 1024px)').matches) return document.scrollingElement;
+    return content;
+  };
   const scrollByTab=useRef<Record<string,number>>(remembered.scrolls||{});
   const latestView=useRef({});
   latestView.current={tab,period,from,to,role,team,result,statPeriod,statFormat,offset,groupTabs:groupTabs.current};
   useEffect(()=>{
     const save=()=>{
       const view=latestView.current as {tab?:string};
-      if(scrollRef.current&&view.tab) scrollByTab.current[view.tab]=scrollRef.current.scrollTop;
+      const scroller=profileScroller();
+      if(scroller&&view.tab) scrollByTab.current[view.tab]=scroller.scrollTop;
       writeProfileView(selfPlayerId,playerId,{...latestView.current,scrolls:scrollByTab.current});
     };
     window.addEventListener('pagehide',save);
@@ -131,7 +141,7 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
     setSettings(false);
     setOffset(view.offset||0);
     scrollByTab.current=view.scrolls||{};
-    if(scrollRef.current) scrollRef.current.scrollTop=0;
+    const scroller=profileScroller(); if(scroller) scroller.scrollTop=0;
     const savedScope=new URLSearchParams();
     if(view.statPeriod&&view.statPeriod!=='all') savedScope.set('period',view.statPeriod);
     if(view.statFormat&&view.statFormat!=='all') savedScope.set('format',view.statFormat);
@@ -228,14 +238,14 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
   useEffect(()=>{
     if(!restoreScroll.current||loading||!summary) return;
     if((tab==='games'||tab==='roles'||(tab==='elo'&&!isSelf))&&!data&&!error) return;
-    const frame=requestAnimationFrame(()=>{if(scrollRef.current)scrollRef.current.scrollTop=scrollByTab.current[tab]||0;restoreScroll.current=false;});
+    const frame=requestAnimationFrame(()=>{const scroller=profileScroller();if(scroller)scroller.scrollTop=scrollByTab.current[tab]||0;restoreScroll.current=false;});
     return ()=>cancelAnimationFrame(frame);
   },[tab,loading,summary,data,error]);
 
   const switchTab=(next:Tab)=>{
     // Selecting the already visible sub-tab must not clear its fetched data.
     if(tab===next&&!settings) return;
-    if(scrollRef.current) scrollByTab.current[tab]=scrollRef.current.scrollTop;
+    const scroller=profileScroller(); if(scroller) scrollByTab.current[tab]=scroller.scrollTop;
     setSettings(false);
     setError('');
     setData(null);
@@ -274,7 +284,15 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
           </section>:null;
   const recentGames=((summary?.recent_games||[]).length>0&&<section aria-label="Последние игры" className="overflow-hidden rounded-3xl border border-white/10 bg-white/[.035]"><header className="flex items-center justify-between gap-3 px-4 pt-2"><h2 className="text-sm font-semibold">Последние игры</h2><button type="button" onClick={()=>switchTab('games')} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-white/70">Все игры ›</button></header><div className="divide-y divide-white/[.07]">{summary.recent_games.slice(0,4).map((g:any)=>{const link=gameLinkProps(g.id||g.game_id);const Row:any=link?'a':'div';return <Row key={g.id||g.game_id} {...(link||{})} className="ds-focus-ring flex min-h-11 items-center gap-3 px-4 py-3"><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{g.title||'Игра'}{g.game_number?` · №${g.game_number}`:''}</span><span className="mt-1 block text-xs leading-5 text-white/60">{[fmt(g.played_at||g.date),roleLabel(g.role),teamLabel(g.team),g.won===true?'Победа':g.won===false?'Поражение':'Результат не указан'].filter(Boolean).join(' · ')}</span></span>{link&&<span aria-hidden="true" className="text-lg text-white/45">›</span>}</Row>})}</div></section>);
   const detailedStats=(<details open data-testid="profile-more-stats" className="group mt-4 border-t border-white/10"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between text-sm font-semibold">Подробная статистика<span className="text-white/45 transition group-open:rotate-180">⌄</span></summary><div className="space-y-4 pb-1"><PlayerProfileCareerSections stats={summary?.stats} season={summary?.season} gameStats={summary?.game_stats} nightShots={summary?.night_shots} reveals={summary?.reveals} circleExits={summary?.circle_exits}/></div></details>);
-  return <div className="canonical-profile flex h-[var(--tg-viewport-height,100dvh)] min-h-0 flex-col overflow-visible bg-[#090a0d] text-white" data-testid="canonical-premium-profile">
+  const keepProfileFocusVisible=(event:React.FocusEvent<HTMLDivElement>)=>{
+    if(profileScroller()!==document.scrollingElement||!(event.target instanceof HTMLElement))return;
+    const shell=event.currentTarget.parentElement;
+    const top=shell?.querySelector('[data-testid="player-top-bar"]')?.getBoundingClientRect();
+    const bottom=shell?.querySelector('[data-testid="player-bottom-nav"]')?.getBoundingClientRect();
+    const rect=event.target.getBoundingClientRect();
+    if(top&&bottom&&(rect.top<top.bottom+5||rect.bottom>bottom.top-5))event.target.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  };
+  return <div className="canonical-profile flex h-[var(--tg-viewport-height,100dvh)] min-h-0 flex-col overflow-visible bg-[#090a0d] text-white" data-testid="canonical-premium-profile" data-profile-scroll={isSelf&&!onClose&&learning?'cabinet':undefined} onFocusCapture={keepProfileFocusVisible}>
     <header className="relative z-20 shrink-0 border-b border-white/10 bg-[#090a0d]/95 px-4 py-3 backdrop-blur" style={{paddingTop:'max(12px,var(--tg-content-safe-area-top))',paddingLeft:'max(16px,var(--tg-content-safe-area-left))',paddingRight:'max(16px,var(--tg-content-safe-area-right))'}}>
       <div className="profile-identity flex items-center gap-3">{onClose&&<button onClick={onClose} className="rounded-xl border border-white/10 px-3 py-2" aria-label="Назад">←</button>}{p.avatar_url&&p.avatar_url!==brokenAvatarUrl?<AvatarImage src={p.avatar_url} alt="" onError={()=>setBrokenAvatarUrl(p.avatar_url)} className="h-12 w-12 shrink-0 rounded-full object-cover"/>:<div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg font-semibold text-white/70" aria-hidden="true">{String(p.nickname||'?').slice(0,1).toUpperCase()}</div>}<div className="min-w-0 flex-1"><FitText as="div" minPx={13} className="text-lg font-semibold" role="heading" aria-level={1}>{p.nickname||'Профиль игрока'}</FitText>{p.full_name&&<FitText as="div" minPx={10} className="text-xs text-white/55">{p.full_name}</FitText>}{birthdayText&&<div className="text-[11px] text-white/40">День рождения: {birthdayText}</div>}{p.curse_until&&<div className="text-[12px] text-lime-200/85" data-testid="profile-curse">{curseLabel(String(p.curse_until))}</div>}</div>{isSelf&&ownerSettings&&<button onClick={()=>setSettings(v=>!v)} className="rounded-xl bg-white/10 px-3 py-2 text-xs">{settings?'Готово':'Редактировать'}</button>}</div>
     </header>
@@ -294,17 +312,17 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
     </div>}
     <main ref={scrollRef} className="profile-content mx-auto min-h-0 w-full max-w-5xl flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[calc(var(--app-content-bottom)+24px)] lg:px-8">
       {settings&&<>{ownerSettings}</>}
-      {!settings&&tab==='overview'&&<div className="profile-overview space-y-4">
+      {!settings&&tab==='overview'&&<div className={`profile-overview space-y-4 ${isSelf&&!statsHidden?"profile-overview-with-insights":""}`}>
         {isSelf&&<PlayerProfileCompletionCard compact/>}
         {statsHidden?<section data-testid="profile-stats-hidden" className="rounded-2xl border border-white/10 bg-white/[.04] p-4 text-sm text-white/60">Игрок скрыл игровую статистику: игры, роли и Elo недоступны.</section>
         :<section data-testid="profile-club-summary" className="rounded-3xl border border-white/10 bg-white/[.035] p-4">
           {scopeSelector}
-          <PlayerProfileStatsHero games={stats.games??stats.completed_games??null} wins={stats.wins??null} winRate={stats.win_rate??null} elo={p.elo!=null?eloText(p.elo):stats.elo!=null?eloText(stats.elo):'—'} seasonPlace={summary?.season?.place??null} seasonLabel={summary?.season?.label} scopeLabel={summary?.filters?`${summary.filters.period_label} · ${summary.filters.format_label}`:undefined} />
+          <PlayerProfileStatsHero games={stats.games??stats.completed_games??null} wins={stats.wins??null} winRate={stats.win_rate??null} elo={p.elo!=null?eloText(p.elo):stats.elo!=null?eloText(stats.elo):'—'} eloPlace={p.rating_position??null} seasonPlace={summary?.season?.place??null} seasonLabel={summary?.season?.label} scopeLabel={summary?.filters?`${summary.filters.period_label} · ${summary.filters.format_label}`:undefined} />
           {summary?.filters?<p data-testid="profile-stats-scope-note" className="mt-3 text-xs leading-5 text-white/55">Выборка: {summary.filters.period_label} · {summary.filters.format_label}. Текущее положение считается отдельно от выбранного среза.</p>:null}
 
         </section>}
+        {!statsHidden&&isSelf&&<section aria-label="Личная аналитика" className="profile-overview-insights"><PlayerInsightsPanel/></section>}
         {!statsHidden&&recentGames}
-        {!statsHidden&&isSelf&&<PlayerInsightsPanel/>}
         {!statsHidden&&<section data-testid="profile-detailed-statistics" className="rounded-3xl border border-white/10 bg-white/[.035] p-4">
           <nav aria-label="Разделы подробной статистики" className="mb-2 flex flex-wrap gap-2">{[['results','Результаты'],['decisions','Решения'],['night','Ночью'],['reveals','Вскрытия'],['exits','Круги ухода']].map(([key,label])=><button type="button" key={key} onClick={()=>scrollRef.current?.querySelector(`[data-profile-stat="${key}"]`)?.scrollIntoView({block:'start'})} className="min-h-11 rounded-xl border border-white/10 px-3 text-xs">{label}</button>)}</nav>
           {detailedStats}

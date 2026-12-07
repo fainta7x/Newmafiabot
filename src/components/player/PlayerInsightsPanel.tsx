@@ -66,7 +66,7 @@ export default function PlayerInsightsPanel() {
   const recent = data.performance.recent10;
   const comparison = previous ?? data.performance.career;
   return <div data-testid="player-result-observations" className="rounded-[22px] border border-white/10 bg-white/[0.025] p-4">
-    <button type="button" onClick={() => setExpanded((value) => !value)} className="flex w-full items-start justify-between gap-3 text-left">
+    <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="ds-focus-ring flex min-h-11 w-full items-start justify-between gap-3 rounded-lg text-left">
       <span><span className="block text-sm font-semibold">Моя аналитика</span><span className="mt-1 block text-xs leading-5 text-white/60">Последние игры · все форматы</span></span><span aria-hidden="true" className="text-white/60">{expanded ? '⌃' : '⌄'}</span>
     </button>
 

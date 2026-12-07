@@ -93,3 +93,93 @@ for (const width of [390, 700, 1024, 1366, 1440]) {
     }
   });
 }
+
+
+// Exact same fixtures are used for baseline screenshots and new assertions.
+// No real club player identifiers, contacts or production requests.
+const progressBaseline=process.env.PLAYER_PROGRESS_BASELINE==='1';
+for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
+  test(`${progressBaseline?'baseline progress UX':'progress UX'} at ${width}x${height}`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    const open=route=>page.goto('/e2e/player-cabinet.html?progressUxFixture=1&route='+encodeURIComponent(route));
+    const shot=async name=>{await page.evaluate(async()=>{await document.fonts.ready;});await page.screenshot({path:info.outputPath(`${name}-${progressBaseline?'before':'after'}-${width}x${height}.png`),animations:'disabled'});};
+    const noOverflow=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await open('/player/profile/overview');
+    const profile=page.getByTestId('canonical-premium-profile');
+    const summary=profile.getByTestId('profile-key-stats');
+    const analytics=profile.getByTestId('player-result-observations');
+    await expect(summary).toContainText('#12');
+    await expect(analytics).toBeVisible();
+    await shot('progress');
+    if(!progressBaseline){
+      await expect(summary.getByTestId('profile-elo-place')).toHaveText('#27');
+      await expect(summary.getByTestId('profile-season-place')).toHaveText('#12');
+      await expect(summary).toContainText('Место в клубе по Elo');
+      await expect(summary).toContainText('Место в сезоне по победам');
+      const [a,footer,top]=await Promise.all([analytics.boundingBox(),page.getByTestId('player-bottom-nav').boundingBox(),page.getByTestId('player-top-bar').boundingBox()]);
+      if(width>=1024){
+        expect(a.y).toBeGreaterThan(top.y+top.height);
+        expect(a.y+48).toBeLessThan(footer.y);
+        const scroll=await profile.locator('main').evaluate(el=>({overflow:getComputedStyle(el).overflowY,client:el.clientHeight,content:el.scrollHeight,document:document.scrollingElement.scrollHeight>innerHeight}));
+        expect(scroll.overflow).toBe('visible');
+        expect(scroll.content-scroll.client).toBeLessThanOrEqual(1);
+        expect(scroll.document).toBe(true);
+        await page.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
+        expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
+        await page.evaluate(()=>window.scrollTo(0,0));
+      }else{
+        expect(await profile.locator('main').evaluate(el=>getComputedStyle(el).overflowY)).toBe('auto');
+      }
+      const analyticButton=analytics.getByRole('button',{name:/Моя аналитика/});
+      await analyticButton.focus();await page.keyboard.press('Enter');
+      await expect(analyticButton).toHaveAttribute('aria-expanded','true');
+      await expect(analytics.getByText('Тестовая аналитика')).toBeVisible();
+      await profile.getByRole('combobox',{name:'Период статистики'}).selectOption('recent10');
+      await expect(profile.getByTestId('profile-stats-scope-note')).toContainText('Последние 10 игр');
+      await profile.getByRole('button',{name:'Карьера',exact:true}).focus();await page.keyboard.press('Enter');
+      await expect(profile.getByRole('navigation',{name:'Разделы карьеры'})).toBeVisible();
+      await profile.getByRole('button',{name:'Обзор',exact:true}).click();
+      await expect(profile.getByRole('combobox',{name:'Период статистики'})).toHaveValue('recent10');
+      await noOverflow();
+    }
+    await open('/player/rating');
+    const self=page.getByTestId('rating-self-card');
+    const table=page.getByRole('region',{name:'Игроки рейтинга'});
+    await expect(self).toContainText('#27');
+    await shot('rating');
+    if(!progressBaseline){
+      await expect(self).toContainText('Моё место по клубному Elo');
+      if(width>=1024){const [s,t]=await Promise.all([self.boundingBox(),table.boundingBox()]);expect(s.x).toBeGreaterThan(t.x+t.width);}
+      const search=page.getByRole('searchbox',{name:'Найти в рейтинге'});
+      await search.focus();await page.keyboard.type('Тестовый игрок');
+      await expect(page.getByTestId('rating-self-row')).toBeVisible();
+      await expect(page.getByRole('status').filter({hasText:'Найдено: 1'})).toBeVisible();
+      await page.getByRole('button',{name:'Очистить поиск'}).focus();await page.keyboard.press('Enter');
+      await expect(search).toHaveValue('');
+      for(const label of ['Лига','Турниры','Elo']){
+        const tab=page.getByLabel('Разделы рейтинга').getByRole('button',{name:label,exact:true});
+        await tab.focus();await page.keyboard.press('Enter');
+        await noOverflow();
+      }
+    }
+    await open('/player/club/games');
+    const tower=page.getByTestId('player-club-clocktower');
+    await expect(tower).toBeVisible();
+    await shot('clocktower-catalog');
+    if(!progressBaseline)await expect(tower).toContainText('Анонс · онлайн-игра пока недоступна');
+    await tower.focus();await page.keyboard.press('Enter');
+    const screen=page.getByTestId('player-clocktower');
+    await expect(screen.getByRole('alert')).toBeVisible();
+    await shot('clocktower');
+    if(!progressBaseline){
+      await expect(screen).toContainText('В приложении пока нет онлайн-игры');
+      await expect(screen.getByTestId('clocktower-create')).toHaveCount(0);
+      await expect(screen.getByTestId('clocktower-rules')).toBeVisible();
+      await noOverflow();
+      await page.goto('/e2e/player-cabinet.html?progressUxFixture=1&roomsAvailable=1&route=%2Fplayer%2Fclocktower');
+      await expect(page.getByTestId('clocktower-create')).toBeVisible();
+      await expect(page.getByText('Комнаты для организации настольных встреч (не онлайн-игра).')).toBeVisible();
+      await shot('clocktower-rooms-available');
+    }
+  });
+}

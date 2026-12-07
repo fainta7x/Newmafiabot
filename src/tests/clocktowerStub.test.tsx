@@ -55,6 +55,15 @@ describe('«Кровь на часовой башне»: the section of the play
     expect(calls.find((call) => call.url.endsWith('/rooms') && call.method === 'POST')?.body.title).toBe('Вечер башни');
   });
 
+  it('announces no online game and does not promise rooms when their read fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Нет связи' }), { status: 503 })));
+    render(<PlayerClocktower />);
+    expect(await screen.findByText(/В приложении пока нет онлайн-игры/)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Комнаты сейчас недоступны');
+    expect(screen.queryByTestId('clocktower-create')).toBeNull();
+    expect(screen.getByTestId('clocktower-rules')).toBeTruthy();
+  });
+
   it('says so when a shared room is already closed', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ rooms: [room] }), { status: 200 })));
     render(<PlayerClocktower initialRoomId="gone" />);

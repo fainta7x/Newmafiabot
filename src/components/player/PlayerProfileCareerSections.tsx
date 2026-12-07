@@ -33,7 +33,7 @@ export default function PlayerProfileCareerSections({ stats, season, gameStats, 
       </dl>
       {season && <div data-testid="profile-season" className="flex items-start justify-between gap-3 border-t border-white/10 pt-3">
         <div className="min-w-0"><p className="text-xs text-white/55">Текущий рейтинговый сезон</p><h3 className="mt-1 break-words text-sm font-semibold">{season.label}</h3><p className="mt-1 text-xs text-white/60">{season.games ? `${season.wins} побед из ${season.games} · ${season.win_rate}%` : 'В этом рейтинговом сезоне игр пока нет'}</p></div>
-        {season.place ? <p className="shrink-0 text-right text-lg font-semibold">#{season.place}<span className="block text-xs font-normal text-white/55">из {season.total_players}</span></p> : null}
+        {season.place ? <p className="shrink-0 text-right text-lg font-semibold">#{season.place}<span className="block text-xs font-normal text-white/55">по победам · из {season.total_players}</span></p> : null}
       </div>}
       {stats.red && stats.black && <div aria-label="Красные и чёрные" className="border-t border-white/10 pt-3">
         <h3 className="text-sm font-semibold">Победы по командам</h3>

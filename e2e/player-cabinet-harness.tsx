@@ -19,6 +19,8 @@ const data: PlayerMeResponse = {
  games: { all: [], stats: { totalGames: 24, completedGames: 24, wins: 14, losses: 10, winRate: 58.3, clubGames: 24, tournamentGames: 0, redGames: 16, blackGames: 8, bestMoves: 2, firstKilled: 3, zeroRoundVoted: 0, lastGameAt: null, roleCounts: { citizen: 12, sheriff: 4, mafia: 5, don: 3, unknown: 0 } } },
  tournaments: { games: [], awards: [], award_stats: { firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, nominations: 0 }, completed_participations: [] },
 };
+const progressUxFixture = new URLSearchParams(location.search).has('progressUxFixture');
+if(progressUxFixture) data.player.nickname='Тестовый игрок';
 // Dedicated density fixture: the real cabinet receives four complete, synthetic game rows.
 if (new URLSearchParams(location.search).get('scenario') === 'compact') {
  data.games.all = ['citizen', 'sheriff', 'mafia', 'don'].map((role, index) => ({
@@ -66,10 +68,10 @@ const liveJourney = {
  latest_self_game: { game_key: 'preview-game-3', local_number: 3, won: true },
 };
 const profileSummary = {
- player: { id: data.player.id, nickname: data.player.nickname, avatar_url: null, elo: 1542 },
+ player: { id: data.player.id, nickname: data.player.nickname, avatar_url: null, elo: 1542, ...(progressUxFixture?{rating_position:27}:{}) },
  stats: { games: 24, wins: 14, win_rate: 58, current_streak: 2, best_streak: 5, red: { games: 16, wins: 10, win_rate: 63 }, black: { games: 8, wins: 4, win_rate: 50 }, first_killed: 3, best_moves: 2, zero_round_voted: 0 },
- season: { label: 'Осень 2026', games: 9, wins: 6, win_rate: 67, place: 3, total_players: 21 },
- recent_games: [],
+ season: { label: 'Осень 2026', games: 9, wins: 6, win_rate: 67, place: progressUxFixture?12:3, total_players: 30 },
+ recent_games: progressUxFixture?Array.from({length:4},(_,i)=>({id:`club:synthetic-${i}`,title:'Тестовая игра',date:'2026-12-01T18:00:00Z',game_number:i+1,role:'citizen',won:i%2===0})):[],
 };
 const NAMES = ['Насон', 'Кавасаки', 'Пристань', 'Знак', 'Чагин', 'Карагора', 'Дина', 'Гриня', 'Матроскина', 'Камсчастман'];
 const rankingRows = NAMES.map((nickname, index) => ({ place: index + 1, player_id: nickname === 'Чагин' ? data.player.id : `p-${index}`, nickname, avatar_url: null, games: 12 - index, wins: 9 - Math.floor(index / 2), win_rate: 75 - index * 3 }));
@@ -112,7 +114,16 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (overviewFailures-- > 0) return json({ error: 'Не удалось загрузить вечер: нет связи' },503);
   return json({ evening, participation: { response_status: 'going', registration_status: 'confirmed', attendance_status: 'pending', can_change_selection: true }, roster: [], tables: [{ id: 'one', name: 'Основной стол', host_name: 'Ведущий', capacity: 10, players: [] }], games: [], score: { red: 0, black: 0, completed: 0, running: 0 } });
  }
- if (url.pathname.endsWith('/summary') && url.pathname.startsWith('/api/player/profiles/')) return json(profileSummary);
+ if (url.pathname.endsWith('/summary') && url.pathname.startsWith('/api/player/profiles/')) {
+  if(progressUxFixture) return json({...profileSummary,filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all',period_label:url.searchParams.get('period')==='recent10'?'Последние 10 игр':'Вся карьера',format_label:'Все форматы',seasons:[{key:'test-season',label:'Тестовый сезон',games:9}],formats:[{key:'CASUAL',label:'Клубный',games:24},{key:'RATING',label:'Рейтинговый',games:4}]}});
+  return json(profileSummary);
+ }
+ if(progressUxFixture&&url.pathname.startsWith('/api/player/profiles/')&&url.pathname.endsWith('/games'))return json({games:profileSummary.recent_games,total:4});
+ if(progressUxFixture&&url.pathname==='/api/player/insights'){
+  const recent10={games:10,wins:6,win_rate:60},recent20={games:20,wins:11,win_rate:55};
+  return json({player:profileSummary.player,performance:{career:{games:24,wins:14,win_rate:58},recent10,recent20,last30_days:recent10,red:recent10,black:recent10,roles:[],trend_vs_career:2},insights:[{kind:'synthetic',title:'Тестовая аналитика',text:'Только синтетические данные'}],opponents:{nemesis:[],comfortable:[]},social_graph:{center:{player_id:data.player.id,nickname:data.player.nickname,avatar_url:''},nodes:[]},elo_history:{source:'fixture',points:[]}});
+ }
+ if(progressUxFixture&&url.pathname==='/api/player/clocktower/rooms')return new URLSearchParams(location.search).has('roomsAvailable')?json({rooms:[]}):json({error:'Тестовый сервис недоступен'},503);
  if (url.pathname.endsWith('/birthday')) return json({});
  if (url.pathname.endsWith('/showcase')) return json({ awards: [], pinned_awards: [], history: [] });
  if(url.pathname==='/api/player/stories/past-1/vote'){followupVote=JSON.parse(String(init?.body||'{}')).nominee_player_id;return json({success:true});}
@@ -151,7 +162,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
    if (paymentFailures-- > 0) return json({ error: 'Нет связи' }, 503);
    return json(paymentData);
   }
-  case '/api/rating': return json({ players: NAMES.map((nickname,index) => ({ player_id: nickname === 'Чагин' ? data.player.id : `p-${index}`, nickname, elo: 1600-index*20, place: index+1 })) });
+  case '/api/rating': if(progressUxFixture)return json({players:Array.from({length:30},(_,i)=>({player_id:i===26?data.player.id:`test-${i}`,nickname:i===26?data.player.nickname:`Тестовый участник ${i+1}`,elo:i===26?1542:1800-i*10,place:i+1}))}); return json({ players: NAMES.map((nickname,index) => ({ player_id: nickname === 'Чагин' ? data.player.id : `p-${index}`, nickname, elo: 1600-index*20, place: index+1 })) });
   case '/api/player/judging': return json({ player: { judge_level: 'judge', judge_level_label: 'Судья' }, permissions: { novice: true, casual: true, rating: true, tournament: false }, club_games: [], tournament_games: [] });
   case '/api/player/evening-journey': return json({ journey: new URLSearchParams(location.search).get('scenario') === 'live' ? liveJourney : { phase: 'idle' } });
   case '/api/player/evening-live-status': return json({ live: new URLSearchParams(location.search).get('scenario') === 'live' });

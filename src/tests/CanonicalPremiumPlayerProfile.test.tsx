@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CanonicalPremiumPlayerProfile from '../components/player/CanonicalPremiumPlayerProfile.tsx';
 
@@ -208,6 +208,56 @@ describe('CanonicalPremiumPlayerProfile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Elo' }));
     expect(await screen.findByText('Игровая статистика скрыта игроком')).toBeDefined();
     expect(screen.queryByText(/Истории Elo пока нет/)).toBeNull();
+  });
+
+  it('uses the exact club leaderboard place instead of the summary rank for tied Elo', async () => {
+    const fetchMock=vi.fn((input: RequestInfo | URL)=>{
+      const url=String(input);
+      if(url.includes('/summary')) return response({
+        ...summary('self','Борис'),
+        player:{...summary('self','Борис').player,rating_position:1},
+        season:{label:'Осень 2026',games:4,wins:3,win_rate:75,place:3,total_players:18},
+      });
+      if(url==='/api/rating') return response({players:[
+        {player_id:'tie',nickname:'Алексей',elo:1200,place:1},
+        {player_id:'self',nickname:'Борис',elo:1200,place:2},
+      ]});
+      return response({});
+    });
+    vi.stubGlobal('fetch',fetchMock);
+    render(<CanonicalPremiumPlayerProfile playerId="self" selfPlayerId="self" mode="self"/>);
+    const hero=await screen.findByTestId('profile-key-stats');
+    const place=await within(hero).findByTestId('profile-elo-place');
+    expect(place.textContent).toBe('#2');
+    expect(within(hero).getByText('Место в клубе по Elo',{exact:true})).toBeDefined();
+    expect(within(hero).queryByText('#1',{exact:true})).toBeNull();
+    expect(within(hero).getByText('Место в сезоне по победам',{exact:true})).toBeDefined();
+    expect(within(hero).getByTestId('profile-season-place').textContent).toBe('#3');
+    expect(fetchMock.mock.calls.some(([url])=>String(url)==='/api/rating')).toBe(true);
+  });
+
+  it.each([
+    {name:'excluded/unplayed player',body:{players:[{player_id:'eligible',place:1,elo:1000}]},status:200},
+    {name:'invalid canonical place',body:{players:[{player_id:'self',place:0,elo:1200}]},status:200},
+    {name:'unavailable leaderboard',body:{error:'Нет связи'},status:503},
+  ])('does not present a summary rank as a club place for $name',async({body,status})=>{
+    let resolveRating!: (value:Response)=>void;
+    const rating=new Promise<Response>(resolve=>{resolveRating=resolve;});
+    const fetchMock=vi.fn((input:RequestInfo|URL)=>{
+      const url=String(input);
+      if(url.includes('/summary')) return response({...summary('self','Тестовый игрок'),player:{...summary('self','Тестовый игрок').player,rating_position:1}});
+      if(url==='/api/rating') return rating;
+      return response({});
+    });
+    vi.stubGlobal('fetch',fetchMock);
+    render(<CanonicalPremiumPlayerProfile playerId="self" selfPlayerId="self" mode="self"/>);
+    const hero=await screen.findByTestId('profile-key-stats');
+    await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>String(url)==='/api/rating')).toBe(true));
+    expect(within(hero).queryByTestId('profile-elo-place')).toBeNull();
+    await act(async()=>{resolveRating(await response(body,status));await rating;});
+    expect(within(hero).queryByTestId('profile-elo-place')).toBeNull();
+    expect(within(hero).queryByText('Место в клубе по Elo',{exact:true})).toBeNull();
+    expect(within(hero).getByText('Текущий Elo · всё время',{exact:true})).toBeDefined();
   });
 
   it('carries the former «Карьера» numbers in the overview: streaks, season, red and black', async () => {

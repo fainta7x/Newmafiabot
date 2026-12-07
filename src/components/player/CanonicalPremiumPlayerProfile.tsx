@@ -77,6 +77,7 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
     setTab(requested);
   },[initialTab]);
   const [summary,setSummary]=useState<any>(null);
+  const [clubPlace,setClubPlace]=useState<{playerId:string;place:number}|null>(null);
   // One scope for the overview statistics: a rating season or all time, and an evening format (owner, 2026-10-12).
   const [statPeriod,setStatPeriod]=useState(remembered.statPeriod||'all');
   const [statFormat,setStatFormat]=useState(remembered.statFormat||'all');
@@ -121,6 +122,24 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
   const restoreScroll=useRef(true);
   const playerRequestGeneration=useRef(0);
   const isSelf=mode==='self';
+  // The profile summary's rating_position counts higher Elo values; it is
+  // not the eligible club leaderboard's sequential place. Read that existing
+  // leaderboard only for visible overview statistics and never fall back to
+  // the summary rank (including on network failure or absent membership).
+  const canReadClubPlace=tab==='overview'&&!settings&&Boolean(summary)&&(isSelf||summary?.stats!=null)
+    &&String((summary?.player||summary?.profile)?.id??'')===playerId;
+  useEffect(()=>{
+    setClubPlace(null);
+    if(!canReadClubPlace) return;
+    const controller=new AbortController();
+    json('/api/rating',controller.signal).then(body=>{
+      if(controller.signal.aborted||!Array.isArray(body?.players)) return;
+      const row=body.players.find((item:any)=>item?.player_id===playerId);
+      const place=row?.place;
+      if(typeof place==='number'&&Number.isSafeInteger(place)&&place>0) setClubPlace({playerId,place});
+    }).catch(()=>{/* Optional display only: no club place when unavailable. */});
+    return ()=>controller.abort();
+  },[playerId,canReadClubPlace,summaryRetry]);
   const loading=summaryLoading||(['games','roles','elo'].includes(tab)&&!(tab==='elo'&&isSelf)&&contentLoading);
 
   useEffect(()=>{
@@ -317,7 +336,7 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
         {statsHidden?<section data-testid="profile-stats-hidden" className="rounded-2xl border border-white/10 bg-white/[.04] p-4 text-sm text-white/60">Игрок скрыл игровую статистику: игры, роли и Elo недоступны.</section>
         :<section data-testid="profile-club-summary" className="rounded-3xl border border-white/10 bg-white/[.035] p-4">
           {scopeSelector}
-          <PlayerProfileStatsHero games={stats.games??stats.completed_games??null} wins={stats.wins??null} winRate={stats.win_rate??null} elo={p.elo!=null?eloText(p.elo):stats.elo!=null?eloText(stats.elo):'—'} eloPlace={p.rating_position??null} seasonPlace={summary?.season?.place??null} seasonLabel={summary?.season?.label} scopeLabel={summary?.filters?`${summary.filters.period_label} · ${summary.filters.format_label}`:undefined} />
+          <PlayerProfileStatsHero games={stats.games??stats.completed_games??null} wins={stats.wins??null} winRate={stats.win_rate??null} elo={p.elo!=null?eloText(p.elo):stats.elo!=null?eloText(stats.elo):'—'} eloPlace={canReadClubPlace&&clubPlace?.playerId===playerId?clubPlace.place:null} seasonPlace={summary?.season?.place??null} seasonLabel={summary?.season?.label} scopeLabel={summary?.filters?`${summary.filters.period_label} · ${summary.filters.format_label}`:undefined} />
           {summary?.filters?<p data-testid="profile-stats-scope-note" className="mt-3 text-xs leading-5 text-white/55">Выборка: {summary.filters.period_label} · {summary.filters.format_label}. Текущее положение считается отдельно от выбранного среза.</p>:null}
 
         </section>}

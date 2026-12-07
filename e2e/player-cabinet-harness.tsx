@@ -73,7 +73,7 @@ const liveJourney = {
  latest_self_game: { game_key: 'preview-game-3', local_number: 3, won: true },
 };
 const profileSummary = {
- player: { id: data.player.id, nickname: data.player.nickname, avatar_url: null, elo: 1542, ...(progressUxFixture?{rating_position:27}:{}) },
+ player: { id: data.player.id, nickname: data.player.nickname, avatar_url: null, elo: 1542, ...(progressUxFixture?{rating_position:26}:{}) },
  stats: { games: 24, wins: 14, win_rate: 58, current_streak: 2, best_streak: 5, red: { games: 16, wins: 10, win_rate: 63 }, black: { games: 8, wins: 4, win_rate: 50 }, first_killed: 3, best_moves: 2, zero_round_voted: 0 },
  season: { label: 'Осень 2026', games: 9, wins: 6, win_rate: 67, place: progressUxFixture?12:3, total_players: 30 },
  recent_games: progressUxFixture?Array.from({length:4},(_,i)=>({id:`club:synthetic-${i}`,title:'Тестовая игра',date:'2026-12-01T18:00:00Z',game_number:i+1,role:'citizen',won:i%2===0})):[],
@@ -171,7 +171,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
    if (paymentFailures-- > 0) return json({ error: 'Нет связи' }, 503);
    return json(paymentData);
   }
-  case '/api/rating': if(progressUxFixture)return json({players:Array.from({length:30},(_,i)=>({player_id:i===26?data.player.id:`test-${i}`,nickname:i===26?data.player.nickname:`Тестовый участник ${i+1}`,elo:i===26?1542:1800-i*10,place:i+1}))}); return json({ players: NAMES.map((nickname,index) => ({ player_id: nickname === 'Чагин' ? data.player.id : `p-${index}`, nickname, elo: 1600-index*20, place: index+1 })) });
+  case '/api/rating': if(progressUxFixture)return json({players:Array.from({length:30},(_,i)=>({player_id:i===26?data.player.id:`test-${i}`,nickname:i===26?data.player.nickname:`Тестовый участник ${i+1}`,elo:i===25||i===26?1542:1800-i*10,place:i+1}))}); return json({ players: NAMES.map((nickname,index) => ({ player_id: nickname === 'Чагин' ? data.player.id : `p-${index}`, nickname, elo: 1600-index*20, place: index+1 })) });
   case '/api/player/judging': return json({ player: { judge_level: 'judge', judge_level_label: 'Судья' }, permissions: { novice: true, casual: true, rating: true, tournament: false }, club_games: [], tournament_games: [] });
   case '/api/player/evening-journey': return json({ journey: new URLSearchParams(location.search).get('scenario') === 'live' || staleLive ? liveJourney : { phase: 'idle' } });
   case '/api/player/evening-live-status': return json({ live: new URLSearchParams(location.search).get('scenario') === 'live' || staleLive });

@@ -196,3 +196,75 @@ for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
     }
   });
 }
+
+
+// Cross-package acceptance: no page reload between the two scroll owners.
+// Run on the combined tree, then again with the actual current main.
+if(!progressBaseline) for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
+  test(`combined scroll progress UX at ${width}x${height}`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/player-cabinet.html?scenario=stale-live&progressUxFixture=1&route=%2Fplayer%2Fevents');
+    const nav=page.getByTestId('player-bottom-nav');
+    const nearest=page.getByTestId('player-nearest-event');
+    const profile=page.getByTestId('canonical-premium-profile');
+    const analytics=profile.getByTestId('player-result-observations');
+    const footer=()=>nav.boundingBox();
+    const noOverflow=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    const assertDocumentOwns=async target=>{
+      const scroll=await target.evaluate(el=>{
+        const nested=[];
+        for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
+          if(/(auto|scroll)/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight+1)nested.push(node.id||node.className);
+        }
+        return {nested,rootOverflow:getComputedStyle(document.getElementById('root')).overflowY,document:document.scrollingElement===document.documentElement||document.scrollingElement===document.body};
+      });
+      expect(scroll.nested).toEqual([]);
+      expect(scroll.rootOverflow).toBe('visible');
+      expect(scroll.document).toBe(true);
+    };
+    const focusClear=async target=>{
+      await expect(target).toBeFocused();
+      const [box,h,n]=await Promise.all([target.boundingBox(),page.getByTestId('player-top-bar').boundingBox(),footer()]);
+      expect(box.y).toBeGreaterThanOrEqual(h.y+h.height-1);
+      expect(box.y+box.height).toBeLessThanOrEqual(n.y+1);
+    };
+    const checkEvenings=async label=>{
+      await expect(nearest).toContainText('Пятничный вечер клуба 2LA Noire');
+      await expect(page.getByTestId('player-evening-protocols')).toHaveJSProperty('open',false);
+      if(width>=1024){
+        await assertDocumentOwns(nearest);
+        await page.getByRole('button',{name:/Формат:/}).focus();
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await page.keyboard.press('Tab');await focusClear(nearest);
+        await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');await focusClear(nearest);
+      }
+      await noOverflow();
+      await page.screenshot({path:info.outputPath(`combined-evenings-${label}-${width}x${height}.png`),animations:'disabled'});
+    };
+    await checkEvenings('first');
+    await nav.getByRole('button',{name:'Прогресс',exact:true}).click();
+    await expect(profile).toBeVisible();
+    await expect(nearest).toHaveCount(0);
+    await expect(analytics).toBeVisible();
+    const analyticButton=analytics.getByRole('button',{name:/Моя аналитика/});
+    if(width>=1024){
+      await assertDocumentOwns(analyticButton);
+      expect(await profile.locator('main').evaluate(el=>getComputedStyle(el).overflowY)).toBe('visible');
+      await page.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
+      expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
+      await analyticButton.focus();await focusClear(analyticButton);
+    }else{
+      expect(await profile.locator('main').evaluate(el=>getComputedStyle(el).overflowY)).toBe('auto');
+      expect((await footer()).width).toBe(width);
+      await analyticButton.focus();
+    }
+    await page.keyboard.press('Enter');
+    await expect(analyticButton).toHaveAttribute('aria-expanded','true');
+    await expect(analytics.getByText('Тестовая аналитика')).toBeVisible();
+    await noOverflow();
+    await page.screenshot({path:info.outputPath(`combined-progress-${width}x${height}.png`),animations:'disabled'});
+    await nav.getByRole('button',{name:'Вечера',exact:true}).click();
+    await expect(profile).toHaveCount(0);
+    await checkEvenings('return');
+  });
+}

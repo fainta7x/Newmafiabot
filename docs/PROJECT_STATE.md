@@ -492,6 +492,8 @@ This real-world success and automated coverage are useful evidence, but they are
 
 ## Current queue
 
+- 2026-12-07 — first desktop player UX package (P1/P2): separate the live evening from future dates, disclose protocols explicitly, align desktop chrome to the existing workspace. Draft PR only; no merge or deploy authorized. Visual verification pending.
+
 Closed in the 2026-11-10 cleanup (verified against code, see `docs/AUDIT_LOG.md` C01–C09): the old «Current queue (organizer flow, approved 2026-09-24)», the per-day owner-request notes of Oct–Nov 2026 and the historical handoffs. Their delivered behaviour is described in the sections above, in `docs/BUSINESS_RULES.md` and in `docs/FEATURE_MAP.md`.
 
 Open work, in order:

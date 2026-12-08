@@ -1,0 +1,40 @@
+name: VK manual photo mobile evidence
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/components/crm/VkManualPhotosHome.tsx'
+      - 'src/server/routes/crmRoutes.ts'
+      - 'src/server/services/vkManualPhotoDownloadService.ts'
+      - 'src/tests/vkManualPhotoDownloadRoutes.test.ts'
+      - 'e2e/crm-overview-harness.tsx'
+      - 'e2e/tests/vk-manual-photos-mobile.spec.mjs'
+      - '.github/workflows/vk-manual-photos-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.18.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: npm ci --prefer-offline
+      - run: npx vitest run src/tests/vkManualPhotoDownloadRoutes.test.ts src/tests/VkManualPhotosHome.test.tsx
+      - run: npm ci --prefer-offline
+        working-directory: e2e
+      - run: node scripts/buildUiPreview.mjs
+      - run: npx playwright test --config playwright-preview.config.mjs vk-manual-photos-mobile.spec.mjs
+        working-directory: e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vk-manual-photos-preview
+          path: e2e/preview-results
+          retention-days: 14

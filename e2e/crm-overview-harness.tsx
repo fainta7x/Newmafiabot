@@ -64,10 +64,20 @@ const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringif
   headers: { 'Content-Type': 'application/json' },
 });
 
-globalThis.fetch = async (input: RequestInfo | URL) => {
+const vkFixture = new URLSearchParams(location.search).has('vkPhotos');
+let vkItems = [{ id:'test-new', title:'Тест новый пост', post_url:null, post_text:'Тестовый полный текст поста', created_at:'2026-12-08T10:00:00Z' }, { id:'test-old', title:'Тест старый пост', post_url:'https://vk.com/wall-1_2', post_text:null, created_at:'2026-12-08T09:00:00Z' }];
+const testImage = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), x=>x.charCodeAt(0));
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const url = new URL(raw, window.location.origin);
   // `?unfinished=1`: a past game left in draft (owner, 2026-10-27: game №17 of 23.10).
+  if (vkFixture && url.pathname === '/api/crm/vk-manual-photos') return jsonResponse({ items: vkItems });
+  if (vkFixture && url.pathname.startsWith('/api/crm/vk-manual-photos/')) {
+    const [,id,act] = url.pathname.match(/\/vk-manual-photos\/([^/]+)\/([^/]+)$/) || [];
+    if (act === 'image') return new URLSearchParams(location.search).has('vkFailImage') ? jsonResponse({error:'Тест: картинка недоступна'},403) : new Response(testImage, {headers:{'Content-Type':'image/png'}});
+    if (act === 'download-link' && init?.method === 'POST') return new URLSearchParams(location.search).has('vkFailLink') ? jsonResponse({error:'Тест: нет доступа к картинке'},403) : jsonResponse({path:'/api/crm/vk-manual-photo-file/' + 'a'.repeat(64),file_name:'vk-test.png'});
+    if (act === 'done' && init?.method === 'POST') { vkItems = vkItems.filter(item=>item.id!==id); return jsonResponse({ok:true}); }
+  }
   if (url.pathname === '/api/crm/publications/held') return jsonResponse({ items: [] });
   if (url.pathname === '/api/crm/command-center') return jsonResponse(new URLSearchParams(window.location.search).get('unfinished')
     ? { ...COMMAND_CENTER, unfinished_games: [{ id: 17, global_number: 17, evening: { id: 'e0', title: 'Спортивная мафия · пятница', starts_at: '2026-10-23T17:00:00.000Z' } }] }

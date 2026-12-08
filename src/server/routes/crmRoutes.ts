@@ -5,6 +5,7 @@ import { loadClubHygiene } from '../services/clubHygieneService.ts';
 import { DebtActionError, listDebtors, markPlayerDebtPaid, markPlayerDebtPartiallyPaid, remindDebtors } from '../services/debtActionsService.ts';
 import { loadMonthBirthdays } from '../services/monthBirthdaysService.ts';
 import { listPendingVkManualPhotos, loadVkManualPhotoImage, markVkManualPhotoDone } from '../services/vkManualPhotoService.ts';
+import { issueVkPhotoDownload, readVkPhotoDownload, vkPhotoFilename } from '../services/vkManualPhotoDownloadService.ts';
 import { Router, Response } from 'express';
 import { getDb, type DatabaseWrapper } from '../../db/index.ts';
 import { requireOrganizerAuth, AuthenticatedRequest } from '../auth.ts';
@@ -94,6 +95,31 @@ router.get('/vk-manual-photos/:id/image', requireOrganizerAuth, async (req: Auth
     res.type(image.mime === 'image/png' ? 'image/png' : 'image/jpeg');
     return res.send(image.bytes);
   } catch (error: any) { return res.status(500).json({ error: error?.message || 'Не удалось загрузить картинку' }); }
+});
+// Issue a capability only with the same organizer permission as the original image.
+// Relative paths prevent trusting a forwarded Host header; the client uses its own HTTPS origin.
+router.post('/vk-manual-photos/:id/download-link', requireOrganizerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const id = String(req.params.id);
+    const image = await loadVkManualPhotoImage(req.db || await getDb(), id);
+    if (!image) return res.status(404).json({ error: 'Картинка не найдена' });
+    const token = issueVkPhotoDownload(id, image);
+    return res.json({ path: `/api/crm/vk-manual-photo-file/${token}`, file_name: vkPhotoFilename(id, image.mime) });
+  } catch { return res.status(500).json({ error: 'Не удалось подготовить ссылку на картинку' }); }
+});
+// No cookie is required by Telegram's native downloader; the short-lived token is the credential.
+// No lookup by an untrusted image id, no queue or publication mutation.
+router.get('/vk-manual-photo-file/:token', async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('X-Content-Type-Options', 'nosniff');
+  const image = readVkPhotoDownload(String(req.params.token));
+  if (!image) return res.status(404).json({ error: 'Ссылка устарела. Откройте картинку в CRM снова.' });
+  res.set('Access-Control-Allow-Origin', 'https://web.telegram.org');
+  res.set('Content-Disposition', `${req.query.inline === '1' ? 'inline' : 'attachment'}; filename="${image.fileName}"`);
+  res.type(image.mime);
+  return res.send(image.bytes);
 });
 router.post('/vk-manual-photos/:id/done', requireOrganizerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {

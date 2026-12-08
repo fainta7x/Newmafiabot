@@ -1,0 +1,47 @@
+/* Desktop progress only: document owns scrolling; the standalone and modal
+   profiles retain their independent scroll/restore contract. */
+@media (min-width: 1024px) {
+  /* Base CSS gives html/body/#root height:100% and overflow-x:hidden,
+     which implicitly makes overflow-y:auto on #root. On this page alone,
+     let the document grow with its content instead of creating that scroller. */
+  html:has(.player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"]),
+  body:has(.player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"]),
+  #root:has(.player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"]) {
+    height: auto;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+  html:has(.player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"]) {
+    scroll-padding-top: calc(var(--app-player-top-bar-height, 56px) + 8px);
+    scroll-padding-bottom: calc(var(--app-content-bottom, 68px) + 8px);
+  }
+  .player-cabinet-shell:has(> .canonical-profile[data-profile-scroll="cabinet"]) {
+    display: block;
+    height: auto;
+    min-height: var(--tg-viewport-stable-height, 100dvh) !important;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+  .player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"] {
+    height: auto;
+    flex: none;
+    overflow: visible;
+  }
+  .player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"] > .profile-content {
+    flex: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+    padding-bottom: 24px;
+  }
+  .player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"] :is(button, a, input, select, summary) {
+    scroll-margin-top: 80px;
+    scroll-margin-bottom: 84px;
+  }
+  .player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"] .profile-overview-with-insights > [data-testid="profile-club-summary"] {
+    grid-column: 1;
+  }
+  .player-cabinet-shell > .canonical-profile[data-profile-scroll="cabinet"] .profile-overview-insights {
+    grid-column: 2;
+    min-width: 0;
+  }
+}

@@ -54,7 +54,7 @@ describe('ЛК «Сообщество → Рейтинг → Elo»: карточ
     const search = screen.getByRole('searchbox', { name: 'Найти в рейтинге' });
     fireEvent.change(search, { target: { value: '  БоР  ' } });
     expect(screen.getByRole('status').textContent).toContain('Найдено: 1 из 4');
-    expect(screen.getByRole('button', { name: 'Открыть профиль Борис, место 2, Elo 1560' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Открыть профиль Борис, место по клубному Elo 2, Elo 1560$/ })).toBeDefined();
     expect(screen.queryByTestId('rating-leaders')).toBeNull();
     expect(screen.getByTestId('rating-self-card').textContent).toContain('#4');
     fireEvent.click(screen.getByRole('button', { name: /Открыть профиль Борис/ }));

@@ -36,7 +36,7 @@ function RatingPersonCard({ person, selfId, featured = false }: {
       data-testid={isSelf ? 'rating-self-row' : `rating-player-${person.player_id}`}
       onClick={() => openCanonicalPlayerProfile(person.player_id)}
       className={`ds-focus-ring flex min-h-[76px] w-full items-center gap-3 rounded-[20px] border p-3 text-left transition-colors active:bg-white/[0.1] ${isSelf ? 'border-white/25 bg-white/[0.09]' : featured ? rankAppearance(person.place) : 'border-white/[0.07] bg-black/20 hover:bg-white/[0.06]'}`}
-      aria-label={`Открыть профиль ${person.nickname}, место ${person.place}, Elo ${Math.round(Number(person.elo || 0))}`}
+      aria-label={`Открыть профиль ${person.nickname}, место по клубному Elo ${person.place}, Elo ${Math.round(Number(person.elo || 0))}`}
     >
       <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[14px] border text-[14px] font-semibold tabular-nums ${rankAppearance(person.place)}`} aria-hidden="true">
         {person.place}
@@ -44,7 +44,7 @@ function RatingPersonCard({ person, selfId, featured = false }: {
       <RatingAvatar player={person} featured={featured} />
       <span className="min-w-0 flex-1">
         <span className={`block line-clamp-2 break-words font-semibold leading-5 text-white ${featured ? 'text-[15px]' : 'text-[14px]'}`}>{person.nickname}</span>
-        <span className="mt-0.5 block text-[12px] leading-4 text-white/45">{isSelf ? 'Мой профиль' : `${person.place}-е место`}</span>
+        <span className="mt-0.5 block text-[12px] leading-4 text-white/45">{isSelf ? 'Мой профиль' : `${person.place}-е место по Elo`}</span>
       </span>
       <span className="shrink-0 text-right">
         <span className="block text-[17px] font-semibold tabular-nums leading-5 text-white">{Math.round(Number(person.elo || 0))}</span>
@@ -99,7 +99,7 @@ export default function PlayerRatingTable({ playerId }: { playerId: string }) {
           >
             <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/[0.10] text-[22px] font-semibold tabular-nums text-white">#{self.place}</span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[12px] font-medium text-white/50">Моё место</span>
+              <span className="block text-[12px] font-medium text-white/50">Моё место по клубному Elo</span>
               <span className="mt-0.5 block text-sm font-semibold text-white">{self.nickname}</span>
               <span className="mt-0.5 block text-[11px] text-white/45">Среди {players?.length || 0} игроков</span>
             </span>
@@ -136,7 +136,7 @@ export default function PlayerRatingTable({ playerId }: { playerId: string }) {
             <div className="rounded-2xl bg-black/20 px-3 py-6 text-center text-[13px] text-white/50">Загружаем рейтинг…</div>
           ) : query && players.length ? (
             <div className="space-y-2" aria-label="Результаты поиска в рейтинге">
-              <p role="status" className="px-1 text-[12px] text-white/50">Найдено: {matches.length} из {players.length} · места в общем рейтинге</p>
+              <p role="status" className="px-1 text-[12px] text-white/50">Найдено: {matches.length} из {players.length} · места по клубному Elo</p>
               {matches.map((person) => <RatingPersonCard key={person.player_id} person={person} selfId={playerId} />)}
               {!matches.length && <p className="rounded-2xl bg-black/20 px-3 py-6 text-center text-sm leading-5 text-white/50">Никого не нашли. Измените запрос или очистите поиск, чтобы увидеть весь рейтинг.</p>}
             </div>

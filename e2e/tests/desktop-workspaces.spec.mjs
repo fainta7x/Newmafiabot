@@ -93,3 +93,178 @@ for (const width of [390, 700, 1024, 1366, 1440]) {
     }
   });
 }
+
+
+// Exact same fixtures are used for baseline screenshots and new assertions.
+// No real club player identifiers, contacts or production requests.
+const progressBaseline=process.env.PLAYER_PROGRESS_BASELINE==='1';
+for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
+  test(`${progressBaseline?'baseline progress UX':'progress UX'} at ${width}x${height}`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    const open=route=>page.goto('/e2e/player-cabinet.html?progressUxFixture=1&route='+encodeURIComponent(route));
+    const shot=async name=>{await page.evaluate(async()=>{await document.fonts.ready;});await page.screenshot({path:info.outputPath(`${name}-${progressBaseline?'before':'after'}-${width}x${height}.png`),animations:'disabled'});};
+    const noOverflow=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await open('/player/profile/overview');
+    const profile=page.getByTestId('canonical-premium-profile');
+    const summary=profile.getByTestId('profile-key-stats');
+    const analytics=profile.getByTestId('player-result-observations');
+    await expect(summary).toContainText('#12');
+    await expect(analytics).toBeVisible();
+    await shot('progress');
+    if(!progressBaseline){
+      await expect(summary.getByTestId('profile-elo-place')).toHaveText('#27');
+      await expect(summary.getByTestId('profile-season-place')).toHaveText('#12');
+      await expect(summary).toContainText('Место в клубе по Elo');
+      await expect(summary).toContainText('Место в сезоне по победам');
+      const [a,footer,top]=await Promise.all([analytics.boundingBox(),page.getByTestId('player-bottom-nav').boundingBox(),page.getByTestId('player-top-bar').boundingBox()]);
+      if(width>=1024){
+        expect(a.y).toBeGreaterThan(top.y+top.height);
+        expect(a.y+48).toBeLessThan(footer.y);
+        const scroll=await profile.locator('main').evaluate(el=>({overflow:getComputedStyle(el).overflowY,client:el.clientHeight,content:el.scrollHeight,document:document.scrollingElement.scrollHeight>innerHeight}));
+        expect(scroll.overflow).toBe('visible');
+        expect(scroll.content-scroll.client).toBeLessThanOrEqual(1);
+        expect(scroll.document).toBe(true);
+        await page.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
+        expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
+        await page.evaluate(()=>window.scrollTo(0,0));
+      }else{
+        expect(await profile.locator('main').evaluate(el=>getComputedStyle(el).overflowY)).toBe('auto');
+      }
+      const analyticButton=analytics.getByRole('button',{name:/Моя аналитика/});
+      await analyticButton.focus();await page.keyboard.press('Enter');
+      await expect(analyticButton).toHaveAttribute('aria-expanded','true');
+      await expect(analytics.getByText('Тестовая аналитика')).toBeVisible();
+      await profile.getByRole('combobox',{name:'Период статистики'}).selectOption('recent10');
+      await expect(profile.getByTestId('profile-stats-scope-note')).toContainText('Последние 10 игр');
+      await profile.getByRole('button',{name:'Карьера',exact:true}).focus();await page.keyboard.press('Enter');
+      await expect(profile.getByRole('navigation',{name:'Разделы карьеры'})).toBeVisible();
+      await profile.getByRole('button',{name:'Обзор',exact:true}).click();
+      await expect(profile.getByRole('combobox',{name:'Период статистики'})).toHaveValue('recent10');
+      await noOverflow();
+    }
+    await open('/player/rating');
+    const self=page.getByTestId('rating-self-card');
+    const table=page.getByRole('region',{name:'Игроки рейтинга'});
+    await expect(self).toContainText('#27');
+    await shot('rating');
+    if(!progressBaseline){
+      await expect(self).toContainText('Моё место по клубному Elo');
+      if(width>=1024){const [s,t]=await Promise.all([self.boundingBox(),table.boundingBox()]);expect(s.x).toBeGreaterThan(t.x+t.width);}
+      const search=page.getByRole('searchbox',{name:'Найти в рейтинге'});
+      await search.focus();await page.keyboard.type('Тестовый игрок');
+      await expect(page.getByTestId('rating-self-row')).toBeVisible();
+      await expect(page.getByRole('status').filter({hasText:'Найдено: 1'})).toBeVisible();
+      await page.getByRole('button',{name:'Очистить поиск'}).focus();await page.keyboard.press('Enter');
+      await expect(search).toHaveValue('');
+      for(const label of ['Лига','Турниры','Elo']){
+        const tab=page.getByLabel('Разделы рейтинга').getByRole('button',{name:label,exact:true});
+        await tab.focus();await page.keyboard.press('Enter');
+        await noOverflow();
+      }
+    }
+    await open('/player/club/games');
+    const tower=page.getByTestId('player-club-clocktower');
+    await expect(tower).toBeVisible();
+    // The catalog card is below the fold on mobile. Capture the actual card,
+    // not an unrelated screenshot of the first three games.
+    await tower.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    await shot('clocktower-catalog');
+    if(!progressBaseline)await expect(tower).toContainText('Анонс · онлайн-игра пока недоступна');
+    await tower.focus();
+    if(!progressBaseline){
+      const [c,h,n]=await Promise.all([tower.boundingBox(),page.getByTestId('player-top-bar').boundingBox(),page.getByTestId('player-bottom-nav').boundingBox()]);
+      expect(c.y).toBeGreaterThanOrEqual(h.y+h.height-1);
+      expect(c.y+c.height).toBeLessThanOrEqual(n.y+1);
+    }
+    await page.keyboard.press('Enter');
+    const screen=page.getByTestId('player-clocktower');
+    await expect(screen.getByRole('alert')).toBeVisible();
+    await shot('clocktower');
+    if(!progressBaseline){
+      await expect(screen).toContainText('В приложении пока нет онлайн-игры');
+      await expect(screen.getByTestId('clocktower-create')).toHaveCount(0);
+      await expect(screen.getByTestId('clocktower-rules')).toBeVisible();
+      const title=screen.locator('header').getByText('Кровь на часовой башне',{exact:true});
+      const [heading,bar]=await Promise.all([title.boundingBox(),screen.locator('header').boundingBox()]);
+      expect(heading.y).toBeGreaterThanOrEqual(bar.y);
+      expect(heading.y+heading.height).toBeLessThanOrEqual(bar.y+bar.height);
+      await noOverflow();
+      await page.goto('/e2e/player-cabinet.html?progressUxFixture=1&roomsAvailable=1&route=%2Fplayer%2Fclocktower');
+      await expect(page.getByTestId('clocktower-create')).toBeVisible();
+      await expect(page.getByText('Комнаты для организации настольных встреч (не онлайн-игра).')).toBeVisible();
+      await shot('clocktower-rooms-available');
+    }
+  });
+}
+
+
+// Cross-package acceptance: no page reload between the two scroll owners.
+// Run on the combined tree, then again with the actual current main.
+if(!progressBaseline) for(const [width,height] of [[390,713],[1366,768],[1920,889]]){
+  test(`combined scroll progress UX at ${width}x${height}`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/player-cabinet.html?scenario=stale-live&progressUxFixture=1&route=%2Fplayer%2Fevents');
+    const nav=page.getByTestId('player-bottom-nav');
+    const nearest=page.getByTestId('player-nearest-event');
+    const profile=page.getByTestId('canonical-premium-profile');
+    const analytics=profile.getByTestId('player-result-observations');
+    const footer=()=>nav.boundingBox();
+    const noOverflow=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    const assertDocumentOwns=async target=>{
+      const scroll=await target.evaluate(el=>{
+        const nested=[];
+        for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
+          if(/(auto|scroll)/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight+1)nested.push(node.id||node.className);
+        }
+        return {nested,rootOverflow:getComputedStyle(document.getElementById('root')).overflowY,document:document.scrollingElement===document.documentElement||document.scrollingElement===document.body};
+      });
+      expect(scroll.nested).toEqual([]);
+      expect(scroll.rootOverflow).toBe('visible');
+      expect(scroll.document).toBe(true);
+    };
+    const focusClear=async target=>{
+      await expect(target).toBeFocused();
+      const [box,h,n]=await Promise.all([target.boundingBox(),page.getByTestId('player-top-bar').boundingBox(),footer()]);
+      expect(box.y).toBeGreaterThanOrEqual(h.y+h.height-1);
+      expect(box.y+box.height).toBeLessThanOrEqual(n.y+1);
+    };
+    const checkEvenings=async label=>{
+      await expect(nearest).toContainText('Пятничный вечер клуба 2LA Noire');
+      await expect(page.getByTestId('player-evening-protocols')).toHaveJSProperty('open',false);
+      if(width>=1024){
+        await assertDocumentOwns(nearest);
+        await page.getByRole('button',{name:/Формат:/}).focus();
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await page.keyboard.press('Tab');await focusClear(nearest);
+        await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');await focusClear(nearest);
+      }
+      await noOverflow();
+      await page.screenshot({path:info.outputPath(`combined-evenings-${label}-${width}x${height}.png`),animations:'disabled'});
+    };
+    await checkEvenings('first');
+    await nav.getByRole('button',{name:'Прогресс',exact:true}).click();
+    await expect(profile).toBeVisible();
+    await expect(nearest).toHaveCount(0);
+    await expect(analytics).toBeVisible();
+    const analyticButton=analytics.getByRole('button',{name:/Моя аналитика/});
+    if(width>=1024){
+      await assertDocumentOwns(analyticButton);
+      expect(await profile.locator('main').evaluate(el=>getComputedStyle(el).overflowY)).toBe('visible');
+      await page.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
+      expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
+      await analyticButton.focus();await focusClear(analyticButton);
+    }else{
+      expect(await profile.locator('main').evaluate(el=>getComputedStyle(el).overflowY)).toBe('auto');
+      expect((await footer()).width).toBe(width);
+      await analyticButton.focus();
+    }
+    await page.keyboard.press('Enter');
+    await expect(analyticButton).toHaveAttribute('aria-expanded','true');
+    await expect(analytics.getByText('Тестовая аналитика')).toBeVisible();
+    await noOverflow();
+    await page.screenshot({path:info.outputPath(`combined-progress-${width}x${height}.png`),animations:'disabled'});
+    await nav.getByRole('button',{name:'Вечера',exact:true}).click();
+    await expect(profile).toHaveCount(0);
+    await checkEvenings('return');
+  });
+}

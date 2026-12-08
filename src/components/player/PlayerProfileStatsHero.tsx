@@ -8,11 +8,12 @@ type Props = {
   winRate: number | null | undefined;
   elo: string;
   seasonPlace: number | null | undefined;
+  eloPlace?: number | null;
   scopeLabel?: string;
   seasonLabel?: string;
 };
 
-export default function PlayerProfileStatsHero({ games, wins, winRate, elo, seasonPlace, scopeLabel, seasonLabel }: Props) {
+export default function PlayerProfileStatsHero({ games, wins, winRate, elo, eloPlace, seasonPlace, scopeLabel, seasonLabel }: Props) {
   const played = Number(games);
   const won = Number(wins);
   const hasPlayed = Number.isFinite(played) && played > 0;
@@ -35,8 +36,8 @@ export default function PlayerProfileStatsHero({ games, wins, winRate, elo, seas
     </dl>
     <h3 className="mt-4 border-t border-white/10 pt-3 text-xs font-semibold text-white/65">Текущее положение</h3>
     <dl className="mt-2 grid grid-cols-2 gap-3">
-      <div><dt className="text-xs text-white/55">Текущий Elo · всё время</dt><dd className="mt-1 text-xl font-semibold tabular-nums">{elo}</dd></div>
-      <div><dt className="text-xs text-white/55">Место в сезоне</dt><dd className="mt-1 text-xl font-semibold tabular-nums">{seasonPlace && seasonPlace > 0 ? `#${seasonPlace}` : '—'}</dd><p className="mt-1 text-xs leading-5 text-white/55">{seasonLabel || 'Текущий сезон'} · по победам</p></div>
+      <div><dt className="text-xs text-white/55">Текущий Elo · всё время</dt><dd className="mt-1 text-xl font-semibold tabular-nums">{elo}</dd>{eloPlace!=null&&eloPlace>0&&<><dt className="mt-2 text-xs text-white/55">Место в клубе по Elo</dt><dd className="text-base font-semibold tabular-nums" data-testid="profile-elo-place">#{eloPlace}</dd></>}</div>
+      <div><dt className="text-xs text-white/55">Место в сезоне по победам</dt><dd data-testid="profile-season-place" className="mt-1 text-xl font-semibold tabular-nums">{seasonPlace && seasonPlace > 0 ? `#${seasonPlace}` : '—'}</dd><p className="mt-1 text-xs leading-5 text-white/55">{seasonLabel || 'Текущий сезон'}</p></div>
     </dl>
   </section>;
 }

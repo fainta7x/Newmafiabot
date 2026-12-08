@@ -3,7 +3,7 @@ import type { DatabaseWrapper } from '../../db/index.ts';
 import { ensureDrawingTelephoneSchema } from '../../db/ensureDrawingTelephoneSchema.ts';
 import {
   TELEPHONE_MAX_LINKS, TELEPHONE_MIN_LINKS, TELEPHONE_REWARD, TELEPHONE_TEXT_MAX, TELEPHONE_TURN_HOURS, TELEPHONE_NIGHT_FROM_HOUR, TELEPHONE_NIGHT_TO_HOUR, telephoneDayMsBetween, telephoneDeadline,
-  normalizeTelephonePhrase, telephoneLinkKind, telephoneWords,
+  normalizeTelephonePhrase, telephoneLinkKind, telephoneWords, telephoneActivityAt, compareTelephonePlayers,
   type TelephoneActivity, type TelephoneChainState, type TelephoneItem, type TelephoneListState, type TelephonePlayer, type TelephoneStep,
 } from '../../shared/drawingTelephone.ts';
 import { mutateTokenBalance } from './tokenLedgerService.ts';
@@ -26,7 +26,7 @@ const NIGHT_MS = (TELEPHONE_NIGHT_TO_HOUR - TELEPHONE_NIGHT_FROM_HOUR) * 3_600_0
 const MAX_PNG_BYTES = 400_000;
 
 /** Players who can take part: a profile with Telegram or VK linked, so the bot can tell them «твой ход». */
-export async function telephonePlayers(db: DatabaseWrapper): Promise<TelephonePlayer[]> {
+export async function telephonePlayers(db: DatabaseWrapper, now = new Date()): Promise<TelephonePlayer[]> {
   await ensureDrawingTelephoneSchema(db); // the opt-out table is read below
   const players = await db.all<TelephonePlayer>(`
     SELECT DISTINCT p.id, p.nickname, p.telegram_username FROM players p
@@ -37,46 +37,36 @@ export async function telephonePlayers(db: DatabaseWrapper): Promise<TelephonePl
   // Who blocked the bot is not in the lists (owner, 2026-11-18; before that he could be chosen with «напиши ему сам»):
   // the bot cannot tell him «твой ход».
   const blocked = await loadBotBlockedPlayers(db).catch(() => new Map<string, string>());
-  const activity = await telephoneActivity(db).catch(() => new Map<string, TelephoneActivity>());
+  const lastPlayed = await telephoneLastPlayedAt(db);
   return players.filter((player) => !blocked.has(String(player.id)))
     .map((player) => {
-      const group = activity.get(String(player.id)) || 'sometimes';
-      return { ...player, telegram_username: player.telegram_username ? String(player.telegram_username).replace(/^@/, '') : null, bot_blocked: false, rarely_answers: group === 'rarely', activity: group };
-    });
+      const last_played_at = lastPlayed.get(String(player.id)) ?? null;
+      const activity = telephoneActivityAt(last_played_at, now);
+      return { ...player, telegram_username: player.telegram_username ? String(player.telegram_username).replace(/^@/, '') : null, bot_blocked: false, rarely_answers: activity === 'rarely', activity, last_played_at };
+    }).sort(compareTelephonePlayers);
 }
 
-/** How many of the last turns given to a player count (owner, 2026-11-18: «последние 5 ходов»). */
-export const TELEPHONE_ACTIVITY_TURNS = 5;
-type TurnOutcome = 'answered' | 'declined' | 'missed';
-/**
- * The groups of the list (owner, 2026-11-19; see TelephoneActivity): by the last 5 turns given to a player (a move or the
- * guess). The history is read from what the game already keeps: the links and guesses, and the «ход вернулся» messages,
- * which say why the turn came back («не успел» — ran out of time, «отказался» — «Не хочу»). A turn returned because the
- * player switched «Не зовите меня в цепочки» on does not count.
- */
-export async function telephoneActivity(db: DatabaseWrapper): Promise<Map<string, TelephoneActivity>> {
-  const events: Array<{ player: string; at: string; outcome: TurnOutcome }> = [];
-  for (const row of await db.all<{ player_id: string; created_at: string }>('SELECT player_id, created_at FROM telephone_links')) events.push({ player: String(row.player_id), at: String(row.created_at), outcome: 'answered' });
-  for (const row of await db.all<{ guesser_player_id: string; finished_at: string }>(`SELECT guesser_player_id, finished_at FROM telephone_chains WHERE status = 'done' AND guess IS NOT NULL`)) events.push({ player: String(row.guesser_player_id), at: String(row.finished_at), outcome: 'answered' });
-  const returns = await db.all<{ notification_key: string; text: string; created_at: string }>(`SELECT notification_key, text, created_at FROM personal_notification_deliveries WHERE notification_key LIKE 'telephone:%:back:%' OR notification_key LIKE 'telephone:%:guesser-back:%'`).catch(() => []);
-  for (const row of returns) {
-    const text = String(row.text || '');
-    if (text.includes('отключил участие')) continue;
-    const player = String(row.notification_key).split(':').pop() || '';
-    if (player) events.push({ player, at: String(row.created_at), outcome: text.includes('не успел') ? 'missed' : text.includes('отказался') ? 'declined' : 'answered' });
+/** Only persisted moves count. The author's starting phrase, assignments, refusals, reminders and timeouts do not. */
+export async function telephoneLastPlayedAt(db: DatabaseWrapper): Promise<Map<string, string>> {
+  const rows = await db.all<{ player_id: string; played_at: string }>(`
+    SELECT player_id, MAX(played_at) AS played_at FROM (
+      SELECT player_id, created_at AS played_at FROM telephone_links WHERE kind IN ('drawing', 'caption')
+      UNION ALL
+      SELECT guesser_player_id AS player_id, finished_at AS played_at FROM telephone_chains
+       WHERE status = 'done' AND guess IS NOT NULL AND finished_at IS NOT NULL
+    ) played GROUP BY player_id`);
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    const at = Date.parse(row.played_at);
+    if (Number.isFinite(at)) result.set(String(row.player_id), new Date(at).toISOString());
   }
-  const byPlayer = new Map<string, typeof events>();
-  for (const event of events) byPlayer.set(event.player, [...(byPlayer.get(event.player) || []), event]);
-  const groups = new Map<string, TelephoneActivity>();
-  for (const [player, list] of byPlayer) {
-    const last = list.sort((a, b) => b.at.localeCompare(a.at)).slice(0, TELEPHONE_ACTIVITY_TURNS);
-    const missed = last.filter((event) => event.outcome === 'missed').length;
-    const notPlayed = last.filter((event) => event.outcome !== 'answered').length;
-    groups.set(player, last.length >= 2 && notPlayed * 2 > last.length ? 'rarely' : last.length >= 3 && missed <= 1 ? 'active' : 'sometimes');
-  }
-  return groups;
+  return result;
 }
-/** «Часто не отвечает» — the bottom group (owner, 2026-11-18, widened 2026-11-19 by «Не хочу»). */
+
+export async function telephoneActivity(db: DatabaseWrapper, now = new Date()): Promise<Map<string, TelephoneActivity>> {
+  return new Map([...await telephoneLastPlayedAt(db)].map(([id, at]) => [id, telephoneActivityAt(at, now)]));
+}
+/** Compatibility for old consumers: the bottom played group, not players who have never played. */
 export async function rarelyAnswering(db: DatabaseWrapper): Promise<Set<string>> {
   return new Set([...(await telephoneActivity(db))].filter(([, group]) => group === 'rarely').map(([player]) => player));
 }

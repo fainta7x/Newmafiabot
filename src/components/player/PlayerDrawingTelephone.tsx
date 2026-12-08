@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { getJson, sendJson } from '../../lib/requestJson.ts';
 import { appConfirm } from '../../lib/appConfirm.ts';
 import {
-  TELEPHONE_ACTIVITY_GROUPS, TELEPHONE_COLORS, TELEPHONE_MAX_LINKS, TELEPHONE_MIN_LINKS, TELEPHONE_TEXT_MAX, TELEPHONE_TURN_HOURS,
+  TELEPHONE_ACTIVITY_GROUPS, compareTelephonePlayers, telephoneLastPlayedDate, TELEPHONE_COLORS, TELEPHONE_MAX_LINKS, TELEPHONE_MIN_LINKS, TELEPHONE_TEXT_MAX, TELEPHONE_TURN_HOURS,
   type TelephoneChainState, type TelephoneItem, type TelephoneListState, type TelephonePlayer,
 } from '../../shared/drawingTelephone.ts';
 import './dailyWord.css';
@@ -148,17 +148,18 @@ function PlayerPicker({ label, chainId, exclude, value, onChange, testId }: { la
   useEffect(() => { void getJson<{ items: TelephonePlayer[] }>(`${API}/players${chainId ? `?chain=${encodeURIComponent(chainId)}` : ''}`, 'Не удалось загрузить игроков').then((data) => setPlayers(data.items)).catch((e) => setError(message(e))); }, [chainId]);
   const list = useMemo(() => players.filter((p) => !exclude.includes(p.id) && p.nickname.toLocaleLowerCase('ru-RU').includes(query.trim().toLocaleLowerCase('ru-RU'))), [players, exclude, query]);
   const chosen = players.find((p) => p.id === value);
+  const date = (p: TelephonePlayer) => { const formatted = telephoneLastPlayedDate(p.last_played_at); return formatted ? <span className="tp-last-played" data-testid="telephone-last-played">{formatted}</span> : null; };
   return <fieldset className="tp-picker" data-testid={testId}><legend>{label}</legend>
-    {chosen ? <><div className="tp-chosen"><strong>{chosen.nickname}</strong><button type="button" onClick={() => onChange('')}>Изменить</button></div>
+    {chosen ? <><div className="tp-chosen"><strong>{chosen.nickname}{date(chosen)}</strong><button type="button" onClick={() => onChange('')}>Изменить</button></div>
       {chosen.bot_blocked && <p className="tp-blocked-note" data-testid="telephone-blocked-note">{chosen.nickname} заблокировал бота: сообщение «твой ход» до него не дойдёт. После передачи хода напишите ему сами — дадим ссылку.</p>}</> : <>
       <input type="search" placeholder="Найти по нику" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={`${label}: поиск`} />
       {error && <p role="alert">{error}</p>}
-      {/* Groups by the last 5 turns (owner, 2026-11-19): who plays all the time is on top and highlighted. */}
+      {/* Latest actually submitted move; never-played players remain selectable. */}
       <div className="tp-groups">{TELEPHONE_ACTIVITY_GROUPS.map((group) => {
-        const members = list.filter((p) => (p.activity || (p.rarely_answers ? 'rarely' : 'sometimes')) === group.activity).slice(0, 40);
+        const members = list.filter((p) => (p.activity || 'never') === group.activity).sort(compareTelephonePlayers).slice(0, 40);
         return members.length ? <div key={group.activity} className="tp-group" data-testid={`telephone-group-${group.activity}`}>
           <p className="tp-group-title">{group.title}</p>
-          <ul>{members.map((p) => <li key={p.id}><button type="button" className={group.activity === 'active' ? 'tp-active' : undefined} onClick={() => onChange(p.id, p)}>{p.nickname}{p.bot_blocked ? <span className="tp-blocked"> · бот не пишет</span> : null}</button></li>)}</ul>
+          <ul>{members.map((p) => <li key={p.id}><button type="button" className={group.activity === 'active' ? 'tp-active' : undefined} onClick={() => onChange(p.id, p)}>{p.nickname}{date(p)}{p.bot_blocked ? <span className="tp-blocked"> · бот не пишет</span> : null}</button></li>)}</ul>
         </div> : null;
       })}</div>
       {!list.length && !error && <p>Никого не нашли.</p>}

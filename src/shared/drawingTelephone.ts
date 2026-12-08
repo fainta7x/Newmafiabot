@@ -61,19 +61,33 @@ export type TelephoneLinkKind = 'drawing' | 'caption';
 export const telephoneLinkKind = (position: number): TelephoneLinkKind => (position % 2 === 1 ? 'drawing' : 'caption');
 export type TelephoneItem = { kind: 'phrase' | TelephoneLinkKind | 'guess'; position: number; nickname: string; text: string | null; image: string | null };
 /** `bot_blocked`: the player blocked the club bot, so «твой ход» will not reach him (owner, 2026-11-16). */
-/**
- * activity — the groups of the «кому передать ход» list by the last 5 turns given to the player (owner, 2026-11-19):
- * `active` «играют постоянно» — at least 3 turns, at most one ran out of time («Не хочу» is an answer);
- * `rarely` «не играют или отвечают редко» — more than half of them ran out of time or were «Не хочу» (at least 2 turns);
- * `sometimes` — everybody else, also who has had no turns yet. rarely_answers = activity `rarely` (kept for old clients).
- */
-export type TelephoneActivity = 'active' | 'sometimes' | 'rarely';
+/** Activity is based only on the latest submitted drawing, caption or guess (owner, 2026-12-08). */
+export type TelephoneActivity = 'active' | 'sometimes' | 'rarely' | 'never';
 export const TELEPHONE_ACTIVITY_GROUPS: Array<{ activity: TelephoneActivity; title: string }> = [
-  { activity: 'active', title: 'Играют постоянно' },
-  { activity: 'sometimes', title: 'Играют иногда или ещё не ходили' },
-  { activity: 'rarely', title: 'Не играют или отвечают редко' },
+  { activity: 'active', title: 'Играют' },
+  { activity: 'sometimes', title: 'Играют иногда' },
+  { activity: 'rarely', title: 'Давно не играли' },
+  { activity: 'never', title: 'Ещё не играли' },
 ];
-export type TelephonePlayer = { id: string; nickname: string; bot_blocked?: boolean; telegram_username?: string | null; rarely_answers?: boolean; activity?: TelephoneActivity };
+export function telephoneActivityAt(lastPlayedAt: string | null | undefined, now = new Date()): TelephoneActivity {
+  const at = lastPlayedAt ? Date.parse(lastPlayedAt) : NaN;
+  if (!Number.isFinite(at)) return 'never';
+  const elapsed = now.getTime() - at;
+  return elapsed <= 7 * DAY_MS ? 'active' : elapsed <= 14 * DAY_MS ? 'sometimes' : 'rarely';
+}
+export type TelephonePlayer = { id: string; nickname: string; bot_blocked?: boolean; telegram_username?: string | null; rarely_answers?: boolean; activity?: TelephoneActivity; last_played_at?: string | null };
+export function compareTelephonePlayers(a: TelephonePlayer, b: TelephonePlayer): number {
+  const at = (p: TelephonePlayer) => p.last_played_at ? Date.parse(p.last_played_at) : NaN;
+  const left = at(a), right = at(b);
+  if (Number.isFinite(left) && Number.isFinite(right) && left !== right) return right - left;
+  if (Number.isFinite(left) !== Number.isFinite(right)) return Number.isFinite(left) ? -1 : 1;
+  return a.nickname.localeCompare(b.nickname, 'ru-RU') || a.id.localeCompare(b.id);
+}
+const telephoneDateFormatter = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric' });
+export function telephoneLastPlayedDate(value: string | null | undefined): string {
+  const at = value ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? telephoneDateFormatter.format(at) : '';
+}
 /** move — draw or caption and choose the next; choose — a turn came back, choose another player; guess — the last link;
  * choose_guesser — the guesser did not answer, the author chooses another one. Every step has 8 hours. */
 export type TelephoneStep = 'move' | 'choose' | 'guess' | 'choose_guesser';

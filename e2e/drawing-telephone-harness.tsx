@@ -2,12 +2,20 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import './appStyles.ts';
 import PlayerDrawingTelephone from '../src/components/player/PlayerDrawingTelephone.tsx';
-import type {TelephoneChainState, TelephoneItem, TelephoneListState} from '../src/shared/drawingTelephone.ts';
+import {telephoneActivityAt, type TelephoneChainState, type TelephoneItem, type TelephoneListState, type TelephonePlayer} from '../src/shared/drawingTelephone.ts';
 
 // Preview of every state of «Испорченный телефон с рисунками»; the harness answers like the server.
 const mode=new URLSearchParams(location.search).get('mode')||'list';
 const drawing=(()=>{const c=document.createElement('canvas');c.width=c.height=480;const x=c.getContext('2d')!;x.fillStyle='#fff';x.fillRect(0,0,480,480);x.strokeStyle='#1e88e5';x.lineWidth=10;x.beginPath();x.arc(240,220,120,0,Math.PI*2);x.stroke();x.strokeStyle='#e53935';x.beginPath();x.moveTo(140,400);x.lineTo(340,400);x.stroke();return c.toDataURL('image/png').split(',')[1];})();
-const players=['Богданчик','Очень длинный никнейм игрока клуба','Серый','ФМ','Дина','Алоэ','Перец','Ольга'].map((nickname,i)=>({id:`p${i}`,nickname,telegram_username:i===1?'long_nick':null,bot_blocked:i===1,rarely_answers:i===1||i===3,activity:(i===1||i===3?'rarely':i===0||i===4||i===6?'active':'sometimes') as 'rarely'|'active'|'sometimes'}));
+const activityFixture=new URLSearchParams(location.search).has('activityFixture');
+const fixtureNow=new Date('2026-12-08T12:00:00Z');
+const ages=[7,21,0,14,8,15,null,null];
+const nicknames=activityFixture?['Тест семь','Тест давно','Тест сегодня','Тест четырнадцать','Тест восемь','Тест пятнадцать','Тест новичок','Тест второй новичок']:['Богданчик','Очень длинный никнейм игрока клуба','Серый','ФМ','Дина','Алоэ','Перец','Ольга'];
+const players:TelephonePlayer[]=nicknames.map((nickname,i)=>{
+ const last_played_at=ages[i]===null?null:new Date(fixtureNow.getTime()-Number(ages[i])*86400000).toISOString();
+ const activity=telephoneActivityAt(last_played_at,fixtureNow);
+ return {id:`p${i}`,nickname,telegram_username:i===1&&!activityFixture?'long_nick':null,bot_blocked:i===1&&!activityFixture,rarely_answers:activity==='rarely',activity,last_played_at};
+});
 // A player who blocked the bot got the turn: the offer to write him (owner, 2026-11-16).
 if(mode==='contact'){try{sessionStorage.setItem('telephone-contact:c1',JSON.stringify({nickname:'Очень длинный никнейм игрока клуба',username:'long_nick'}));}catch{/* preview only */}}
 const item=(kind:TelephoneItem['kind'],position:number,nickname:string,text:string|null,image:string|null=null):TelephoneItem=>({kind,position,nickname,text,image});

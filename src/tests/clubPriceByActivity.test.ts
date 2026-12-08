@@ -68,7 +68,7 @@ describe('club evening price by «как ходит» (owner, 2026-11-11)', () =
   });
 });
 
-import { tierFromLastVisit } from '../server/services/clubPriceTierService';
+import { clubPriceTiers, tierFromLastVisit } from '../server/services/clubPriceTierService';
 describe('club evening price follows the last visit (owner, 2026-11-16: «дороже только после 3 недель пропуска»)', () => {
   let db: DatabaseWrapper;
   const start = '2026-11-13T17:00:00.000Z';
@@ -88,12 +88,32 @@ describe('club evening price follows the last visit (owner, 2026-11-16: «дор
   };
   const due = async (id: string) => Number((await db.get<any>('SELECT amount_due FROM evening_participants WHERE id = ?', [`e13-${id}`]))?.amount_due);
 
-  it('the borders: 21 days regular, then «иногда», after 60 days «перестал»', () => {
+  it('keeps the historical repair thresholds unchanged', () => {
     expect(tierFromLastVisit('2026-10-23T18:00:00.000Z', start)).toBe('regular');
     expect(tierFromLastVisit('2026-10-22T16:00:00.000Z', start)).toBe('sometimes');
     expect(tierFromLastVisit('2026-09-14T17:00:00.000Z', start)).toBe('sometimes');
     expect(tierFromLastVisit('2026-09-13T16:00:00.000Z', start)).toBe('stopped');
     expect(tierFromLastVisit(null, start)).toBeNull();
+  });
+
+  it('counts completed club evenings, not days or cancellations, and resets on the actual visit', async () => {
+    await evening('last', '2026-10-10T17:00:00.000Z', 'completed');
+    await evening('miss1', '2026-10-16T17:00:00.000Z', 'completed');
+    await evening('cancel', '2026-10-23T17:00:00.000Z', 'cancelled');
+    await evening('draft', '2026-10-24T17:00:00.000Z', 'draft');
+    await evening('miss2', '2026-10-30T17:00:00.000Z', 'completed');
+    await evening('novice', '2026-11-02T17:00:00.000Z', 'completed');
+    await db.run("UPDATE game_evenings SET format = 'NOVICE' WHERE id = 'novice'");
+    await player('p');
+    await join('last', 'p');
+    const people = [{ id: 'p' }];
+    const tier = async () => (await clubPriceTiers(db, people, start, 'current')).get('p');
+    expect(await tier()).toBe('regular'); // 34 days, but only two club evenings missed
+    await evening('miss3', '2026-11-06T17:00:00.000Z', 'completed');
+    await join('miss3', 'p', false); // a booking alone is not attendance
+    expect(await tier()).toBe('sometimes');
+    await db.run("UPDATE evening_participants SET attendance_status = 'attended' WHERE evening_id = 'miss3'");
+    expect(await tier()).toBe('regular');
   });
 
   it('Знак (last 23.10) and Кавасаки (last 3.11) pay the regular price on 13.11, though their «как ходит» says «иногда»', async () => {

@@ -2,12 +2,9 @@ import type { DatabaseWrapper } from '../../db/index.ts';
 import { clubPriceTierOf, type ClubPriceTier } from '../../lib/eveningPrices.ts';
 import { PLAYER_VISITS_SQL } from './playerVisitsService.ts';
 
-/**
- * The club-evening price tier from the last visit before the evening (owner, 2026-11-16: «дороже только после 3 недель
- * пропуска»): a visit in the 21 days before the evening → the regular price; none for 21 days → «Ходит иногда»; none
- * for more than 60 days → «Перестал ходить». «Из другого города» keeps its own price. A player who has never come is
- * priced by his «как ходит» as before.
- */
+/** The regular cap ends after three completed club evenings missed since the last actual visit. */
+export const PRICE_MISSED_CLUB_EVENINGS = 3;
+// Keep the old 21-day calculation only for the already-authorized 13 November repair.
 export const PRICE_REGULAR_DAYS = 21;
 export const PRICE_STOPPED_DAYS = 60;
 const DAY_MS = 86_400_000;
@@ -19,7 +16,7 @@ export const tierFromLastVisit = (lastVisit: string | null, eveningStart: string
   return days <= PRICE_REGULAR_DAYS ? 'regular' : days <= PRICE_STOPPED_DAYS ? 'sometimes' : 'stopped';
 };
 
-export async function clubPriceTiers(db: DatabaseWrapper, people: Person[], eveningStart: string, eveningId?: string | null): Promise<Map<string, ClubPriceTier>> {
+async function resolveClubPriceTiers(db: DatabaseWrapper, people: Person[], eveningStart: string, eveningId: string | null | undefined, historical = false): Promise<Map<string, ClubPriceTier>> {
   const result = new Map<string, ClubPriceTier>();
   if (!people.length) return result;
   const ids = people.map((person) => String(person.id));
@@ -28,11 +25,29 @@ export async function clubPriceTiers(db: DatabaseWrapper, people: Person[], even
       WHERE player_id IN (${ids.map(() => '?').join(',')}) AND datetime(starts_at) < datetime(?) AND evening_id <> ?
       GROUP BY player_id`, [...ids, eveningStart, eveningId || '']).catch(() => []);
   const last = new Map(rows.map((row) => [String(row.player_id), String(row.last_visit)]));
+  // Read only the latest three completed club evenings. After an actual visit, all later
+  // completed club evenings before the priced evening are consecutive misses.
+  const latest = !historical && last.size ? await db.all<{ starts_at: string }>(
+    `SELECT starts_at FROM game_evenings
+      WHERE format = 'CASUAL' AND status = 'completed' AND id <> ?
+        AND datetime(starts_at) < datetime(?) AND datetime(starts_at) <= datetime('now')
+      ORDER BY datetime(starts_at) DESC, id DESC
+      LIMIT ?`, [eveningId || '', eveningStart, PRICE_MISSED_CLUB_EVENINGS]) : [];
+  const thirdLatest = latest.length === PRICE_MISSED_CLUB_EVENINGS ? Date.parse(latest[latest.length - 1].starts_at) : null;
   for (const person of people) {
     const id = String(person.id);
-    result.set(id, Number(person.from_other_city || 0) === 1 ? 'sometimes' : tierFromLastVisit(last.get(id) ?? null, eveningStart) ?? clubPriceTierOf(person));
+    const lastVisit = last.get(id);
+    const legacyTier = tierFromLastVisit(lastVisit ?? null, eveningStart);
+    const tier = historical || !lastVisit || legacyTier === 'stopped'
+      ? legacyTier ?? clubPriceTierOf(person)
+      : thirdLatest !== null && Date.parse(lastVisit) < thirdLatest ? 'sometimes' : 'regular';
+    result.set(id, Number(person.from_other_city || 0) === 1 ? 'sometimes' : tier);
   }
   return result;
+}
+
+export function clubPriceTiers(db: DatabaseWrapper, people: Person[], eveningStart: string, eveningId?: string | null): Promise<Map<string, ClubPriceTier>> {
+  return resolveClubPriceTiers(db, people, eveningStart, eveningId);
 }
 
 /**
@@ -52,7 +67,7 @@ export async function repriceEvening20261113Once(db: DatabaseWrapper): Promise<n
     await ensurePriceTierColumn(db);
     const rows = await db.all<any>(`SELECT ep.id AS participant_id, p.id, p.club_role, p.attends_sometimes, p.stopped_attending, p.from_other_city
       FROM evening_participants ep JOIN players p ON p.id = ep.player_id WHERE ep.evening_id = ? AND ep.price_tier = 'sometimes'`, [REPRICE_EVENING_ID]);
-    const tiers = await clubPriceTiers(db, rows, String(evening.starts_at), REPRICE_EVENING_ID);
+    const tiers = await resolveClubPriceTiers(db, rows, String(evening.starts_at), REPRICE_EVENING_ID, true);
     for (const row of rows) {
       if (tiers.get(String(row.id)) !== 'regular') continue;
       await db.run(`UPDATE evening_participants SET price_tier = 'regular' WHERE id = ? AND price_tier = 'sometimes'`, [row.participant_id]);

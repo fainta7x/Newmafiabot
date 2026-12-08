@@ -59,3 +59,31 @@ it('shows the one-time rating entry before saving a changed two-game selection',
   expect(screen.getByLabelText('Предварительная стоимость').textContent).toBe('650 ₽');
   expect(posts).toEqual([]);
 });
+
+
+it.each([
+  {tier:'regular',label:'Постоянный тариф',game:100,cap:400},
+  {tier:'sometimes',label:'Тариф «Хожу иногда»',game:100,cap:500},
+  {tier:'stopped',label:'Тариф «Давно не был»',game:200,cap:800},
+])('shows the server’s $tier tariff and uses its cap in public self-service', async ({tier,label,game,cap}) => {
+  const personalPlan={
+    ...plan([]),
+    event:{...plan([]).event,format:'CASUAL',price_per_game:game,max_evening_price:cap},
+    pricing:{casual_game:game,casual_cap:cap,sometimes_cap:500,stopped_game:200,stopped_cap:800,novice_game:200,novice_cap:null,rating_entry:500},
+    personal_price:{tier,game,cap,regular_cap:400,sometimes_cap:500,stopped_game:200,stopped_cap:800},
+    slots:Array.from({length:6},(_,index)=>({...slot(index+1),price:game})),
+  };
+  vi.stubGlobal('fetch',vi.fn(async (url:string)=>{
+    if(url.endsWith('/join-state'))return json({vk_authenticated:true,authenticated:true,player:{nickname:'Тестовый игрок'}});
+    if(url.endsWith('/slots'))return json(personalPlan);
+    return json({id:'ev',title:'Тестовый клубный вечер',format:'CASUAL',starts_at:'2026-10-02T18:00:00Z',default_price:100});
+  }));
+  render(<PublicJoinView eveningId="ev"/>);
+  const card=await screen.findByTestId('price-depends-on-activity');
+  expect(card.textContent).toContain(`${label}: ${game} ₽ за игру, не больше ${cap} ₽ за вечер`);
+  expect(card.textContent).toContain('0–2 пропуска — не больше 400 ₽');
+  expect(card.textContent).toContain('3–7 — не больше 500 ₽');
+  expect(card.textContent).toContain('от 8 — 200 ₽ за игру, не больше 800 ₽');
+  for(let n=1;n<=6;n++)fireEvent.click(screen.getByRole('button',{name:new RegExp('Игра '+n+'(?:\\D|$)')}));
+  expect(screen.getByLabelText('Предварительная стоимость').textContent).toBe(cap+' ₽');
+});

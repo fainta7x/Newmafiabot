@@ -1,0 +1,40 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../app.ts';
+import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
+import { generateOrganizerToken } from '../server/auth.ts';
+import { saveVkManualPhoto } from '../server/services/vkManualPhotoService.ts';
+import { issueVkPhotoDownload, readVkPhotoDownload, VK_PHOTO_DOWNLOAD_TTL_MS } from '../server/services/vkManualPhotoDownloadService.ts';
+const databases:DatabaseWrapper[]=[];
+afterEach(()=>databases.splice(0).forEach(db=>db.sqlite.close()));
+describe('VK manual image download capability',()=>{
+  it('only authenticated organizer issues a link; unknown token and original anonymous URL denied; no queue mutation',async()=>{
+    const db=createDatabaseConnection(':memory:');databases.push(db);
+    const app=await createApp(db);
+    const cookie=`organizer_token=${generateOrganizerToken()}`;
+    const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==','base64');
+    const id=await saveVkManualPhoto(db,{postKey:'test-only',title:'Synthetic',mime:'image/png',bytes,postText:'Test'});
+    const root=`/api/crm/vk-manual-photos/${id}`;
+    expect((await request(app).get(root+'/image')).status).toBe(401);
+    expect((await request(app).post(root+'/download-link')).status).toBe(401);
+    expect((await request(app).get(root+'/image').set('Cookie',cookie)).status).toBe(200);
+    const ticket=await request(app).post(root+'/download-link').set('Cookie',cookie);
+    expect(ticket.status).toBe(200);
+    expect(ticket.body.path).toMatch(/^\/api\/crm\/vk-manual-photo-file\/[a-f0-9]{64}$/);
+    const download=await request(app).get(ticket.body.path);
+    expect(download.status).toBe(200);
+    expect(download.body).toEqual(bytes);
+    expect(download.headers['content-disposition']).toBe(`attachment; filename="${ticket.body.file_name}"`);
+    expect(download.headers['cache-control']).toBe('private, no-store');
+    expect(download.headers['access-control-allow-origin']).toBe('https://web.telegram.org');
+    expect((await request(app).get(ticket.body.path+'?inline=1')).headers['content-disposition']).toMatch(/^inline;/);
+    expect((await request(app).get('/api/crm/vk-manual-photo-file/'+'0'.repeat(64))).status).toBe(404);
+    expect((await db.get<{done_at:string|null}>('SELECT done_at FROM vk_manual_photos WHERE id=?',[id]))?.done_at).toBeNull();
+  });
+  it('expires at five minutes and never accepts a guessed item id',()=>{
+    const token=issueVkPhotoDownload('item',1000);
+    expect(readVkPhotoDownload(token,1000+VK_PHOTO_DOWNLOAD_TTL_MS-1)).toBe('item');
+    expect(readVkPhotoDownload(token,1000+VK_PHOTO_DOWNLOAD_TTL_MS)).toBeNull();
+    expect(readVkPhotoDownload('item',1000)).toBeNull();
+  });
+});

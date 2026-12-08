@@ -153,6 +153,9 @@ if (!baseline) for (const [tier,label,game,cap] of [
     await expect(explanation).toContainText('3–7 — не больше 500 ₽');
     await expect(explanation).toContainText('от 8 — 200 ₽ за игру, не больше 800 ₽');
     await expect(explanation).toContainText('Отменённые, не состоявшиеся вечера и другие форматы не считаются');
+    await expect(explanation).toContainText('Для игроков из другого города всегда действует постоянный тариф, независимо от числа пропусков.');
+    await expect(explanation).toContainText('Продление оплачивают отдельно только участники игр продления.');
+    await expect(page.getByTestId('player-booking-total').getByText(2*game+' ₽',{exact:true})).toBeVisible();
     await expect(explanation).not.toContainText('3 недели');
     await expect(explanation).not.toContainText('двух месяцев');
     await explanation.locator('summary').click();

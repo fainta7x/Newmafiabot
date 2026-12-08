@@ -84,6 +84,10 @@ it.each([
   expect(card.textContent).toContain('0–2 пропуска — не больше 400 ₽');
   expect(card.textContent).toContain('3–7 — не больше 500 ₽');
   expect(card.textContent).toContain('от 8 — 200 ₽ за игру, не больше 800 ₽');
-  for(let n=1;n<=6;n++)fireEvent.click(screen.getByRole('button',{name:new RegExp('Игра '+n+'(?:\\D|$)')}));
+  expect(card.textContent).toContain('Для игроков из другого города всегда действует постоянный тариф, независимо от числа пропусков.');
+  expect(card.textContent).toContain('Продление оплачивают отдельно только участники игр продления.');
+  for(let n=1;n<=2;n++)fireEvent.click(screen.getByRole('button',{name:new RegExp('Игра '+n+'(?:\\D|$)')}));
+  expect(screen.getByLabelText('Предварительная стоимость').textContent).toBe(2*game+' ₽');
+  for(let n=3;n<=6;n++)fireEvent.click(screen.getByRole('button',{name:new RegExp('Игра '+n+'(?:\\D|$)')}));
   expect(screen.getByLabelText('Предварительная стоимость').textContent).toBe(cap+' ₽');
 });

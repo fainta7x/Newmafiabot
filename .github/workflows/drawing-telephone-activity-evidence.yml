@@ -26,6 +26,8 @@ jobs:
             package-lock.json
             e2e/package-lock.json
       - run: npm ci --prefer-offline
+      - name: Real drawing telephone service with in-memory SQLite
+        run: npx vitest run src/tests/drawingTelephone.integration.test.ts
       - run: npm ci --prefer-offline
         working-directory: e2e
       - run: node scripts/buildUiPreview.mjs

@@ -51,6 +51,7 @@ for(const[width,height]of [[360,640],[390,844],[1366,768],[1440,900]])test(`Resu
 // All fixtures are synthetic; no production requests or contact information.
 const historyBaseline=process.env.PLAYER_HISTORY_BASELINE==='1';
 for(const[width,height]of [[360,640],[390,844],[1366,768],[1440,900],[1920,889],[1920,1089]]) test(`${historyBaseline?'baseline match numbers':'distinct match numbers'} at ${width}x${height}`,async({page},info)=>{
+  test.setTimeout(60_000);
   await page.setViewportSize({width,height});
   const go=()=>page.goto('/e2e/player-cabinet.html?root=1&historyMatchFixture=1&route='+encodeURIComponent('/player/club/history'));
   await go();
@@ -68,7 +69,12 @@ for(const[width,height]of [[360,640],[390,844],[1366,768],[1440,900],[1920,889],
   const region=page.getByRole('region',{name:'Последние матчи'});
   const rows=region.getByRole('button');
   await expect(rows).toHaveCount(5);
-  for(const row of await rows.all()){
+  for(const [index,row] of (await rows.all()).entries()){
+    // Audit each row in the usable viewport, including fixed navigation and text overlap.
+    await row.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    await expect(row).toBeInViewport();
+    await row.click({trial:true});
+    expect(await page.evaluate(auditScreen),`match row ${index+1} at ${width}x${height}`).toEqual([]);
     const geometry=await row.evaluate(el=>{
       const r=el.getBoundingClientRect();
       const clipped=[...el.querySelectorAll('div,span')].some(n=>n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1);

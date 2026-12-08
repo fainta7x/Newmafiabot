@@ -1,0 +1,42 @@
+name: Drawing telephone activity evidence
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/shared/drawingTelephone.ts'
+      - 'src/server/services/drawingTelephoneService.ts'
+      - 'src/components/player/PlayerDrawingTelephone.tsx'
+      - 'src/components/player/drawingTelephone.css'
+      - 'e2e/drawing-telephone-harness.tsx'
+      - 'e2e/tests/drawing-telephone-activity.spec.mjs'
+      - '.github/workflows/drawing-telephone-activity-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.18.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: npm ci --prefer-offline
+      - name: Real drawing telephone service with in-memory SQLite
+        run: npx vitest run src/tests/drawingTelephone.integration.test.ts
+      - run: npm ci --prefer-offline
+        working-directory: e2e
+      - run: node scripts/buildUiPreview.mjs
+      - name: Real picker with synthetic candidates
+        working-directory: e2e
+        run: npx playwright test --config playwright-preview.config.mjs drawing-telephone-activity.spec.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drawing-telephone-activity-preview
+          path: e2e/preview-results
+          retention-days: 14

@@ -8,7 +8,7 @@ import { deliverTelephoneNotices, runDrawingTelephone } from '../server/services
 import { telephonePlayers } from '../server/services/drawingTelephoneService.ts';
 import { ensureTelegramPublishingSchema } from '../db/ensureTelegramPublishingSchema.ts';
 import { ensureClubResultPostSchema } from '../server/services/clubResultPostService.ts';
-import { telephoneDayMsBetween, telephoneDeadline, telephoneLinkKind } from '../shared/drawingTelephone.ts';
+import { telephoneDayMsBetween, telephoneDeadline, telephoneLinkKind, telephoneActivityAt } from '../shared/drawingTelephone.ts';
 
 // «Испорченный телефон с рисунками» (owner, 2026-11-16): pass to anyone who has not moved yet, 8 hours or «не хочу» and
 // the turn returns, 5–20 links, the guesser chosen at the start sees the last drawing and caption, no repeated start
@@ -79,6 +79,8 @@ describe('drawing telephone', () => {
     const outsider = await loadTelephoneChain(db, 'g', chain.id);
     expect(outsider.items.map((i) => i.kind)).toEqual(['phrase', 'drawing', 'caption', 'drawing', 'caption', 'drawing', 'guess']);
     expect(await tokens('h')).toBe(50);
+    expect((await telephonePlayers(db, t0)).find(p => p.id === 'h')).toMatchObject({ activity: 'active', last_played_at: t0.toISOString() });
+    expect((await telephonePlayers(db, t0)).find(p => p.id === 'a')).toMatchObject({ activity: 'never', last_played_at: null });
     expect((await loadTelephoneList(db, 'g')).finished[0]).toMatchObject({ phrase: 'Кот играет на гитаре', guess: 'Кот с гитарой' });
     const post = await telephonePost(db, chain.id);
     expect(post.photos).toHaveLength(3);
@@ -158,27 +160,42 @@ describe('drawing telephone', () => {
     expect(await tokens('f')).toBe(50);
   });
 
-  it('groups by the last 5 turns (owner, 2026-11-19): постоянно — at most one ran out; редко — most ran out or «Не хочу»', async () => {
-    const group = async (id: string) => (await telephonePlayers(db)).find((p) => p.id === id);
-    // b lets two turns run out (two chains), c declines once and moves once.
-    const first = (await start()).chain; // a → b
+  it('groups actual submitted moves by inclusive 7/14-day boundaries; refusals, expiration, opening and starting do not count', async () => {
+    const first = (await start()).chain;
     const second = (await startTelephoneChain(db, 'g', { phrase: 'Вторая фраза', links: 5, guesser_id: 'h', next_id: 'b' }, t0)).chain;
-    await deliverTelephoneNotices(db, await runTelephoneTimers(db, later(8 * 60 + 1))); // both turns of b come back: «не успел»
-    expect(await group('b')).toMatchObject({ activity: 'rarely', rarely_answers: true });
-    await deliverTelephoneNotices(db, (await chooseTelephoneNext(db, 'a', first.id, { next_id: 'c' }, later(8 * 60 + 2))).notices);
+    const now = later(8 * 60 + 10);
+    const group = async (id: string, at = now) => (await telephonePlayers(db, at)).find((p) => p.id === id);
+    // Opening the list or the assigned move is not a played move.
+    await loadTelephoneList(db, 'b');
+    await loadTelephoneChain(db, 'b', first.id);
+    expect(await group('b')).toMatchObject({ activity: 'never', last_played_at: null });
+    await deliverTelephoneNotices(db, await runTelephoneTimers(db, later(8 * 60 + 1)));
+    expect(await group('b')).toMatchObject({ activity: 'never', last_played_at: null });
+    await chooseTelephoneNext(db, 'a', first.id, { next_id: 'c' }, later(8 * 60 + 2));
     await deliverTelephoneNotices(db, (await declineTelephoneTurn(db, 'c', first.id, later(8 * 60 + 3))).notices);
+    expect(await group('c')).toMatchObject({ activity: 'never', last_played_at: null });
     await chooseTelephoneNext(db, 'g', second.id, { next_id: 'c' }, later(8 * 60 + 4));
-    await moveTelephoneChain(db, 'c', second.id, { image: PNG, next_id: 'd' }, later(8 * 60 + 5));
-    // c: one «Не хочу», one move — half, not more: in the middle, and only 2 turns, too few for «постоянно».
-    expect(await group('c')).toMatchObject({ activity: 'sometimes', rarely_answers: false });
-    expect((await group('d'))?.activity).toBe('sometimes'); // no turns yet
-    // d: three turns, all answered — «играют постоянно».
-    await moveTelephoneChain(db, 'd', second.id, { text: 'подпись', next_id: 'e' }, later(8 * 60 + 6));
-    const third = (await startTelephoneChain(db, 'e', { phrase: 'Третья фраза', links: 5, guesser_id: 'h', next_id: 'd' }, later(8 * 60 + 7))).chain;
-    await moveTelephoneChain(db, 'd', third.id, { image: PNG, next_id: 'f' }, later(8 * 60 + 8));
-    const fourth = (await startTelephoneChain(db, 'f', { phrase: 'Четвёртая фраза', links: 5, guesser_id: 'h', next_id: 'd' }, later(8 * 60 + 9))).chain;
-    await moveTelephoneChain(db, 'd', fourth.id, { image: PNG, next_id: 'a' }, later(8 * 60 + 10));
-    expect((await group('d'))?.activity).toBe('active');
+    const drawn = later(8 * 60 + 5);
+    await moveTelephoneChain(db, 'c', second.id, { image: PNG, next_id: 'd' }, drawn);
+    expect(await group('c')).toMatchObject({ activity: 'active', rarely_answers: false, last_played_at: drawn.toISOString() });
+    expect(await group('d')).toMatchObject({ activity: 'never', last_played_at: null });
+    const caption = later(8 * 60 + 6);
+    await moveTelephoneChain(db, 'd', second.id, { text: 'подпись', next_id: 'e' }, caption);
+    expect(await group('d')).toMatchObject({ activity: 'active', last_played_at: caption.toISOString() });
+    const day = 86_400_000;
+    const age = (days: number, extra = 0) => new Date(drawn.getTime() + days * day + extra);
+    for (const [at, activity] of [[age(7), 'active'], [age(7, 1), 'sometimes'], [age(14), 'sometimes'], [age(14, 1), 'rarely']] as const) {
+      expect(await group('c', at)).toMatchObject({ activity, last_played_at: drawn.toISOString() });
+    }
+    expect(await group('a')).toMatchObject({ activity: 'never', last_played_at: null }); // starting phrase
+    expect(await group('h')).toMatchObject({ activity: 'never', last_played_at: null }); // assigned guess
+    expect((await telephoneCandidates(db, 'a')).map(p => p.id)).toContain('b'); // never played, still eligible
+    expect((await telephonePlayers(db, now)).slice(0, 2).map(p => p.id)).toEqual(['d', 'c']);
+    // A later decline must not replace a real earlier move.
+    await chooseTelephoneNext(db, 'a', first.id, { next_id: 'd' }, later(8 * 60 + 7));
+    await deliverTelephoneNotices(db, (await declineTelephoneTurn(db, 'd', first.id, later(8 * 60 + 8))).notices);
+    expect(await group('d')).toMatchObject({ activity: 'active', last_played_at: caption.toISOString() });
+    expect(telephoneActivityAt(null, now)).toBe('never');
   });
 
   it('everybody sees every running chain with its stage, never its content (owner, 2026-11-16)', async () => {

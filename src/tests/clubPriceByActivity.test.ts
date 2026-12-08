@@ -176,6 +176,18 @@ describe('club evening price follows completed missed club evenings (owner, 2026
         await player(row.id);
         await db.run("UPDATE players SET telegram_user_id=?,game_level='club',club_stage='CLUB_PLAYER' WHERE id=?",[row.tg,row.id]);
         await join('history-'+row.last,row.id);
+      }
+      // Initial announcements only target eligible unanswered players. Quote
+      // before booking, then exercise the actual cabinet and public routes.
+      await player('other-city-invite-excluded');
+      await db.run("UPDATE players SET telegram_user_id='900004',game_level='club',club_stage='CLUB_PLAYER',from_other_city=1 WHERE id='other-city-invite-excluded'");
+      const bot=await request(app).get('/api/bot/evenings/e13/announcement-recipients').set('X-Bot-Token','synthetic-club-tariff-test');
+      expect(bot.status,JSON.stringify(bot.body)).toBe(200);
+      for(const row of cases){
+        expect(bot.body.recipients.find((recipient:any)=>recipient.id===row.id)).toMatchObject({price_per_game:row.game,max_price:row.cap});
+      }
+      expect(bot.body.recipients.some((recipient:any)=>recipient.id==='other-city-invite-excluded')).toBe(false);
+      for(const row of cases){
         await join('e13',row.id,false);
         const cookie=`player_token=${generatePlayerSessionToken(row.id)}`;
         const playerPlan=await request(app).get('/api/player/evenings/e13/slots').set('Cookie',cookie);
@@ -198,11 +210,9 @@ describe('club evening price follows completed missed club evenings (owner, 2026
       expect(anonymous.status).toBe(200);
       expect(anonymous.body.personal_price).toBeNull();
       expect(anonymous.body.pricing).toMatchObject({casual_game:100,casual_cap:400});
-      const bot=await request(app).get('/api/bot/evenings/e13/announcement-recipients').set('X-Bot-Token','synthetic-club-tariff-test');
-      expect(bot.status,JSON.stringify(bot.body)).toBe(200);
-      for(const row of cases){
-        expect(bot.body.recipients.find((recipient:any)=>recipient.id===row.id)).toMatchObject({price_per_game:row.game,max_price:row.cap});
-      }
+      const afterBooking=await request(app).get('/api/bot/evenings/e13/announcement-recipients').set('X-Bot-Token','synthetic-club-tariff-test');
+      expect(afterBooking.status).toBe(200);
+      for(const row of cases)expect(afterBooking.body.recipients.some((recipient:any)=>recipient.id===row.id)).toBe(false);
       await db.run("UPDATE game_evenings SET status='active' WHERE id='e13'");
       await db.run("UPDATE evening_participants SET attendance_status='attended' WHERE evening_id='e13'");
       await playGames(cases.map(row=>row.id),6);

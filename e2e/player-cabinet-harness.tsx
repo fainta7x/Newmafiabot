@@ -100,8 +100,25 @@ const pulse = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 let followupVote:string|null=null;
+// Opt-in contact-free history fixture. Keep it alive across the real App's navigation.
+const historyMatchFixture = new URLSearchParams(location.search).has('historyMatchFixture');
+if (historyMatchFixture) data.player.nickname = 'Тестовый игрок';
+const syntheticMatchPlayers = Array.from({length:10},(_,i)=>({player_id:`test-match-player-${i}`,nickname:`Тестовый участник ${i+1}`,seat_number:i+1}));
+const syntheticMatches = [
+  {game_key:'club:synthetic-match-a',game_number:51},
+  {game_key:'club:synthetic-match-b',game_number:50},
+  {game_key:'club:synthetic-match-legacy',game_number:0},
+  {game_key:'club:synthetic-match-unknown',game_number:null},
+  {game_key:'club:synthetic-match-missing'},
+].map((game,index)=>({...game,source:'club',event_id:'synthetic-evening',title:index<2?'Игровой вечер — 4 декабря':index===2?'Тестовый старый матч с длинным названием для проверки переноса строки':'Тестовый старый матч без номера',played_at:'2026-12-05T00:00:00.000Z',winner_team:'black',players:syntheticMatchPlayers}));
+
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin);
+ if(historyMatchFixture && url.pathname==='/api/player/stories') return json({viewer_id:data.player.id,evenings:[],recent_games:syntheticMatches,latest_evening:null});
+ if(historyMatchFixture && url.pathname.startsWith('/api/player/games/')){
+   const game=syntheticMatches.find(row=>row.game_key===decodeURIComponent(url.pathname.slice('/api/player/games/'.length)));
+   if(game) return json({game:{id:game.game_key,source:game.source,title:game.title,date:game.played_at,game_number:game.game_number,format:'CASUAL',winner_team:game.winner_team,judge_name:'Тестовый ведущий',table_name:'Тестовый стол',elo_affected:false},protocol:{events:[],votes:[],shots:[],end_reason:'normal',replacement:null,judge_notes:null,first_killed:null,zero_round_voted:null,ppk_culprit:null},players:[]});
+ }
  if(url.pathname==='/api/player/daily-word')return json(wordFixture());
  if(new URLSearchParams(location.search).has('community')){
   if(url.pathname==='/api/player/rating-periods')return json(structurePeriods);

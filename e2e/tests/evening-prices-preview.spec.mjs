@@ -12,6 +12,9 @@ for (const width of [360, 390]) test(`evening price settings at ${width}px`, asy
   await page.screenshot({ path: testInfo.outputPath(`evening-prices-before-${width}.png`), fullPage: true });
   await page.goto('/e2e/evening-prices.html');
   await expect(page.getByRole('button', { name: 'Сохранить цены' })).toBeEnabled();
+  await expect(page.getByLabel('Клубный вечер: Максимум · постоянный / другой город',{exact:true})).toHaveValue('400');
+  await expect(page.getByLabel('Клубный вечер: Максимум · ходит иногда',{exact:true})).toBeVisible();
+  await expect(page.getByText('Тариф зависит от числа пропущенных состоявшихся клубных вечеров. Иногородние всегда по постоянному тарифу.',{exact:true})).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath(`evening-prices-after-${width}.png`), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByLabel('Клубный вечер: За игру', { exact: true }).fill('150');

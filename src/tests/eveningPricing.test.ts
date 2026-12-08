@@ -46,7 +46,8 @@ describe('club evening price by «как ходит» (owner, 2026-11-11)', () =
     expect(calculateRegularEveningPlayedAmount(6, undefined, 'stopped')).toBe(800);
     expect(clubPriceTierOf({ club_role: 'member' })).toBe('regular');
     expect(clubPriceTierOf({ club_role: 'guest' })).toBe('sometimes');
-    expect(clubPriceTierOf({ club_role: 'member', from_other_city: 1 })).toBe('sometimes');
+    expect(clubPriceTierOf({ club_role: 'member', from_other_city: 1 })).toBe('regular');
+    expect(clubPriceTierOf({ club_role: 'guest', from_other_city: 1, stopped_attending: 1 })).toBe('regular');
     expect(clubPriceTierOf({ club_role: 'member', stopped_attending: 1 })).toBe('stopped');
   });
 

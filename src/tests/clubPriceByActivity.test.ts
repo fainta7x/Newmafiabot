@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { generatePlayerSessionToken } from '../server/auth';
 import { createApp } from '../app';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index';
 import { reconcileRegularEveningPayments } from '../server/services/eveningPaymentPricingService';
@@ -69,10 +71,11 @@ describe('club evening price by «как ходит» (owner, 2026-11-11)', () =
 });
 
 import { clubPriceTiers, tierFromLastVisit } from '../server/services/clubPriceTierService';
-describe('club evening price follows the last visit (owner, 2026-11-16: «дороже только после 3 недель пропуска»)', () => {
+describe('club evening price follows completed missed club evenings (owner, 2026-12-08)', () => {
   let db: DatabaseWrapper;
+  let app: Awaited<ReturnType<typeof createApp>>;
   const start = '2026-11-13T17:00:00.000Z';
-  beforeEach(async () => { db = createDatabaseConnection(':memory:'); await createApp(db); });
+  beforeEach(async () => { db = createDatabaseConnection(':memory:'); app = await createApp(db); });
   afterEach(() => { try { db.sqlite.close(); } catch {} });
   const evening = async (id: string, startsAt: string, status: string) => db.run(`INSERT INTO game_evenings (id,title,starts_at,timezone,format,status,capacity,default_price,settled_at,created_at,updated_at)
       VALUES (?,'Вечер',?,'Europe/Moscow','CASUAL',?,20,100,NULL,?,?)`, [id, startsAt, status, startsAt, startsAt]);
@@ -101,6 +104,8 @@ describe('club evening price follows the last visit (owner, 2026-11-16: «дор
     await evening('miss1', '2026-10-16T17:00:00.000Z', 'completed');
     await evening('cancel', '2026-10-23T17:00:00.000Z', 'cancelled');
     await evening('draft', '2026-10-24T17:00:00.000Z', 'draft');
+    await evening('announcement-only', '2026-10-25T17:00:00.000Z', 'published');
+    await evening('still-open', '2026-10-26T17:00:00.000Z', 'active');
     await evening('miss2', '2026-10-30T17:00:00.000Z', 'completed');
     await evening('novice', '2026-11-02T17:00:00.000Z', 'completed');
     await db.run("UPDATE game_evenings SET format = 'NOVICE' WHERE id = 'novice'");
@@ -120,6 +125,107 @@ describe('club evening price follows the last visit (owner, 2026-11-16: «дор
     expect(await tier()).toBe('stopped'); // eight missed evenings
     await join('miss-11', 'p');
     expect(await tier()).toBe('regular');
+  });
+
+  it('uses chronological rather than textual ISO order, includes legacy STANDARD, and accepts a factual seat without an attendance mark', async () => {
+    await player('p');
+    // 18:30 UTC comes before 20:00 UTC although the raw ISO text sorts later.
+    await evening('earlier-visit', '2026-10-10T23:30:00+05:00', 'completed');
+    await evening('before-latest', '2026-10-10T19:00:00Z', 'completed');
+    await evening('latest-visit', '2026-10-10T20:00:00Z', 'completed');
+    await join('earlier-visit', 'p'); await join('latest-visit', 'p');
+    await evening('miss1', '2026-10-11T17:00:00Z', 'completed');
+    await evening('miss2', '2026-10-12T17:00:00Z', 'completed');
+    const tier = async () => (await clubPriceTiers(db, [{id:'p'}], start, 'current')).get('p');
+    expect(await tier()).toBe('regular');
+    await evening('legacy', '2026-10-13T17:00:00Z', 'completed');
+    await db.run("UPDATE game_evenings SET format='STANDARD' WHERE id='legacy'");
+    expect(await tier()).toBe('sometimes');
+    await db.run("INSERT INTO games (evening_id,global_game_number,game_date,winner_team,winner_label,slots_json,created_at) VALUES ('legacy',301,?,'red','Победа красных',?,?)",
+      ['2026-10-13T17:00:00Z', JSON.stringify([{player_id:'p',seat_number:1}]), start]);
+    expect(await tier()).toBe('regular');
+  });
+
+  it('excludes future evenings even when the priced evening is later; excludes the current evening itself', async () => {
+    const at = (days: number) => new Date(Date.now()+days*86400000).toISOString();
+    await player('p');
+    await evening('last',at(-4),'completed'); await join('last','p');
+    await evening('one',at(-3),'completed'); await evening('two',at(-2),'completed');
+    await evening('future',at(2),'completed');
+    const current=at(4);
+    await evening('current',current,'completed');
+    expect((await clubPriceTiers(db,[{id:'p'}],current,'current')).get('p')).toBe('regular');
+    // An erroneously dated current row must still be excluded by ID.
+    await db.run("UPDATE game_evenings SET starts_at=? WHERE id='current'",[at(-1)]);
+    expect((await clubPriceTiers(db,[{id:'p'}],current,'current')).get('p')).toBe('regular');
+  });
+
+  it('quotes the same three tiers in the real cabinet, identified public join and bot routes, then charges actual games only and freezes the closed tier', async () => {
+    const oldSecret=process.env.BOT_API_SECRET;
+    process.env.BOT_API_SECRET='synthetic-club-tariff-test';
+    try {
+      for(let n=0;n<=8;n++) await evening('history-'+n,`2026-10-${String(n+1).padStart(2,'0')}T17:00:00Z`,'completed');
+      await evening('e13',start,'published');
+      const cases = [
+        {id:'two',last:6,tier:'regular',game:100,cap:400,tg:'900001'},
+        {id:'three',last:5,tier:'sometimes',game:100,cap:500,tg:'900002'},
+        {id:'eight',last:0,tier:'stopped',game:200,cap:800,tg:'900003'},
+      ] as const;
+      for(const row of cases){
+        await player(row.id);
+        await db.run("UPDATE players SET telegram_user_id=?,game_level='club',club_stage='CLUB_PLAYER' WHERE id=?",[row.tg,row.id]);
+        await join('history-'+row.last,row.id);
+        await join('e13',row.id,false);
+        const cookie=`player_token=${generatePlayerSessionToken(row.id)}`;
+        const playerPlan=await request(app).get('/api/player/evenings/e13/slots').set('Cookie',cookie);
+        const publicPlan=await request(app).get('/api/public/evenings/e13/slots').set('Cookie',cookie);
+        for(const response of [playerPlan,publicPlan]){
+          expect(response.status,JSON.stringify(response.body)).toBe(200);
+          expect(response.body.personal_price).toMatchObject({tier:row.tier,game:row.game,cap:row.cap});
+          expect(response.body.event).toMatchObject({price_per_game:row.game,max_evening_price:row.cap});
+          expect(response.body.pricing).toMatchObject({casual_game:row.game,casual_cap:row.cap});
+          expect(response.body.slots).toHaveLength(6);
+          expect(response.body.slots.every((slot:any)=>slot.price===row.game)).toBe(true);
+        }
+        const ids=playerPlan.body.slots.map((slot:any)=>slot.id);
+        const saved=await request(app).put('/api/player/evenings/e13/slots').set('Cookie',cookie).send({slot_ids:ids});
+        expect(saved.status,JSON.stringify(saved.body)).toBe(200);
+        expect(saved.body.selection).toMatchObject({games:6,total:row.cap});
+        expect(await due(row.id)).toBe(0);
+      }
+      const anonymous=await request(app).get('/api/public/evenings/e13/slots');
+      expect(anonymous.status).toBe(200);
+      expect(anonymous.body.personal_price).toBeNull();
+      expect(anonymous.body.pricing).toMatchObject({casual_game:100,casual_cap:400});
+      const bot=await request(app).get('/api/bot/evenings/e13/announcement-recipients').set('X-Bot-Token','synthetic-club-tariff-test');
+      expect(bot.status,JSON.stringify(bot.body)).toBe(200);
+      for(const row of cases){
+        expect(bot.body.recipients.find((recipient:any)=>recipient.id===row.id)).toMatchObject({price_per_game:row.game,max_price:row.cap});
+      }
+      await db.run("UPDATE game_evenings SET status='active' WHERE id='e13'");
+      await db.run("UPDATE evening_participants SET attendance_status='attended' WHERE evening_id='e13'");
+      await playGames(cases.map(row=>row.id),6);
+      await reconcileRegularEveningPayments(db,'e13');
+      const readCharges=()=>db.all<{player_id:string;price_tier:string;amount_due:number}>("SELECT player_id,price_tier,amount_due FROM evening_participants WHERE evening_id='e13' ORDER BY player_id");
+      const expected=cases.map(row=>({player_id:row.id,price_tier:row.tier,amount_due:row.cap})).sort((a,b)=>a.player_id.localeCompare(b.player_id));
+      expect(await readCharges()).toEqual(expected);
+      await db.run("UPDATE game_evenings SET status='completed',settled_at=? WHERE id='e13'",[start]);
+      // Backfilled attendance changes the present quote, not the already closed account.
+      await join('history-8','eight');
+      await db.run("UPDATE players SET from_other_city=1 WHERE id='two'");
+      await reconcileRegularEveningPayments(db,'e13');
+      expect(await readCharges()).toEqual(expected);
+    } finally {
+      if(oldSecret===undefined)delete process.env.BOT_API_SECRET;
+      else process.env.BOT_API_SECRET=oldSecret;
+    }
+  });
+
+  it('keeps the existing other-city exception even after eight misses', async () => {
+    await player('away');
+    await evening('last','2026-10-01T17:00:00Z','completed'); await join('last','away');
+    for(let n=2;n<=9;n++)await evening('miss-'+n,`2026-10-${String(n).padStart(2,'0')}T17:00:00Z`,'completed');
+    expect((await clubPriceTiers(db,[{id:'away',from_other_city:1}],start,'current')).get('away')).toBe('sometimes');
   });
 
   it('Знак (last 23.10) and Кавасаки (last 3.11) pay the regular price on 13.11, though their «как ходит» says «иногда»', async () => {

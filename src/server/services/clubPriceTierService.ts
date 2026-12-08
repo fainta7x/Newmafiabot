@@ -21,27 +21,35 @@ async function resolveClubPriceTiers(db: DatabaseWrapper, people: Person[], even
   const result = new Map<string, ClubPriceTier>();
   if (!people.length) return result;
   const ids = people.map((person) => String(person.id));
-  const rows = await db.all<{ player_id: string; last_visit: string }>(
-    `SELECT player_id, MAX(starts_at) AS last_visit FROM (${PLAYER_VISITS_SQL})
-      WHERE player_id IN (${ids.map(() => '?').join(',')}) AND datetime(starts_at) < datetime(?) AND evening_id <> ?
+  // Preserve the original calendar-day calculation for the one-off historical
+  // repair only. Compare current visits and evenings in SQLite's normalized UTC
+  // time scale; MAX(raw ISO text) is wrong when offsets differ.
+  const instant = historical ? 'starts_at' : 'julianday(starts_at)';
+  const compareInstant = historical ? 'datetime' : 'julianday';
+  const rows = await db.all<{ player_id: string; last_visit: string | number }>(
+    `SELECT player_id, MAX(${instant}) AS last_visit FROM (${PLAYER_VISITS_SQL})
+      WHERE player_id IN (${ids.map(() => '?').join(',')}) AND ${compareInstant}(starts_at) < ${compareInstant}(?) AND evening_id <> ?
       GROUP BY player_id`, [...ids, eveningStart, eveningId || '']).catch(() => []);
-  const last = new Map(rows.map((row) => [String(row.player_id), String(row.last_visit)]));
+  const last = new Map(rows.map((row) => [String(row.player_id), row.last_visit]));
   // Read only the latest eight completed club evenings. After an actual visit, all later
   // completed club evenings before the priced evening are consecutive misses.
-  const latest = !historical && last.size ? await db.all<{ starts_at: string }>(
-    `SELECT starts_at FROM game_evenings
-      WHERE format = 'CASUAL' AND status = 'completed' AND id <> ?
-        AND datetime(starts_at) < datetime(?) AND datetime(starts_at) <= datetime('now')
-      ORDER BY datetime(starts_at) DESC, id DESC
+  // 'completed' is the organizer's explicit confirmation of a held evening,
+  // including closeout without recorded games. STANDARD is the legacy club format.
+  const latest = !historical && last.size ? await db.all<{ started: number }>(
+    `SELECT julianday(starts_at) AS started FROM game_evenings
+      WHERE UPPER(TRIM(COALESCE(format, ''))) IN ('CASUAL', 'STANDARD')
+        AND status = 'completed' AND id <> ?
+        AND julianday(starts_at) < julianday(?) AND julianday(starts_at) <= julianday('now')
+      ORDER BY started DESC, id DESC
       LIMIT ?`, [eveningId || '', eveningStart, PRICE_STOPPED_MISSED_CLUB_EVENINGS]) : [];
-  const latestStarts = latest.map((row) => Date.parse(row.starts_at));
+  const latestStarts = latest.map((row) => Number(row.started));
   for (const person of people) {
     const id = String(person.id);
     const lastVisit = last.get(id);
-    const missed = lastVisit ? latestStarts.filter((start) => start > Date.parse(lastVisit)).length : 0;
+    const missed = !historical && lastVisit != null ? latestStarts.filter((start) => start > Number(lastVisit)).length : 0;
     const tier = historical
-      ? tierFromLastVisit(lastVisit ?? null, eveningStart) ?? clubPriceTierOf(person)
-      : !lastVisit ? clubPriceTierOf(person)
+      ? tierFromLastVisit(lastVisit == null ? null : String(lastVisit), eveningStart) ?? clubPriceTierOf(person)
+      : lastVisit == null ? clubPriceTierOf(person)
         : missed >= PRICE_STOPPED_MISSED_CLUB_EVENINGS ? 'stopped'
           : missed >= PRICE_MISSED_CLUB_EVENINGS ? 'sometimes' : 'regular';
     result.set(id, Number(person.from_other_city || 0) === 1 ? 'sometimes' : tier);

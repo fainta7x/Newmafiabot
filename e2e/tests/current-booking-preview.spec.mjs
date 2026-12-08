@@ -60,7 +60,7 @@ for (const [width,height] of desktopSizes) {
     const slots = page.getByRole('button',{name:/^Выбрать игру \d+$/});
     await expect(slots).toHaveCount(4);
     await expect(page.getByRole('button',{name:'Изменений нет'})).toBeDisabled();
-    await expect(page.getByTestId('price-depends-on-activity')).toContainText(baseline ? /Вы были у нас за последние 3 недели|Постоянный тариф/ : 'Постоянный тариф');
+    await expect(page.getByTestId('price-depends-on-activity')).toContainText('Постоянный тариф');
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); });
     const suffix = baseline ? 'before' : 'after';
     await page.screenshot({path:info.outputPath(`booking-${suffix}-${width}x${height}.png`),animations:'disabled'});

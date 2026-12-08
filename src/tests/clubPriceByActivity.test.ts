@@ -112,7 +112,13 @@ describe('club evening price follows the last visit (owner, 2026-11-16: «дор
     await evening('miss3', '2026-11-06T17:00:00.000Z', 'completed');
     await join('miss3', 'p', false); // a booking alone is not attendance
     expect(await tier()).toBe('sometimes');
-    await db.run("UPDATE evening_participants SET attendance_status = 'attended' WHERE evening_id = 'miss3'");
+    for (let day = 7; day <= 10; day++) {
+      await evening(`miss-${day}`, `2026-11-${String(day).padStart(2, '0')}T17:00:00.000Z`, 'completed');
+    }
+    expect(await tier()).toBe('sometimes'); // seven missed evenings
+    await evening('miss-11', '2026-11-11T17:00:00.000Z', 'completed');
+    expect(await tier()).toBe('stopped'); // eight missed evenings
+    await join('miss-11', 'p');
     expect(await tier()).toBe('regular');
   });
 
@@ -128,7 +134,7 @@ describe('club evening price follows the last visit (owner, 2026-11-16: «дор
     await reconcileRegularEveningPayments(db, 'e13');
     expect(await due('znak')).toBe(400);
     expect(await due('kawa')).toBe(400);
-    expect(await due('away')).toBe(800); // last visit 73 days before: «перестал», 200 × 5 capped at 800
+    expect(await due('away')).toBe(400); // 73 days, but fewer than three completed club evenings
     expect(await due('new')).toBe(500); // never came: priced by his «как ходит» as before
   });
 });

@@ -4,6 +4,7 @@ import { PLAYER_VISITS_SQL } from './playerVisitsService.ts';
 
 /** The regular cap ends after three completed club evenings missed since the last actual visit. */
 export const PRICE_MISSED_CLUB_EVENINGS = 3;
+export const PRICE_STOPPED_MISSED_CLUB_EVENINGS = 8;
 // Keep the old 21-day calculation only for the already-authorized 13 November repair.
 export const PRICE_REGULAR_DAYS = 21;
 export const PRICE_STOPPED_DAYS = 60;
@@ -25,22 +26,24 @@ async function resolveClubPriceTiers(db: DatabaseWrapper, people: Person[], even
       WHERE player_id IN (${ids.map(() => '?').join(',')}) AND datetime(starts_at) < datetime(?) AND evening_id <> ?
       GROUP BY player_id`, [...ids, eveningStart, eveningId || '']).catch(() => []);
   const last = new Map(rows.map((row) => [String(row.player_id), String(row.last_visit)]));
-  // Read only the latest three completed club evenings. After an actual visit, all later
+  // Read only the latest eight completed club evenings. After an actual visit, all later
   // completed club evenings before the priced evening are consecutive misses.
   const latest = !historical && last.size ? await db.all<{ starts_at: string }>(
     `SELECT starts_at FROM game_evenings
       WHERE format = 'CASUAL' AND status = 'completed' AND id <> ?
         AND datetime(starts_at) < datetime(?) AND datetime(starts_at) <= datetime('now')
       ORDER BY datetime(starts_at) DESC, id DESC
-      LIMIT ?`, [eveningId || '', eveningStart, PRICE_MISSED_CLUB_EVENINGS]) : [];
-  const thirdLatest = latest.length === PRICE_MISSED_CLUB_EVENINGS ? Date.parse(latest[latest.length - 1].starts_at) : null;
+      LIMIT ?`, [eveningId || '', eveningStart, PRICE_STOPPED_MISSED_CLUB_EVENINGS]) : [];
+  const latestStarts = latest.map((row) => Date.parse(row.starts_at));
   for (const person of people) {
     const id = String(person.id);
     const lastVisit = last.get(id);
-    const legacyTier = tierFromLastVisit(lastVisit ?? null, eveningStart);
-    const tier = historical || !lastVisit || legacyTier === 'stopped'
-      ? legacyTier ?? clubPriceTierOf(person)
-      : thirdLatest !== null && Date.parse(lastVisit) < thirdLatest ? 'sometimes' : 'regular';
+    const missed = lastVisit ? latestStarts.filter((start) => start > Date.parse(lastVisit)).length : 0;
+    const tier = historical
+      ? tierFromLastVisit(lastVisit ?? null, eveningStart) ?? clubPriceTierOf(person)
+      : !lastVisit ? clubPriceTierOf(person)
+        : missed >= PRICE_STOPPED_MISSED_CLUB_EVENINGS ? 'stopped'
+          : missed >= PRICE_MISSED_CLUB_EVENINGS ? 'sometimes' : 'regular';
     result.set(id, Number(person.from_other_city || 0) === 1 ? 'sometimes' : tier);
   }
   return result;

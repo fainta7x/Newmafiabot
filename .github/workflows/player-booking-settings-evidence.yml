@@ -1,0 +1,62 @@
+name: Player booking and settings evidence
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'src/components/player/PlayerEventSlotDetail.tsx'
+      - 'src/components/player/PlayerSettingsHub.tsx'
+      - 'src/components/player/PriceDependsOnActivity.tsx'
+      - 'src/components/player/playerBookingSettingsDesktop.css'
+      - 'e2e/tests/current-booking-preview.spec.mjs'
+      - '.github/workflows/player-booking-settings-evidence.yml'
+permissions:
+  contents: read
+concurrency:
+  group: player-booking-settings-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.18.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: npm ci --prefer-offline
+      - run: npm ci --prefer-offline
+        working-directory: e2e
+      - name: Build isolated current UI
+        run: node scripts/buildUiPreview.mjs
+      - name: Capture current UI and run assertions
+        working-directory: e2e
+        run: npx playwright test --config playwright-preview.config.mjs current-booking-preview.spec.mjs
+      - name: Capture exact base with the same test data
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/player-booking-settings-before"
+          git worktree add --detach "$baseline" "$BASE_SHA"
+          trap 'git worktree remove --force "$baseline"' EXIT
+          cp e2e/tests/current-booking-preview.spec.mjs "$baseline/e2e/tests/current-booking-preview.spec.mjs"
+          cp e2e/player-cabinet-harness.tsx "$baseline/e2e/player-cabinet-harness.tsx"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          ln -s "$GITHUB_WORKSPACE/e2e/node_modules" "$baseline/e2e/node_modules"
+          (cd "$baseline" && node scripts/buildUiPreview.mjs)
+          (cd "$baseline/e2e" && PLAYER_BOOKING_SETTINGS_BASELINE=1 npx playwright test --config playwright-preview.config.mjs current-booking-preview.spec.mjs --grep 'baseline booking settings')
+          mkdir -p e2e/preview-results/baseline
+          cp -R "$baseline/e2e/preview-results/." e2e/preview-results/baseline/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: player-booking-settings-before-after
+          path: e2e/preview-results
+          retention-days: 14

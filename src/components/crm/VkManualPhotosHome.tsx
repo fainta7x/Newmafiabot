@@ -23,9 +23,10 @@ function openExternal(url: string) {
   if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error('Неверная ссылка');
   const tg = telegram();
   if (tg?.openLink) { tg.openLink(parsed.href); return; }
-  const popup = window.open(parsed.href, '_blank');
+  const popup = window.open('about:blank', '_blank');
   if (!popup) throw new Error('Браузер заблокировал открытие. Разрешите новые окна и повторите.');
   popup.opener = null;
+  popup.location.replace(parsed.href);
 }
 function PhotoActions({ item }: { item: Item }) {
   const [busy, setBusy] = useState(false);

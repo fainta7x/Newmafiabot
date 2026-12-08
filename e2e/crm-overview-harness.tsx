@@ -74,8 +74,8 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (vkFixture && url.pathname === '/api/crm/vk-manual-photos') return jsonResponse({ items: vkItems });
   if (vkFixture && url.pathname.startsWith('/api/crm/vk-manual-photos/')) {
     const [,id,act] = url.pathname.match(/\/vk-manual-photos\/([^/]+)\/([^/]+)$/) || [];
-    if (act === 'image') return new Response(testImage, {headers:{'Content-Type':'image/png'}});
-    if (act === 'download-link' && init?.method === 'POST') return jsonResponse({path:'/api/crm/vk-manual-photo-file/' + 'a'.repeat(64),file_name:'vk-test.png'});
+    if (act === 'image') return new URLSearchParams(location.search).has('vkFailImage') ? jsonResponse({error:'Тест: картинка недоступна'},403) : new Response(testImage, {headers:{'Content-Type':'image/png'}});
+    if (act === 'download-link' && init?.method === 'POST') return new URLSearchParams(location.search).has('vkFailLink') ? jsonResponse({error:'Тест: нет доступа к картинке'},403) : jsonResponse({path:'/api/crm/vk-manual-photo-file/' + 'a'.repeat(64),file_name:'vk-test.png'});
     if (act === 'done' && init?.method === 'POST') { vkItems = vkItems.filter(item=>item.id!==id); return jsonResponse({ok:true}); }
   }
   if (url.pathname === '/api/crm/publications/held') return jsonResponse({ items: [] });

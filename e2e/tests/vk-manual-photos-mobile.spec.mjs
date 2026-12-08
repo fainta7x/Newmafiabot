@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { auditScreen } from './support/layoutAudit.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==','base64');
-async function boot(page, version, width, height) {
+async function boot(page, version, width, height, flags='') {
   await page.setViewportSize({width,height});
   await page.addInitScript(version => {
     window.vkCalls = [];
@@ -11,7 +11,7 @@ async function boot(page, version, width, height) {
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.vkCalls.push(['copy',text]); if (version==='old') throw Error('denied');}}});
   }, version);
   await page.route('**/api/crm/vk-manual-photos/*/image', route=>route.fulfill({contentType:'image/png',body:png}));
-  await page.goto('/e2e/crm-overview.html?home=1&vkPhotos=1');
+  await page.goto('/e2e/crm-overview.html?home=1&vkPhotos=1'+flags);
   await expect(page.getByTestId('crm-vk-manual-photos')).toBeVisible();
 }
 for (const [width,height] of [[360,640],[390,844],[1366,768],[1440,900],[1920,1089]]) {
@@ -54,4 +54,20 @@ test('desktop Chrome: real download',async({page})=>{
   const download=page.waitForEvent('download');
   await page.getByRole('button',{name:'Скачать картинку: Тест новый пост'}).click();
   expect((await download).suggestedFilename()).toBe('vk-test-new.png'.replace('test-new','test-new'.slice(0,8)));
+});
+
+test('native-link access error is shown; no native download is requested',async({page})=>{
+  await boot(page,'8',390,844,'&vkFailLink=1');
+  const fresh=page.getByTestId('vk-manual-post-test-new');
+  await fresh.getByRole('button',{name:'Скачать картинку: Тест новый пост'}).click();
+  await expect(fresh.getByRole('alert')).toHaveText('Тест: нет доступа к картинке');
+  expect(await page.evaluate(()=>window.vkCalls)).toEqual([]);
+  await expect(fresh.getByRole('button',{name:'Открыть картинку'})).toBeEnabled();
+});
+test('desktop image request error is shown; no HTML/error document saved',async({page})=>{
+  await boot(page,null,390,844,'&vkFailImage=1');
+  const fresh=page.getByTestId('vk-manual-post-test-new');
+  await fresh.getByRole('button',{name:'Скачать картинку: Тест новый пост'}).click();
+  await expect(fresh.getByRole('alert')).toContainText('HTTP 403');
+  await expect(fresh.getByRole('button',{name:'Открыть картинку'})).toBeEnabled();
 });

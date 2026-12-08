@@ -104,7 +104,7 @@ router.post('/vk-manual-photos/:id/download-link', requireOrganizerAuth, async (
     const id = String(req.params.id);
     const image = await loadVkManualPhotoImage(req.db || await getDb(), id);
     if (!image) return res.status(404).json({ error: 'Картинка не найдена' });
-    const token = issueVkPhotoDownload(id);
+    const token = issueVkPhotoDownload(id, image);
     return res.json({ path: `/api/crm/vk-manual-photo-file/${token}`, file_name: vkPhotoFilename(id, image.mime) });
   } catch { return res.status(500).json({ error: 'Не удалось подготовить ссылку на картинку' }); }
 });
@@ -114,16 +114,12 @@ router.get('/vk-manual-photo-file/:token', async (req: AuthenticatedRequest, res
   res.set('Cache-Control', 'private, no-store');
   res.set('Referrer-Policy', 'no-referrer');
   res.set('X-Content-Type-Options', 'nosniff');
-  const id = readVkPhotoDownload(String(req.params.token));
-  if (!id) return res.status(404).json({ error: 'Ссылка устарела. Откройте картинку в CRM снова.' });
-  try {
-    const image = await loadVkManualPhotoImage(req.db || await getDb(), id);
-    if (!image) return res.status(404).json({ error: 'Картинка не найдена' });
-    res.set('Access-Control-Allow-Origin', 'https://web.telegram.org');
-    res.set('Content-Disposition', `${req.query.inline === '1' ? 'inline' : 'attachment'}; filename="${vkPhotoFilename(id, image.mime)}"`);
-    res.type(image.mime === 'image/png' ? 'image/png' : 'image/jpeg');
-    return res.send(image.bytes);
-  } catch { return res.status(500).json({ error: 'Не удалось загрузить картинку' }); }
+  const image = readVkPhotoDownload(String(req.params.token));
+  if (!image) return res.status(404).json({ error: 'Ссылка устарела. Откройте картинку в CRM снова.' });
+  res.set('Access-Control-Allow-Origin', 'https://web.telegram.org');
+  res.set('Content-Disposition', `${req.query.inline === '1' ? 'inline' : 'attachment'}; filename="${image.fileName}"`);
+  res.type(image.mime);
+  return res.send(image.bytes);
 });
 router.post('/vk-manual-photos/:id/done', requireOrganizerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {

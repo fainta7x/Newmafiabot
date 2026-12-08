@@ -32,9 +32,12 @@ describe('VK manual image download capability',()=>{
     expect((await db.get<{done_at:string|null}>('SELECT done_at FROM vk_manual_photos WHERE id=?',[id]))?.done_at).toBeNull();
   });
   it('expires at five minutes and never accepts a guessed item id',()=>{
-    const token=issueVkPhotoDownload('item',1000);
-    expect(readVkPhotoDownload(token,1000+VK_PHOTO_DOWNLOAD_TTL_MS-1)).toBe('item');
+    const image = {bytes:Buffer.from([1,2,3]),mime:'image/jpeg'};
+    const token=issueVkPhotoDownload('item',image,1000);
+    image.bytes[0]=99;
+    expect(readVkPhotoDownload(token,1000+VK_PHOTO_DOWNLOAD_TTL_MS-1)).toMatchObject({bytes:Buffer.from([1,2,3]),mime:'image/jpeg',fileName:'vk-item.jpg'});
     expect(readVkPhotoDownload(token,1000+VK_PHOTO_DOWNLOAD_TTL_MS)).toBeNull();
     expect(readVkPhotoDownload('item',1000)).toBeNull();
+    expect(()=>issueVkPhotoDownload('large',{bytes:Buffer.alloc(4*1024*1024+1),mime:'image/png'},1000)).toThrow('размер');
   });
 });

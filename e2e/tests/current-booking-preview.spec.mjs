@@ -60,7 +60,7 @@ for (const [width,height] of desktopSizes) {
     const slots = page.getByRole('button',{name:/^Выбрать игру \d+$/});
     await expect(slots).toHaveCount(4);
     await expect(page.getByRole('button',{name:'Изменений нет'})).toBeDisabled();
-    await expect(page.getByTestId('price-depends-on-activity')).toContainText('Вы были у нас за последние 3 недели');
+    await expect(page.getByTestId('price-depends-on-activity')).toContainText(baseline ? 'Вы были у нас за последние 3 недели' : 'Постоянный тариф');
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); });
     const suffix = baseline ? 'before' : 'after';
     await page.screenshot({path:info.outputPath(`booking-${suffix}-${width}x${height}.png`),animations:'disabled'});
@@ -129,5 +129,44 @@ for (const [width,height] of desktopSizes) {
     await page.locator('#settings-music summary').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#settings-music')).toHaveJSProperty('open',true);
+  });
+}
+
+
+// Verify the actual cabinet route and its save action for each tariff. The
+// server-side history/price computation is tested separately with real SQLite.
+if (!baseline) for (const [tier,label,game,cap] of [
+  ['regular','Постоянный тариф',100,400],
+  ['sometimes','Тариф «Хожу иногда»',100,500],
+  ['stopped','Тариф «Давно не был»',200,800],
+]) for (const [width,height] of [[390,740],[1366,768],[1920,889]]) {
+  test(`club tariff ${tier} at ${width}x${height}`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/player-cabinet.html?bookingSettingsFixture=1&tariffFixture='+tier+'&route=%2Fplayer%2Fevents%2Fpreview-evening');
+    const card=page.getByTestId('price-depends-on-activity');
+    await expect(card).toContainText(`${label}: ${game} ₽ за игру, не больше ${cap} ₽ за вечер`);
+    const slots=page.getByRole('button',{name:/^Выбрать игру \d+$/});
+    await expect(slots).toHaveCount(6);
+    const explanation=page.getByTestId('booking-price-explanation');
+    await explanation.locator('summary').click();
+    await expect(explanation).toContainText('0–2 пропуска — не больше 400 ₽');
+    await expect(explanation).toContainText('3–7 — не больше 500 ₽');
+    await expect(explanation).toContainText('от 8 — 200 ₽ за игру, не больше 800 ₽');
+    await expect(explanation).toContainText('Отменённые, не состоявшиеся вечера и другие форматы не считаются');
+    await expect(explanation).toContainText('Для игроков из другого города всегда действует постоянный тариф, независимо от числа пропусков.');
+    await expect(explanation).toContainText('Продление оплачивают отдельно только участники игр продления.');
+    await expect(page.getByTestId('player-booking-total').getByText(2*game+' ₽',{exact:true})).toBeVisible();
+    await expect(explanation).not.toContainText('3 недели');
+    await expect(explanation).not.toContainText('двух месяцев');
+    await explanation.locator('summary').click();
+    await page.getByRole('button',{name:'Весь вечер',exact:true}).click();
+    const total=page.getByTestId('player-booking-total');
+    await expect(total.getByText(cap+' ₽',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Сохранить мой план'}).click();
+    await expect(page.getByText('План сохранён')).toBeVisible();
+    await expect(total.getByText(cap+' ₽',{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
+    await page.screenshot({path:info.outputPath(`club-tariff-${tier}-${width}x${height}.png`),animations:'disabled'});
   });
 }

@@ -4,10 +4,10 @@ import { DEFAULT_EVENING_PRICES, type EveningPrices } from '../../lib/eveningPri
 type Field = { key: keyof EveningPrices; label: string; hint?: string };
 // Prices grouped by the kind of evening (owner, 2026-11-11: eight inputs in one column were unreadable).
 const groups: Array<{ title: string; note?: string; fields: Field[] }> = [
-  { title: 'Клубный вечер', note: 'Цена за игру и потолок за вечер зависят от того, как часто игрок ходит.', fields: [
+  { title: 'Клубный вечер', note: 'Тариф зависит от числа пропущенных состоявшихся клубных вечеров. Иногородние всегда по постоянному тарифу.', fields: [
     { key: 'casual_game', label: 'За игру' },
-    { key: 'casual_cap', label: 'Максимум · ходит постоянно' },
-    { key: 'sometimes_cap', label: 'Максимум · ходит иногда или другой город' },
+    { key: 'casual_cap', label: 'Максимум · постоянный / другой город' },
+    { key: 'sometimes_cap', label: 'Максимум · ходит иногда' },
     { key: 'stopped_game', label: 'За игру · перестал ходить' },
     { key: 'stopped_cap', label: 'Максимум · перестал ходить' },
   ] },

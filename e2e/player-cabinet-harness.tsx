@@ -2,7 +2,7 @@ import {metricTableFixture,connectionContentFixture} from './community-content.f
 import {structurePeriods,structurePeriodDetail,structureClubWorld,structurePulse} from './community-structure.fixture.ts';
 import { resultsContextSeason } from './results-context.fixture.ts';
 import App from '../src/App.tsx';
-import { DEFAULT_EVENING_PRICES, eveningSelectionPrice } from '../src/lib/eveningPrices.ts';
+import { DEFAULT_EVENING_PRICES, clubTierPrice, isClubPriceTier, eveningSelectionPrice } from '../src/lib/eveningPrices.ts';
 import { clubStoriesFixture } from './club-connection-stories.fixture.ts';
 import ReactDOM from 'react-dom/client';
 import { useEffect, useState } from 'react';
@@ -31,6 +31,10 @@ if (new URLSearchParams(location.search).get('scenario') === 'compact') {
  }));
 }
 const booking = new URLSearchParams(location.search).get('booking');
+const rawTariff = new URLSearchParams(location.search).get('tariffFixture');
+const tariffFixture = bookingSettingsFixture && !booking && isClubPriceTier(rawTariff) ? rawTariff : null;
+const fixtureTierPrice = tariffFixture ? clubTierPrice(DEFAULT_EVENING_PRICES,tariffFixture) : null;
+const fixturePolicy = fixtureTierPrice ? {...DEFAULT_EVENING_PRICES,casual_game:fixtureTierPrice.game,casual_cap:fixtureTierPrice.cap} : DEFAULT_EVENING_PRICES;
 const next = new Date(Date.now() + 7 * 86400000).toISOString();
 const evening = { id: 'preview-evening', title: 'Пятничный вечер клуба 2LA Noire', starts_at: next, venue: bookingSettingsFixture ? 'Тестовая площадка' : 'Суп с котом', format: booking === 'novice' ? 'NOVICE' : booking === 'rating' ? 'RATING' : 'CASUAL', status: 'published', default_price: 400 };
 const personalEvening = { ...evening, response_status: 'late', participation: { response_status: 'late', registration_status: 'waitlist', attendance_status: 'pending', slot_numbers: [1, 3] } };
@@ -38,14 +42,14 @@ let paymentFailures = Number(new URLSearchParams(location.search).get('paymentFa
 let overviewFailures = Number(new URLSearchParams(location.search).get('overviewFailures') || 0);
 let slotFailures = Number(new URLSearchParams(location.search).get('slotFailures') || 0);
 let saveFailures = Number(new URLSearchParams(location.search).get('saveFailures') || 0);
-const eventSlots = [18, 19, 20, 21].map((hour, index) => ({ id: `slot-${index + 1}`, slot_number: index + 1, starts_at: new Date(new Date(next).setHours(hour, 0, 0, 0)).toISOString(), registered_count: [11, 9, 7, 4][index], selected: index < 2 }));
+const eventSlots = (tariffFixture ? [18,19,20,21,22,23] : [18,19,20,21]).map((hour, index) => ({ id: `slot-${index + 1}`, slot_number: index + 1, starts_at: new Date(new Date(next).setHours(hour, 0, 0, 0)).toISOString(), registered_count: [11, 9, 7, 4, 2, 1][index], selected: index < 2 }));
 const calendarEvent = { ...evening, event_type: 'evening', assembled: true, assembled_slots: 1, required_slots: 4, price_per_game: booking === 'rating' ? 500 : 100, slots: eventSlots };
-const bookingSlots = (booking === 'novice' ? eventSlots.slice(0,2) : eventSlots).map((slot) => ({ ...slot, price: booking === 'novice' ? 200 : 100, target_players: booking === 'novice' ? 8 : 10, registered_count: booking === 'novice' ? 8 : slot.registered_count, participants: [] }));
+const bookingSlots = (booking === 'novice' ? eventSlots.slice(0,2) : eventSlots).map((slot) => ({ ...slot, price: booking === 'novice' ? 200 : fixtureTierPrice?.game ?? 100, target_players: booking === 'novice' ? 8 : 10, registered_count: booking === 'novice' ? 8 : slot.registered_count, participants: [] }));
 let slotPlan = {
- event: { ...evening, event_type: 'evening', assembled: true, assembled_slots: booking === 'novice' ? 2 : 1, required_slots: booking === 'novice' ? 2 : 4, required_players_per_slot: booking === 'novice' ? 8 : 10, judge: { id: 'judge-preview', nickname: 'Очень длинный ник ведущего вечера' }, price_per_game: booking === 'rating' ? 500 : booking === 'novice' ? 200 : 100, max_evening_price: booking ? null : 400 },
- pricing: DEFAULT_EVENING_PRICES, slots: bookingSlots,
- personal_price: bookingSettingsFixture && !booking ? { tier: 'regular', game: 100, cap: 400, regular_cap: 400, sometimes_cap: 500, stopped_game: 150, stopped_cap: 600 } : undefined,
- selection: { slot_ids: bookingSlots.filter(s=>s.selected).map(s=>s.id), games: 2, total: booking === 'rating' ? 500 : booking === 'novice' ? 400 : 200 },
+ event: { ...evening, event_type: 'evening', assembled: true, assembled_slots: booking === 'novice' ? 2 : 1, required_slots: booking === 'novice' ? 2 : 4, required_players_per_slot: booking === 'novice' ? 8 : 10, judge: { id: 'judge-preview', nickname: 'Очень длинный ник ведущего вечера' }, price_per_game: booking === 'rating' ? 500 : booking === 'novice' ? 200 : fixtureTierPrice?.game ?? 100, max_evening_price: booking ? null : fixtureTierPrice?.cap ?? 400 },
+ pricing: fixturePolicy, slots: bookingSlots,
+ personal_price: tariffFixture && fixtureTierPrice ? {tier:tariffFixture,...fixtureTierPrice,regular_cap:400,sometimes_cap:500,stopped_game:200,stopped_cap:800} : bookingSettingsFixture && !booking ? { tier: 'regular', game: 100, cap: 400, regular_cap: 400, sometimes_cap: 500, stopped_game: 150, stopped_cap: 600 } : undefined,
+ selection: { slot_ids: bookingSlots.filter(s=>s.selected).map(s=>s.id), games: 2, total: booking === 'rating' ? 500 : booking === 'novice' ? 400 : fixtureTierPrice ? 2*fixtureTierPrice.game : 200 },
 };
 const paymentData = {
  summary: { amount_due: 400, amount_paid: 200, outstanding: 200, historical_debt: 200, open: 1, closed: 2 },
@@ -129,7 +133,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
    if (saveFailures-- > 0) return json({ error: 'Не удалось сохранить: нет связи' },503);
    const ids: string[] = JSON.parse(String(init.body)).slot_ids;
    const chosen = slotPlan.slots.filter(s => ids.includes(s.id));
-   slotPlan = { ...slotPlan, selection: { slot_ids: ids, games: ids.length, total: eveningSelectionPrice(evening.format, chosen.map(s=>s.price), DEFAULT_EVENING_PRICES) } };
+   slotPlan = { ...slotPlan, selection: { slot_ids: ids, games: ids.length, total: eveningSelectionPrice(evening.format, chosen.map(s=>s.price), fixturePolicy) } };
    if (new URLSearchParams(location.search).get('slowSave')) await new Promise<void>(resolve => { (window as any).__releaseSlotSave = resolve; });
   } else if (slotFailures-- > 0) return json({ error: 'Не удалось загрузить игры: нет связи' },503);
   return json(slotPlan);

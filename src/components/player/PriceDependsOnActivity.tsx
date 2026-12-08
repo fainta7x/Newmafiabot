@@ -4,10 +4,10 @@ export type PersonalPrice = { tier: 'regular' | 'sometimes' | 'stopped'; game: n
 
 /** What the club evening price depends on (owner, 2026-11-11): the player sees his own tariff and what brings the lower one. */
 export default function PriceDependsOnActivity({ price, collapseExplanation = false }: { price: PersonalPrice; collapseExplanation?: boolean }) {
-  // The tier follows the last visit before the evening (owner, 2026-11-16: «дороже только после 3 недель пропуска»).
-  const own = price.tier === 'regular' ? 'Вы были у нас за последние 3 недели' : price.tier === 'stopped' ? 'Вас не было больше двух месяцев' : 'Вас не было больше 3 недель';
+  const own = price.tier === 'regular' ? 'Постоянный тариф' : price.tier === 'stopped' ? 'Тариф «Давно не был»' : 'Тариф «Хожу иногда»';
   const explanation = <>
-    <div className="mt-1">Цена зависит от того, когда вы были в последний раз: кто был за последние 3 недели — не больше {formatRubles(price.regular_cap)} за вечер, кого не было больше 3 недель — не больше {formatRubles(price.sometimes_cap)}, а если не были больше двух месяцев — {formatRubles(price.stopped_game)} за игру, не больше {formatRubles(price.stopped_cap)}.</div>
+    <div className="mt-1">Считаем только состоявшиеся клубные вечера после последнего фактического визита и до этого вечера. 0–2 пропуска — не больше {formatRubles(price.regular_cap)} за вечер; 3–7 — не больше {formatRubles(price.sometimes_cap)}; от 8 — {formatRubles(price.stopped_game)} за игру, не больше {formatRubles(price.stopped_cap)}. Отменённые, не состоявшиеся вечера и другие форматы не считаются. После визита на следующий вечер счёт пропусков начинается заново.</div>
+    <div className="mt-1">Для игроков из другого города всегда действует постоянный тариф, независимо от числа пропусков. Продление оплачивают отдельно только участники игр продления.</div>
     {price.tier !== 'regular' && <div className="mt-1 font-semibold text-emerald-200/80">Приходите чаще — цена станет ниже.</div>}
   </>;
   return <div data-testid="price-depends-on-activity" className="mt-3 rounded-xl bg-black/20 px-3 py-2.5 text-[11px] leading-4 text-white/55">

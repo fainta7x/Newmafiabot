@@ -23,6 +23,7 @@ export const PAGES = [
   ['cabinet-evening', cabinet('/player/events/preview-evening', '&booking=novice')],
   ['cabinet-games', cabinet('/player/games')],
   ['cabinet-club', cabinet('/player/club')],
+  ['cabinet-club-history', cabinet('/player/club/history', '&root=1&historyMatchFixture=1')],
   ['cabinet-rating', cabinet('/player/rating')],
   ['cabinet-rating-tournaments', cabinet('/player/rating/tournaments')],
   ['cabinet-stats', cabinet('/player/stats')],

@@ -2,7 +2,7 @@ import { formatRubles } from './formatRubleAmount.ts';
 import { normalizeEveningFormat } from './eveningFormat.ts';
 import { membershipOfPlayer } from './playerAccess.ts';
 // The club evening depends on how often the player comes (owner, 2026-11-11): regulars 100 ₽ per game up to `casual_cap`,
-// «иногда» (and another city) up to `sometimes_cap`, «перестал ходить» `stopped_game` per game up to `stopped_cap`.
+// «иногда» up to `sometimes_cap`; another city always uses the regular club tariff (owner, 2026-12-08); «перестал ходить» `stopped_game` per game up to `stopped_cap`.
 export const DEFAULT_EVENING_PRICES = { casual_game: 100, casual_cap: 400, sometimes_cap: 500, stopped_game: 200, stopped_cap: 800, novice_game: 200, novice_cap: null as number | null, rating_entry: 500 };
 export type EveningPrices = typeof DEFAULT_EVENING_PRICES;
 export type ClubPriceTier = 'regular' | 'sometimes' | 'stopped';
@@ -31,13 +31,13 @@ export function eveningPriceLabel(format: unknown, policy: EveningPrices = DEFAU
 }
 
 /**
- * Price tier of a club-evening player from «как ходит» (owner, 2026-11-11): «перестал ходить» → stopped; «другой город» and «иногда» →
- * sometimes; «ходит постоянно» → regular.
+ * Fallback club tariff from «как ходит». «Из другого города» always receives regular pricing,
+ * independently of attendance flags (owner, 2026-12-08). Other players keep their existing fallback.
  */
 export const clubPriceTierOf = (player: { club_role?: unknown; attends_sometimes?: unknown; stopped_attending?: unknown; from_other_city?: unknown } | null | undefined): ClubPriceTier => {
   if (!player) return 'sometimes';
+  if (Number(player.from_other_city || 0) === 1) return 'regular';
   if (Number(player.stopped_attending || 0) === 1) return 'stopped';
-  if (Number(player.from_other_city || 0) === 1) return 'sometimes';
   return membershipOfPlayer(player) === 'member' ? 'regular' : 'sometimes';
 };
 

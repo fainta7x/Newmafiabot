@@ -7,6 +7,7 @@ export default function PriceDependsOnActivity({ price, collapseExplanation = fa
   const own = price.tier === 'regular' ? 'Постоянный тариф' : price.tier === 'stopped' ? 'Тариф «Давно не был»' : 'Тариф «Хожу иногда»';
   const explanation = <>
     <div className="mt-1">Считаем только состоявшиеся клубные вечера после последнего фактического визита и до этого вечера. 0–2 пропуска — не больше {formatRubles(price.regular_cap)} за вечер; 3–7 — не больше {formatRubles(price.sometimes_cap)}; от 8 — {formatRubles(price.stopped_game)} за игру, не больше {formatRubles(price.stopped_cap)}. Отменённые, не состоявшиеся вечера и другие форматы не считаются. После визита на следующий вечер счёт пропусков начинается заново.</div>
+    <div className="mt-1">Для игроков из другого города всегда действует постоянный тариф, независимо от числа пропусков. Продление оплачивают отдельно только участники игр продления.</div>
     {price.tier !== 'regular' && <div className="mt-1 font-semibold text-emerald-200/80">Приходите чаще — цена станет ниже.</div>}
   </>;
   return <div data-testid="price-depends-on-activity" className="mt-3 rounded-xl bg-black/20 px-3 py-2.5 text-[11px] leading-4 text-white/55">

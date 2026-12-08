@@ -52,7 +52,8 @@ async function resolveClubPriceTiers(db: DatabaseWrapper, people: Person[], even
       : lastVisit == null ? clubPriceTierOf(person)
         : missed >= PRICE_STOPPED_MISSED_CLUB_EVENINGS ? 'stopped'
           : missed >= PRICE_MISSED_CLUB_EVENINGS ? 'sometimes' : 'regular';
-    result.set(id, Number(person.from_other_city || 0) === 1 ? 'sometimes' : tier);
+    // The historical one-off repair must keep its original other-city exception.
+    result.set(id, Number(person.from_other_city || 0) === 1 ? (historical ? 'sometimes' : 'regular') : tier);
   }
   return result;
 }

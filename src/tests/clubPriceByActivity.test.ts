@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { generatePlayerSessionToken } from '../server/auth';
+import { generateOrganizerToken, generatePlayerSessionToken } from '../server/auth';
+import { clubPriceTierOf } from '../lib/eveningPrices';
 import { createApp } from '../app';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index';
 import { reconcileRegularEveningPayments } from '../server/services/eveningPaymentPricingService';
@@ -82,8 +83,8 @@ describe('club evening price follows completed missed club evenings (owner, 2026
   const join = async (eveningId: string, id: string, attended = true) => db.run(`INSERT INTO evening_participants (id,evening_id,player_id,response_status,registration_status,attendance_status,arrival_status,payment_status,amount_due,amount_paid,created_at,updated_at)
       VALUES (?, ?, ?, 'going','going',?,'on_time','unpaid',0,0,?,?)`, [`${eveningId}-${id}`, eveningId, id, attended ? 'attended' : 'pending', start, start]);
   const player = async (id: string) => db.run(`INSERT INTO players (id,nickname,lifecycle_status,source,elo,tokens,club_role,attends_sometimes,created_at,updated_at) VALUES (?,?, 'normal','test',1000,0,'guest',1,?,?)`, [id, id, start, start]);
-  const playGames = async (ids: string[], games: number) => {
-    for (let n = 1; n <= games; n++) {
+  const playGames = async (ids: string[], games: number, offset = 0) => {
+    for (let n = offset + 1; n <= offset + games; n++) {
       const protocol = { version: 1, kind: 'club_evening_protocol', protocol: { game_id: String(n), status: 'completed', winner_team: 'red' }, player_results: ids.map((id, i) => ({ participant_id: `e13-${id}`, player_id: id, seat_number: i + 1, display_name: id })) };
       await db.run(`INSERT INTO games (evening_id,global_game_number,game_date,winner_team,winner_label,protocol_text,slots_json,created_at) VALUES ('e13',?,?,'red','Победа красных',?,?,?)`,
         [100 + n, start, JSON.stringify(protocol), JSON.stringify(ids.map((id) => ({ participant_id: `e13-${id}`, player_id: id }))), start]);
@@ -221,11 +222,61 @@ describe('club evening price follows completed missed club evenings (owner, 2026
     }
   });
 
-  it('keeps the existing other-city exception even after eight misses', async () => {
+  it('keeps the regular tariff for other-city players even after eight misses', async () => {
     await player('away');
     await evening('last','2026-10-01T17:00:00Z','completed'); await join('last','away');
     for(let n=2;n<=9;n++)await evening('miss-'+n,`2026-10-${String(n).padStart(2,'0')}T17:00:00Z`,'completed');
-    expect((await clubPriceTiers(db,[{id:'away',from_other_city:1}],start,'current')).get('away')).toBe('sometimes');
+    expect((await clubPriceTiers(db,[{id:'away',from_other_city:1,stopped_attending:1}],start,'current')).get('away')).toBe('regular');
+    expect(clubPriceTierOf({from_other_city:1,stopped_attending:1})).toBe('regular');
+    expect((await clubPriceTiers(db,[{id:'never-visited',from_other_city:1,stopped_attending:1}],start,'current')).get('never-visited')).toBe('regular');
+  });
+
+  it('charges other-city players 200 for two games, 400 plus only their own extension for six, and preserves payments and closed pricing', async () => {
+    for(let n=0;n<=8;n++) await evening('history-'+n,`2026-10-${String(n+1).padStart(2,'0')}T17:00:00Z`,'completed');
+    await evening('e13',start,'published');
+    for(const id of ['away-two','away-six','local']){
+      await player(id);
+      await join('history-0',id);
+      await join('e13',id,false);
+      await db.run("UPDATE players SET game_level='club',club_stage='CLUB_PLAYER',from_other_city=?,stopped_attending=? WHERE id=?",[id==='local'?0:1,id==='local'?0:1,id]);
+    }
+    for(const id of ['away-two','away-six']){
+      const cookie=`player_token=${generatePlayerSessionToken(id)}`;
+      for(const path of ['/api/player/evenings/e13/slots','/api/public/evenings/e13/slots']){
+        const response=await request(app).get(path).set('Cookie',cookie);
+        expect(response.status,JSON.stringify(response.body)).toBe(200);
+        expect(response.body.personal_price).toMatchObject({tier:'regular',game:100,cap:400});
+        expect(response.body.event).toMatchObject({price_per_game:100,max_evening_price:400});
+        expect(response.body.slots.every((slot:any)=>slot.price===100)).toBe(true);
+      }
+    }
+    await db.run("UPDATE game_evenings SET status='active' WHERE id='e13'");
+    await db.run("UPDATE evening_participants SET attendance_status='attended' WHERE evening_id='e13'");
+    await playGames(['away-two','away-six'],2);
+    await playGames(['away-six','local'],4,2);
+    await reconcileRegularEveningPayments(db,'e13');
+    const charge=(id:string)=>db.get<any>('SELECT price_tier,amount_due,extension_due,amount_paid,payment_status FROM evening_participants WHERE id=?',[`e13-${id}`]);
+    expect(await charge('away-two')).toMatchObject({price_tier:'regular',amount_due:200,extension_due:0});
+    expect(await charge('away-six')).toMatchObject({price_tier:'regular',amount_due:400,extension_due:0});
+    expect(await charge('local')).toMatchObject({price_tier:'stopped',amount_due:800});
+    await db.run("UPDATE evening_participants SET amount_paid=200,payment_status='paid' WHERE id='e13-away-two'");
+    await db.run("UPDATE evening_participants SET amount_paid=300,payment_status='partial' WHERE id='e13-away-six'");
+    const response=await request(app).post('/api/evenings/e13/extensions').set('Cookie',`organizer_token=${generateOrganizerToken()}`).send({games_count:2,amount:150});
+    expect(response.status,JSON.stringify(response.body)).toBe(201);
+    expect(await charge('away-two')).toMatchObject({amount_due:200,extension_due:0,amount_paid:200,payment_status:'paid'});
+    expect(await charge('away-six')).toMatchObject({amount_due:475,extension_due:75,amount_paid:300,payment_status:'partial'});
+    expect(await charge('local')).toMatchObject({amount_due:875,extension_due:75});
+    // A settled account keeps its stored historical tier and amounts.
+    await db.run("UPDATE game_evenings SET status='completed',settled_at=? WHERE id='e13'",[start]);
+    await db.run("UPDATE players SET from_other_city=0 WHERE id IN ('away-two','away-six')");
+    await reconcileRegularEveningPayments(db,'e13');
+    expect(await charge('away-two')).toMatchObject({price_tier:'regular',amount_due:200,extension_due:0,amount_paid:200});
+    expect(await charge('away-six')).toMatchObject({price_tier:'regular',amount_due:475,extension_due:75,amount_paid:300});
+    // Already closed under the previous exception: no retroactive tier change.
+    await db.run("UPDATE evening_participants SET price_tier='sometimes',amount_due=575 WHERE id='e13-away-six'");
+    await db.run("UPDATE players SET from_other_city=1 WHERE id='away-six'");
+    await reconcileRegularEveningPayments(db,'e13');
+    expect(await charge('away-six')).toMatchObject({price_tier:'sometimes',amount_due:575,extension_due:75,amount_paid:300});
   });
 
   it('Знак (last 23.10) and Кавасаки (last 3.11) pay the regular price on 13.11, though their «как ходит» says «иногда»', async () => {

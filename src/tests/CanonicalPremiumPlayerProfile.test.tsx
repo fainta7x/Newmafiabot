@@ -194,20 +194,24 @@ describe('CanonicalPremiumPlayerProfile', () => {
   });
 
   it('says so when another player has hidden his statistics instead of showing dashes', async () => {
-    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/summary')) return response({ player: { id: 'other', nickname: 'Скрытный', elo: null, avatar_url: null }, stats: null, recent_games: [] });
       if (url.includes('/birthday')) return response({});
       if (url.includes('/elo?')) return response({ error: 'Игровая статистика скрыта игроком' }, 403);
       return response({});
-    }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
     render(<CanonicalPremiumPlayerProfile playerId="other" selfPlayerId="self" mode="public" />);
     await screen.findByText('Скрытный');
     expect(screen.getByTestId('profile-stats-hidden')).toBeDefined();
+    expect(screen.queryByTestId('profile-elo-place')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/rating')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Карьера' }));
     fireEvent.click(screen.getByRole('button', { name: 'Elo' }));
     expect(await screen.findByText('Игровая статистика скрыта игроком')).toBeDefined();
     expect(screen.queryByText(/Истории Elo пока нет/)).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/rating')).toBe(false);
   });
 
   it('uses the exact club leaderboard place instead of the summary rank for tied Elo', async () => {

@@ -60,5 +60,17 @@ export async function ensureCustomEventsSchema(db: DatabaseWrapper): Promise<voi
       PRIMARY KEY (event_id, channel, target_key)
     );
     CREATE INDEX IF NOT EXISTS idx_custom_event_publications_event ON custom_event_publications(event_id, channel);
+    CREATE TABLE IF NOT EXISTS custom_event_activity_choices (
+      event_id TEXT NOT NULL REFERENCES custom_events(id) ON DELETE CASCADE,
+      activity_id TEXT NOT NULL,
+      player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      role TEXT NOT NULL CHECK (role IN ('player','spectator')),
+      PRIMARY KEY (event_id, activity_id, player_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_custom_event_activity_choices_role ON custom_event_activity_choices(event_id,activity_id,role);
   `);
+  const columns = await db.all<{name: string}>('PRAGMA table_info(custom_events)');
+  if (!columns.some((column) => column.name === 'program_json')) {
+    await db.exec("ALTER TABLE custom_events ADD COLUMN program_json TEXT");
+  }
 }

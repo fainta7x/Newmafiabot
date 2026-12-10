@@ -12,21 +12,29 @@ export const SANTA_PROMISE = `Обязуюсь подготовить подар
 /** Weekly reminder: every Monday from this hour (Moscow) until the exchange. */
 export const SANTA_MONDAY_HOUR_MSK = 12;
 
-export type SantaEvening = { id: string; title: string; starts_at: string };
+/** An inclusive Moscow calendar date represented by the next midnight as an exclusive bound. */
+export function santaSignupEnd(date: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const utc = new Date(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== date) return null;
+  return new Date(utc.getTime() + 21 * 3_600_000).toISOString();
+}
+
+export type SantaEvening = { kind?: 'evening' | 'custom'; id: string; title: string; starts_at: string };
 export type SantaStatus = 'open' | 'drawn' | 'cancelled';
 export type SantaPlayer = { id: string; nickname: string };
 /** What a player sees. Who gives to whom is never shown to anybody but the giver himself. */
 export type SantaPlayerState = {
   event: null | {
     id: string; status: SantaStatus; evening: SantaEvening | null; gift_limit: number;
-    participants: SantaPlayer[]; joined: boolean; recipient: SantaPlayer | null; shmurdyak: SantaPlayer | null; drawn_at: string | null;
+    signup_through?: string | null; signup_open?: boolean; participants: SantaPlayer[]; joined: boolean; recipient: SantaPlayer | null; shmurdyak: SantaPlayer | null; drawn_at: string | null;
   };
 };
 /** What the organizer sees: who takes part and who got the result; never who gives to whom (he may take part himself). */
 export type SantaOrganizerState = {
   event: null | {
     id: string; status: SantaStatus; evening: SantaEvening | null; gift_limit: number; created_at: string; drawn_at: string | null;
-    posted: boolean;
+    posted: boolean; signup_through?: string | null; signup_open?: boolean;
     /** People with «Иду» on the bound evening who are not in Santa: the «шмурдяки» the draw takes from. */
     shmurdyak_pool: SantaPlayer[];
     /** message: the personal message with the result — sent to the bot queue, or it cannot reach him (no Telegram/VK, messages off). */

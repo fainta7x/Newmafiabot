@@ -6,7 +6,7 @@ import { ensureTelegramPublishingSchema } from '../db/ensureTelegramPublishingSc
 import { generateOrganizerToken } from '../server/auth.ts';
 import {
   bindSantaEvening, cancelSantaEvent, createSantaEvent, drawSanta, joinSanta, leaveSanta, loadSantaForOrganizer, loadSantaForPlayer,
-  queueSantaReminders, runSecretSanta,
+  queueSantaReminders, runSecretSanta, setSantaSignupThrough,
 } from '../server/services/secretSantaService.ts';
 import { santaAnnouncementText, santaCircle, santaResultText, shmurdyakFor } from '../shared/secretSanta.ts';
 
@@ -78,6 +78,34 @@ describe('secret santa', () => {
     expect((await leaveSanta(db, 'a', t0)).event).toMatchObject({ joined: false, participants: [] });
   });
 
+  it('closes new signup at Moscow midnight without changing members or triggering a draw', async () => {
+    const id = await openWith(['a']);
+    await expect(setSantaSignupThrough(db, id, { signup_through: '2026-02-31' }, t0)).rejects.toThrow('последний день');
+    await setSantaSignupThrough(db, id, { signup_through: '2026-12-15' }, t0);
+    const before = new Date('2026-12-15T20:59:59.999Z');
+    const after = new Date('2026-12-15T21:00:00.000Z');
+    await joinSanta(db, 'b', { confirm: true }, before);
+    await expect(joinSanta(db, 'c', { confirm: true }, after)).rejects.toThrow('срок участия закончился');
+    const state = (await loadSantaForOrganizer(db, after)).event!;
+    expect(state).toMatchObject({ status: 'open', signup_open: false, drawn_at: null });
+    expect(state.participants.map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
+  it('uses the separate corporate RSVP as the Shmurdik pool without re-registering Santa members', async () => {
+    const id = await openWith(['a','b','c']);
+    await db.run(`INSERT INTO custom_events (id,organizer_player_id,title,starts_at,ends_at,created_at,updated_at,status,program_json)
+      VALUES ('corp','a','Новогодний корпоратив','2026-12-25T16:00:00Z','2026-12-25T21:00:00Z','x','x','published','[]')`);
+    for (const [member,status] of [['a','registered'],['e','registered'],['f','cancelled']]) {
+      await db.run("INSERT INTO custom_event_registrations (event_id,player_id,status,created_at,updated_at) VALUES ('corp',?,?,'x','x')", [member,status]);
+    }
+    await going('g');
+    await bindSantaEvening(db, id, {evening_id:'corp',kind:'custom'}, t0);
+    const state = (await loadSantaForOrganizer(db,t0)).event!;
+    expect(state.evening).toMatchObject({id:'corp',kind:'custom'});
+    expect(state.participants.map((p)=>p.id)).toEqual(['a','b','c']);
+    expect(state.shmurdyak_pool.map((p)=>p.id)).toEqual(['e']);
+  });
+
   it('the draw: the evening first, at least 3, only those who joined, a шмурдяк from «Иду» outside Santa, a personal message', async () => {
     const id = await openWith(['a', 'b']);
     await going('e'); await going('f', 'late'); await going('g', 'declined'); await going('a');
@@ -147,6 +175,7 @@ describe('secret santa', () => {
 
   it('the «Новости» post goes once at creation, with the «Участвовать» button', async () => {
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test-token');
+    vi.stubEnv('TELEGRAM_BOT_USERNAME', 'santa_test_bot');
     vi.stubEnv('PUBLIC_APP_URL', 'https://club.example');
     await ensureTelegramPublishingSchema(db);
     await createSantaEvent(db, t0);
@@ -158,7 +187,7 @@ describe('secret santa', () => {
     expect(sent[0].text).toBe(santaAnnouncementText());
     expect(sent[0].text).toContain('до 1000 ₽');
     expect(JSON.stringify(sent[0].reply_markup)).toContain('Участвовать');
-    expect(JSON.stringify(sent[0].reply_markup)).toContain('/player/santa');
+    expect(JSON.stringify(sent[0].reply_markup)).toContain('https://t.me/santa_test_bot?startapp=santa');
     expect((await loadSantaForOrganizer(db, t0)).event?.posted).toBe(true);
   });
 

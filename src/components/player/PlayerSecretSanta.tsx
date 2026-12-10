@@ -49,8 +49,10 @@ export default function PlayerSecretSanta({ onExit }: { onExit: () => void }) {
         ? <div className="tp-actions"><button type="button" className="tp-primary" onClick={() => setLeaving(false)} disabled={busy}>Остаюсь</button><button type="button" className="tp-quiet" data-testid="santa-leave-confirm" onClick={() => void act('leave', undefined)} disabled={busy}>Да, выйти</button></div>
         : <button type="button" className="tp-quiet" data-testid="santa-leave" onClick={() => setLeaving(true)}>Не смогу участвовать</button>}
     </section> : null}
-    {event && event.status === 'open' && !event.joined ? <section className="dw-card" data-testid="santa-join">
+    {event && event.status === 'open' && event.signup_open === false && !event.joined ? <section className="dw-card"><h2>Запись закрыта</h2><p>Жеребьёвку проведёт организатор.</p></section> : null}
+    {event && event.status === 'open' && event.signup_open !== false && !event.joined ? <section className="dw-card" data-testid="santa-join">
       <h2>Записаться</h2>
+      {event.signup_through ? <p>Запись до {new Date(`${event.signup_through}T12:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })} включительно.</p> : null}
       <label className="tp-promise"><input type="checkbox" checked={promise} onChange={(e) => setPromise(e.target.checked)} data-testid="santa-promise" /><span>{SANTA_PROMISE}</span></label>
       <button type="button" className="tp-primary" data-testid="santa-join-button" disabled={!promise || busy} onClick={() => void act('join', { confirm: true })}>🎅 Участвую</button>
     </section> : null}

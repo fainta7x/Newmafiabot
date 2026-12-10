@@ -20,6 +20,7 @@ export default function SecretSantaCRM() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [eveningId, setEveningId] = useState('');
+  const [signupThrough, setSignupThrough] = useState('');
   const [armed, setArmed] = useState<'' | 'draw' | 'cancel'>('');
   const load = useCallback(async () => {
     try { setData(await getJson<Payload>(API, 'Не удалось загрузить')); setError(''); } catch (e) { setError(message(e)); }
@@ -31,6 +32,7 @@ export default function SecretSantaCRM() {
     try { await sendJson(url, 'POST', payload, 'Не получилось'); setArmed(''); setEveningId(''); await load(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
   const event = data?.event || null;
+  useEffect(() => { setSignupThrough(event?.signup_through ?? ''); }, [event?.signup_through]);
   const base = event ? `${API}/${encodeURIComponent(event.id)}` : API;
 
   return <div className="mx-auto w-full max-w-2xl space-y-4" data-testid="secret-santa-crm">
@@ -48,10 +50,17 @@ export default function SecretSantaCRM() {
 
     {event ? <section className="space-y-3 rounded-[16px] border border-border-soft bg-surface-1 p-3" data-testid="santa-event">
       <div>
-        <h2 className="text-[16px] font-bold">{event.status === 'open' ? 'Идёт запись' : 'Жеребьёвка проведена'}</h2>
+        <h2 className="text-[16px] font-bold">{event.status === 'open' ? event.signup_open === false ? 'Запись закрыта' : 'Идёт запись' : 'Жеребьёвка проведена'}</h2>
         <p className="mt-1 text-[12px] text-text-secondary">{event.posted ? 'Пост в «Новости» опубликован.' : 'Пост в «Новости» уйдёт в течение минуты.'}{event.drawn_at ? ` Жеребьёвка: ${santaEveningWhen(event.drawn_at)}.` : ''}</p>
       </div>
 
+      {event.status === 'open' ? <section className="space-y-2 rounded-[14px] bg-surface-2 p-3">
+        <label className="block text-[13px] font-semibold">Последний день записи (по Москве)
+          <input type="date" className="mobile-field mt-1" value={signupThrough} onChange={(e) => setSignupThrough(e.target.value)} />
+        </label>
+        <button type="button" className={quiet} disabled={busy || signupThrough === (event.signup_through ?? '')}
+          onClick={() => void act(`${base}/signup-through`, { signup_through: signupThrough || null })}>Сохранить срок</button>
+      </section> : null}
       <section className="rounded-[14px] bg-surface-2 p-3" data-testid="santa-evening-settings">
         <h3 className="text-[14px] font-bold">Вечер обмена</h3>
         <p className="mt-1 text-[13px] text-text-secondary">{event.evening ? `«${event.evening.title}», ${santaEveningWhen(event.evening.starts_at)}` : 'Ещё не привязан. Жеребьёвка — после привязки.'}</p>
@@ -61,7 +70,7 @@ export default function SecretSantaCRM() {
             {(data?.evenings || []).map((item) => <option key={item.id} value={item.id}>{item.title} · {santaEveningWhen(item.starts_at)}</option>)}
           </select>
           {!data?.evenings.length ? <p className="text-[12px] text-text-secondary">Нет будущих вечеров. Сначала создайте вечер, на котором будет обмен.</p> : null}
-          <button type="button" disabled={!eveningId || busy} onClick={() => void act(`${base}/evening`, { evening_id: eveningId })} data-testid="santa-bind" className={quiet}>{event.evening ? 'Сменить вечер' : 'Привязать вечер'}</button>
+          <button type="button" disabled={!eveningId || busy} onClick={() => void act(`${base}/evening`, { evening_id: eveningId, kind: data?.evenings.find((item) => item.id === eveningId)?.kind ?? 'evening' })} data-testid="santa-bind" className={quiet}>{event.evening ? 'Сменить вечер' : 'Привязать вечер'}</button>
         </div> : null}
       </section>
 

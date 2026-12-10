@@ -1,3 +1,4 @@
+import { newYearProgramSeed } from '../shared/newYearProgram.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.ts';
@@ -57,6 +58,35 @@ describe('custom events', () => {
     expect((await request(app).get(`/api/custom-events/${id}`).set('Cookie',cookie('member'))).body.registration_status).toBeNull();
   });
 
+  it('shows the event program only after publication and reserves each role without overbooking', async () => {
+    const {app} = await setup();
+    const host = cookie('host'), one = cookie('member'), two = cookie('guest');
+    const base = '/api/custom-events';
+    const created = await request(app).post(base).set('Cookie',host).send({...eventBody(),title:'Новогодний корпоратив',participant_limit:3}).expect(201);
+    const event = `${base}/${created.body.id}`;
+    const program = [{id:'quiz',name:'Большой квиз',description:'',playerLimit:1,spectatorLimit:2},
+      {id:'santa',name:'Тайный Санта',description:'',link:'santa'},
+      {id:'sm',name:'Тайный Шмурдик',description:'',link:'shmurdik'}];
+    await request(app).put(`${event}/program`).set('Cookie',one).send({program}).expect(403);
+    await request(app).put(`${event}/program`).set('Cookie',host).send({program}).expect(200);
+    expect((await request(app).get(`${base}/community-feature`).set('Cookie',one)).body).toBeNull();
+    await request(app).get(event).set('Cookie',one).expect(404);
+    await request(app).post(`${event}/status`).set('Cookie',host).send({status:'published'}).expect(200);
+    expect((await request(app).get(`${base}/community-feature`).set('Cookie',one)).body.id).toBe(created.body.id);
+    await request(app).put(`${event}/program/quiz/choice`).set('Cookie',one).send({role:'player'}).expect(403);
+    for(const user of [one,two]) await request(app).post(`${event}/register`).set('Cookie',user).send({}).expect(200);
+    await request(app).put(`${event}/program/santa/choice`).set('Cookie',one).send({role:'player'}).expect(404);
+    const outcomes = await Promise.all([one,two].map((user)=>request(app).put(`${event}/program/quiz/choice`).set('Cookie',user).send({role:'player'})));
+    expect(outcomes.map((item)=>item.status).sort()).toEqual([200,409]);
+    const winner = outcomes[0].status === 200 ? one : two, other = winner === one ? two : one;
+    await request(app).put(`${event}/program/quiz/choice`).set('Cookie',other).send({role:'spectator'}).expect(200);
+    const before = await request(app).get(event).set('Cookie',winner).expect(200);
+    expect(before.body.program[0]).toMatchObject({myRole:'player',playerCount:1,spectatorCount:1});
+    await request(app).put(`${event}/program`).set('Cookie',host).send({program:[]}).expect(409);
+    await request(app).delete(`${event}/register`).set('Cookie',winner).expect(200);
+    expect((await request(app).get(event).set('Cookie',other)).body.program[0]).toMatchObject({myRole:'spectator',playerCount:0});
+  });
+
   it('shows club-only events only to established club players', async () => {
     const { app } = await setup();
     const created = await request(app).post('/api/custom-events').set('Cookie',cookie('host')).send(eventBody('club'));
@@ -80,4 +110,11 @@ describe('custom events', () => {
     await request(app).post(`/api/custom-events/${published.body.id}/status`).set('Cookie',cookie('host')).send({status:'published'}).expect(200);
     expect((await request(app).delete(`/api/custom-events/${published.body.id}`).set('Cookie',cookie('host'))).status).toBe(409);
   });
+});
+
+it('seeds nine corporate activities and the two separate gift-exchange entries', () => {
+  const activities = newYearProgramSeed.filter((item) => !item.link);
+  expect(activities).toHaveLength(9);
+  expect(activities.at(-1)?.name).toBe('Слабое звено');
+  expect(newYearProgramSeed.filter((item) => item.link).map((item) => item.link)).toEqual(['santa', 'shmurdik']);
 });

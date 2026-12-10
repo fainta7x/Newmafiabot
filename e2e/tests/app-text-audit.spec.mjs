@@ -19,6 +19,8 @@ export const PAGES = [
   // An organizer with «Ведение» and a five-digit balance: «2LA Noire» broke into letters (owner, 2026-11-18).
   ['cabinet-home-busy-topbar', cabinet('/player', '&tokens=26280')],
   ['cabinet-home-live', '/e2e/player-cabinet.html?scenario=live'],
+  ['corporate-program-player', '/e2e/corporate-program.html'],
+  ['corporate-program-crm', '/e2e/corporate-program.html?mode=crm'],
   ['cabinet-events', cabinet('/player/events')],
   ['cabinet-evening', cabinet('/player/events/preview-evening', '&booking=novice')],
   ['cabinet-games', cabinet('/player/games')],
@@ -103,6 +105,17 @@ for (const [width, height, wideFont] of VIEWPORTS) {
         };
         await page.goto(url);
         await page.waitForLoadState('networkidle').catch(() => {});
+        if (name === 'corporate-program-player') {
+          await expect(page.getByRole('region', { name: 'Программа', exact: true }).getByRole('heading', { level: 3 })).toHaveCount(9);
+          await expect(page.getByRole('button', { name: 'Игрок · 2/8 ✓' })).toBeVisible();
+          await expect(page.getByRole('region', { name: 'Обмен подарками' }).getByRole('link', { name: /Тайного Санту/ })).toHaveAttribute('href', '/player/santa');
+        }
+        if (name === 'corporate-program-crm') {
+          await page.getByText('Программа и участники', { exact: true }).click();
+          await expect(page.getByLabel('Название', { exact: true })).toHaveCount(11);
+          await expect(page.getByText('Зрители: Борис с длинным ником', { exact: true })).toBeVisible();
+          await expect(page.getByText(/Записаны на событие, но не участвуют/)).toContainText('Борис с длинным ником');
+        }
         await check(name);
         await page.screenshot({ path: info.outputPath(`${name}.png`) });
         // Every tab the page shows, one after another (a tab that disappears on the way is skipped).

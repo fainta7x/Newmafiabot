@@ -67,6 +67,9 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
   const [confirmRecruit, setConfirmRecruit] = useState(false);
   const [adoptionLink, setAdoptionLink] = useState('');
   const [confirmAdoption, setConfirmAdoption] = useState(false);
+  const [restoreFirstGame, setRestoreFirstGame] = useState(false);
+  const [firstGameTime, setFirstGameTime] = useState('');
+  const canSubmitAdoption = Boolean(adoptionLink.trim() && (!restoreFirstGame || firstGameTime));
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -87,6 +90,8 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
   useEffect(() => {
     setAdoptionLink('');
     setConfirmAdoption(false);
+    setRestoreFirstGame(false);
+    setFirstGameTime('');
   }, [eveningId]);
 
   const sync = async () => {
@@ -109,16 +114,20 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
   };
 
   const adopt = async () => {
-    if (busy || !data?.can_adopt_club_post || !adoptionLink.trim()) return;
+    if (busy || !data?.can_adopt_club_post || !canSubmitAdoption) return;
     setConfirmAdoption(false);
     setBusy('adopt'); setError(null); setMessage(null);
     try {
-      await request(`/api/telegram-settings/actions/adopt-club-post/${encodeURIComponent(eveningId)}`, {
+      const result = await request(`/api/telegram-settings/actions/adopt-club-post/${encodeURIComponent(eveningId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message_url: adoptionLink.trim() }),
+        body: JSON.stringify({
+          message_url: adoptionLink.trim(),
+          ...(restoreFirstGame ? { first_game_time: firstGameTime } : {}),
+        }),
       });
-      setMessage('Существующий анонс обновлён. Новый пост и личные приглашения не отправлялись.');
+      const schedule = result?.first_game_time ? `Первая игра возвращена на ${result.first_game_time} по Москве. ` : '';
+      setMessage(`${schedule}Существующий анонс обновлён. Новый пост и личные приглашения не отправлялись.`);
       setAdoptionLink('');
       await load();
     } catch (err: any) {
@@ -215,7 +224,18 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
             />
           </label>
           <p className="mt-1 text-[10px] text-text-muted">Только этот пост. Без новой публикации и личной рассылки.</p>
-          <button type="button" disabled={Boolean(busy) || !adoptionLink.trim()} onClick={() => setConfirmAdoption(true)} className="mt-2 min-h-10 w-full rounded-lg bg-accent-soft px-2 font-bold text-accent disabled:opacity-50">
+          <label className="mt-2 flex min-h-10 items-center gap-2 font-bold">
+            <input type="checkbox" checked={restoreFirstGame} disabled={Boolean(busy)}
+              onChange={(event) => setRestoreFirstGame(event.target.checked)} className="h-4 w-4 shrink-0" />
+            Вернуть пропавшую первую игру
+          </label>
+          {restoreFirstGame ? <label className="block">
+            <span className="font-bold">Время первой игры по Москве</span>
+            <input type="time" value={firstGameTime} onChange={(event) => setFirstGameTime(event.target.value)} disabled={Boolean(busy)}
+              className="mt-1 min-h-10 w-full rounded-lg border border-border-soft bg-surface-2 px-2 text-[12px]" />
+            <span className="mt-1 block text-[10px] text-text-muted">Добавится одна игра перед остальными. Время имеющихся записей не поменяется.</span>
+          </label> : null}
+          <button type="button" disabled={Boolean(busy) || !canSubmitAdoption} onClick={() => setConfirmAdoption(true)} className="mt-2 min-h-10 w-full rounded-lg bg-accent-soft px-2 font-bold text-accent disabled:opacity-50">
             {busy === 'adopt' ? 'Обновляем…' : 'Проверить и обновить'}
           </button>
         </details>
@@ -225,7 +245,7 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
         open={confirmAdoption}
         title="Обновить этот пост в Telegram?"
         descriptionClassName="[overflow-wrap:anywhere]"
-        description={`Проверь, что ссылка ведёт на старый анонс этого вечера. В пост подставятся данные текущего вечера и кнопки записи. Новых сообщений не будет.\n${adoptionLink.trim()}`}
+        description={`Проверь, что ссылка ведёт на старый анонс этого вечера. ${restoreFirstGame ? `Вернётся первая игра в ${firstGameTime} по Москве, остальное расписание сохранится. ` : ''}В пост подставятся данные вечера и кнопки записи. Новых сообщений не будет.\n${adoptionLink.trim()}`}
         confirmLabel="Обновить пост"
         busy={busy === 'adopt'}
         onCancel={() => setConfirmAdoption(false)}

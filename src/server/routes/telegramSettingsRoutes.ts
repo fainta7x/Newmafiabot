@@ -13,6 +13,7 @@ import {
   requestBotPublicRouterSync,
 } from '../services/botTelegramSyncService.ts';
 import { parseClubPostLink } from '../services/clubTelegramPostAdoption.ts';
+import { validMoscowGameTime } from '../services/prependClubFirstGame.ts';
 import { checkTelegramRuntimeHealth } from '../services/telegramRuntimeHealthService.ts';
 import {
   enqueueOrganizerTestNotification,
@@ -184,7 +185,11 @@ router.post('/actions/adopt-club-post/:eveningId', requireClubOwner, async (req:
   if (typeof link !== 'string' || !parseClubPostLink(link)) {
     return res.status(400).json({ error: 'Скопируйте ссылку на сообщение в теме записи основного клуба.' });
   }
-  const result = await requestBotClubPostAdoption(String(req.params.eveningId || ''), link.trim(), actor);
+  const firstGameTime: unknown = req.body?.first_game_time;
+  if (firstGameTime !== undefined && !validMoscowGameTime(firstGameTime)) {
+    return res.status(400).json({ error: 'Укажите время первой игры в формате ЧЧ:ММ по Москве.' });
+  }
+  const result = await requestBotClubPostAdoption(String(req.params.eveningId || ''), link.trim(), actor, firstGameTime);
   return res.status(result.success ? 200 : result.status || 502)
     .json(result.success ? result.data : { error: result.error, bot: result.data || null });
 });

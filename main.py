@@ -161,11 +161,14 @@ async def handle_crm_club_post_adoption_request(request: web.Request):
     try:
         body = await request.json()
         message_url, actor = body["message_url"], body["actor"]
+        first_game_time = body.get("first_game_time")
         if not isinstance(message_url, str) or not isinstance(actor, str) or len(message_url) > 160 or len(actor) > 160:
             raise ValueError("invalid input")
+        if first_game_time is not None and (not isinstance(first_game_time, str) or len(first_game_time) != 5):
+            raise ValueError("invalid first game time")
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "Некорректная ссылка на сообщение."}, status=400)
-    result = await adopt_existing_club_post(bot, request.match_info["evening_id"], message_url, actor)
+    result = await adopt_existing_club_post(bot, request.match_info["evening_id"], message_url, actor, first_game_time)
     return web.json_response(result, status=200 if result.get("success") else result.get("status", 502))
 
 

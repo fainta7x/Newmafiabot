@@ -206,20 +206,32 @@ def _adoption_backend_failure(result: dict) -> dict:
     }
 
 
-async def adopt_existing_club_post(bot: Bot, evening_id: str, message_url: str, actor: str) -> dict:
+async def adopt_existing_club_post(
+    bot: Bot, evening_id: str, message_url: str, actor: str, first_game_time: str | None = None,
+) -> dict:
     """Edit a verified, existing club message only. Never send or call the regular sync here."""
     async with evening_publication_lock(evening_id):
-        reserved = await club_telegram_post_adoption(evening_id, message_url, "reserve", actor)
+        reserved = await club_telegram_post_adoption(evening_id, message_url, "reserve", actor, first_game_time)
         if not reserved.get("success"):
             return _adoption_backend_failure(reserved)
         data = reserved.get("data") or {}
         post = data["post"]
+        restored_time = data.get("first_game_time")
+        success = {"success": True, "message_id": post["message_id"]}
+        if restored_time:
+            success["first_game_time"] = restored_time
+
+        def with_schedule_state(result: dict) -> dict:
+            if restored_time:
+                result["error"] = f"В CRM первая игра уже возвращена на {restored_time}. " + result["error"]
+            return result
+
         if data.get("completed"):
-            return {"success": True, "message_id": post["message_id"]}
+            return success
 
         plan_result = await get_evening_telegram_plan(evening_id, edit_existing_only=True)
         if not plan_result.get("success"):
-            return _adoption_backend_failure(plan_result)
+            return with_schedule_state(_adoption_backend_failure(plan_result))
         plan = plan_result.get("data") or {}
         evening = plan.get("evening") or {}
         club = next((item for item in plan.get("destinations", []) if item.get("id") == "club"), {})
@@ -227,10 +239,10 @@ async def adopt_existing_club_post(bot: Bot, evening_id: str, message_url: str, 
                 or not club.get("active")
                 or club.get("chat_id") != post["chat_id"]
                 or club.get("topic_id") != post["topic_id"]):
-            return {"success": False, "error": "Вечер или направление изменились. Сообщение не обновлено.", "status": 409}
+            return with_schedule_state({"success": False, "error": "Вечер или направление изменились. Сообщение не обновлено.", "status": 409})
         event_url = await _bot_url(bot, f"event_{evening_id}")
         if not event_url:
-            return {"success": False, "error": "Telegram не подтвердил имя бота. Повторите с той же ссылкой.", "status": 502}
+            return with_schedule_state({"success": False, "error": "Telegram не подтвердил имя бота. Повторите с той же ссылкой.", "status": 502})
         status = await _edit_message_status(
             bot,
             post["chat_id"],
@@ -245,11 +257,11 @@ async def adopt_existing_club_post(bot: Bot, evening_id: str, message_url: str, 
                 if status == "missing" else
                 "Telegram не подтвердил обновление. Повторите с той же ссылкой; новый пост не отправлен."
             )
-            return {"success": False, "error": message, "status": 404 if status == "missing" else 502}
-        completed = await club_telegram_post_adoption(evening_id, message_url, "finish")
+            return with_schedule_state({"success": False, "error": message, "status": 404 if status == "missing" else 502})
+        completed = await club_telegram_post_adoption(evening_id, message_url, "finish", first_game_time=first_game_time)
         if not completed.get("success"):
-            return _adoption_backend_failure(completed)
-        return {"success": True, "message_id": post["message_id"]}
+            return with_schedule_state(_adoption_backend_failure(completed))
+        return success
 
 
 async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_create: bool) -> dict:

@@ -634,3 +634,12 @@ that command can publish a duplicate. If the result is uncertain, repeat with
 the same link; the outstanding adoption blocks weekly delivery for that
 evening. If Telegram definitively cannot find the message, stop and investigate
 its identity rather than sending a replacement.
+
+If the first game is also missing from the CRM schedule, optionally select
+«Вернуть пропавшую первую игру» and enter the original Moscow time. This adds
+exactly one same-day game immediately before the current first game, with the
+same duration. Existing games, reservations, and seats keep their times and
+IDs. The action stops if another open evening overlaps at the same venue.
+The schedule is written before the bot edits Telegram; if Telegram does not
+confirm the edit, retry the same link with the same time. It does not add a
+second game. If the original message is missing, verify it before retrying.

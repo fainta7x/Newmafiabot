@@ -152,9 +152,9 @@ globalThis.fetch = async (input: RequestInfo | URL,init?:RequestInit) => {
     if (url.pathname === '/api/telegram-settings/actions/adopt-club-post/telegram-adoption' && init?.method === 'POST') {
       const body=JSON.parse(String(init.body));
       document.body.dataset.adoptionBody=JSON.stringify(body);
-      if (body.message_url !== 'https://t.me/c/1234567890/23456/345678') return jsonResponse({ error: 'Unexpected fixture message' }, 400);
+      if (body.message_url !== 'https://t.me/c/1234567890/23456/345678' || body.first_game_time !== '20:00') return jsonResponse({ error: 'Unexpected fixture message' }, 400);
       adopted=true;
-      return jsonResponse({ success: true, message_id: 345678 });
+      return jsonResponse({ success: true, message_id: 345678, first_game_time: body.first_game_time });
     }
     return jsonResponse({ error: 'Unexpected adoption route' }, 404);
   }

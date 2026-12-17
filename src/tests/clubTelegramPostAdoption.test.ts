@@ -7,6 +7,8 @@ import { adoptClubPost, parseClubPostLink } from '../server/services/clubTelegra
 import { ensureSlotsForEvening, loadEveningSlotPlan } from '../server/services/eveningSlotPlanningService.ts';
 import { runDueWeeklyAnnouncements } from '../server/services/weeklyEveningAutomationService.ts';
 
+import { ensureEveningSeatingSchema } from '../server/services/eveningSeatBookingService.ts';
+
 const now = new Date('2026-10-19T17:00:00.000Z'); // Monday afternoon after the weekly deadline in Moscow
 const startsAt = '2026-10-23T18:00:00.000Z';
 const link = 'https://t.me/c/12345/88/99';
@@ -107,6 +109,60 @@ describe('adopt existing Telegram club post', () => {
     expect(await db.all('SELECT id FROM guest_player_placeholders WHERE evening_id = ?', ['target'])).toEqual([
       { id: 'legacy-guest' },
     ]);
+  });
+
+  it('prepends exactly 20:00 without shifting 21:00–01:00 seats or existing registrations', async () => {
+    const end = '2026-10-23T23:00:00.000Z';
+    const stamp = now.toISOString();
+    await db.run("UPDATE game_evenings SET ends_at=? WHERE id='target'", [end]);
+    await ensureSlotsForEvening(db, 'target');
+    await ensureEveningSeatingSchema(db);
+    const old = await db.all<{ id: string; slot_number: number; starts_at: string }>(
+      "SELECT * FROM evening_game_slots WHERE evening_id='target' ORDER BY slot_number",
+    );
+    expect(old.map(slot => new Date(slot.starts_at).getUTCHours())).toEqual([18, 19, 20, 21, 22]);
+    for (const id of ['explicit', 'legacy']) {
+      await db.run('INSERT INTO players (id,nickname,created_at,updated_at) VALUES (?,?,?,?)', [id, id, stamp, stamp]);
+      await db.run(`INSERT INTO evening_participants (id,evening_id,player_id,created_at,updated_at)
+        VALUES (?,'target',?,?,?)`, [id, id, stamp, stamp]);
+      await db.run("UPDATE evening_participants SET response_status='going' WHERE id=?", [id]);
+    }
+    await db.run("INSERT INTO evening_tables (id,evening_id,name,capacity,created_at,updated_at) VALUES ('table','target','Table',10,?,?)", [stamp, stamp]);
+    await db.run(`INSERT INTO evening_seat_plans (id,evening_id,slot_id,table_id,seat_number,player_id,locked,started,created_at,updated_at)
+      VALUES ('seat','target',?,'table',4,'explicit',1,0,?,?)`, [old[0].id, stamp, stamp]);
+    await db.run(`INSERT INTO evening_slot_registrations (id,slot_id,participant_id,requested_times_json,created_at,updated_at)
+      VALUES ('booking',?,'explicit',?,?,?)`, [old[4].id, JSON.stringify([old[4].starts_at]), stamp, stamp]);
+    const booking = await db.get("SELECT * FROM evening_slot_registrations WHERE id='booking'");
+    const seat = await db.get("SELECT * FROM evening_seat_plans WHERE id='seat'");
+    const participants = await db.all("SELECT * FROM evening_participants ORDER BY id");
+    await insertEvening('novice', 'NOVICE');
+    await db.run("UPDATE game_evenings SET starts_at=?,ends_at=? WHERE id='novice'", ['2026-10-23T16:00:00.000Z', startsAt]);
+    const amend = (phase: 'reserve' | 'finish', firstGameTime = '20:00') => adoptClubPost(
+      db, 'target', { phase, link, firstGameTime, actor: 'operator' }, now,
+    );
+    await expect(amend('reserve', '19:00')).rejects.toMatchObject({ statusCode: 409 });
+    await expect(amend('reserve')).rejects.toThrow('той же площадке');
+    expect(await db.all('SELECT * FROM club_telegram_post_adoptions')).toEqual([]);
+    expect(await db.all("SELECT * FROM evening_game_slots WHERE evening_id='target' ORDER BY slot_number")).toEqual(old);
+    await db.run("UPDATE game_evenings SET status='cancelled' WHERE id='novice'");
+    expect(await amend('reserve')).toMatchObject({ ok: true, completed: false, first_game_time: '20:00' });
+    expect(await amend('reserve')).toMatchObject({ ok: true, completed: false });
+    expect(await reserve('target')).toMatchObject({ ok: false, status: 409 });
+    expect(await amend('finish')).toMatchObject({ ok: true, completed: true });
+    expect(await amend('reserve')).toMatchObject({ ok: true, completed: true });
+    const updated = await db.all("SELECT * FROM evening_game_slots WHERE evening_id='target' ORDER BY slot_number");
+    expect(updated).toHaveLength(6);
+    expect(updated[0]).toMatchObject({ slot_number: 1, starts_at: '2026-10-23T20:00:00+03:00', ends_at: old[0].starts_at });
+    expect(updated.slice(1)).toEqual(old.map(slot => ({ ...slot, slot_number: slot.slot_number + 1 })));
+    expect(await db.get("SELECT * FROM evening_slot_registrations WHERE id='booking'")).toEqual(booking);
+    expect(await db.get("SELECT * FROM evening_seat_plans WHERE id='seat'")).toEqual(seat);
+    expect(await db.all("SELECT * FROM evening_participants ORDER BY id")).toEqual(participants);
+    expect(await db.all("SELECT slot_id FROM evening_slot_registrations WHERE participant_id='legacy' ORDER BY slot_id"))
+      .toEqual(old.map(slot => slot.id).sort().map(slot_id => ({ slot_id })));
+    expect(await db.get("SELECT starts_at,ends_at FROM game_evenings WHERE id='target'"))
+      .toEqual({ starts_at: '2026-10-23T20:00:00+03:00', ends_at: end });
+    expect(await db.get("SELECT planned_slots FROM evening_slot_settings WHERE evening_id='target'")).toEqual({ planned_slots: 6 });
+    expect(await db.all("SELECT kind FROM telegram_dispatch_outbox WHERE entity_id='target'")).toEqual([]);
   });
 
   it('prevents new weekly Telegram, private and VK deliveries before and after the edit', async () => {

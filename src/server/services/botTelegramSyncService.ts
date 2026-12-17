@@ -75,5 +75,7 @@ export const requestBotPublicRouterSync = async () =>
 export const requestBotDestinationTest = async (destinationId: string) =>
   postToBot(`/crm/telegram/test/${encodeURIComponent(destinationId)}`);
 
-export const requestBotClubPostAdoption = async (eveningId: string, messageUrl: string, actor: string) =>
-  postToBot(`/crm/evenings/${encodeURIComponent(eveningId)}/adopt-club-post`, { message_url: messageUrl, actor });
+export const requestBotClubPostAdoption = async (eveningId: string, messageUrl: string, actor: string, firstGameTime?: string) =>
+  postToBot(`/crm/evenings/${encodeURIComponent(eveningId)}/adopt-club-post`, {
+    message_url: messageUrl, actor, first_game_time: firstGameTime,
+  });

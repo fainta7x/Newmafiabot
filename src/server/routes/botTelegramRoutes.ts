@@ -100,9 +100,12 @@ router.post('/evenings/:eveningId/club-post-adoption', async (req, res) => {
   const phase = req.body?.phase;
   if (phase !== 'reserve' && phase !== 'finish') return res.status(400).json({ error: 'Неизвестный шаг привязки.' });
   try {
-    const result = await adoptClubPost(req.db, req.params.eveningId, { phase, link: req.body?.message_url, actor: req.body?.actor });
+    const result = await adoptClubPost(req.db, req.params.eveningId, { phase, link: req.body?.message_url, actor: req.body?.actor, firstGameTime: req.body?.first_game_time });
     return result.ok ? res.json(result) : res.status(result.status).json({ error: result.error });
   } catch (error) {
+    if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 409) {
+      return res.status(409).json({ error: error.message });
+    }
     console.error('[TELEGRAM] Club post adoption failed:', error);
     return res.status(500).json({ error: 'Не удалось сохранить привязку. Повторите с той же ссылкой.' });
   }

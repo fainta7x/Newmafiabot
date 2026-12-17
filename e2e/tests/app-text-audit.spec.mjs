@@ -125,13 +125,19 @@ for (const [width, height, wideFont] of VIEWPORTS) {
           const input = page.getByLabel('Ссылка на сообщение в теме записи');
           await input.fill(messageUrl);
           await expect(input).toHaveValue(messageUrl);
-          await check(`${name} › форма со ссылкой`);
+          await page.getByRole('checkbox', { name: 'Вернуть пропавшую первую игру' }).check();
+          const submit = page.getByRole('button', { name: 'Проверить и обновить', exact: true });
+          await expect(submit).toBeDisabled();
+          await page.getByLabel('Время первой игры по Москве').fill('20:00');
+          await expect(submit).toBeEnabled();
+          await check(`${name} › форма со ссылкой и временем`);
           await page.screenshot({ path: info.outputPath(`${name}-form.png`) });
 
-          await page.getByRole('button', { name: 'Проверить и обновить', exact: true }).click();
+          await submit.click();
           const confirmation = page.getByRole('alertdialog', { name: 'Обновить этот пост в Telegram?' });
           await expect(confirmation).toBeVisible();
           await expect(confirmation).toContainText(messageUrl);
+          await expect(confirmation).toContainText('Вернётся первая игра в 20:00');
           // Inline URLs are unbroken text; also check every wrapped URL rect against its actual text box.
           const visibleMessageUrl = await confirmation.getByText(/Проверь, что ссылка ведёт/).evaluate((paragraph, url) => {
             const node = paragraph.firstChild;
@@ -152,8 +158,8 @@ for (const [width, height, wideFont] of VIEWPORTS) {
           await page.screenshot({ path: info.outputPath(`${name}-confirm.png`) });
 
           await confirmation.getByRole('button', { name: 'Обновить пост', exact: true }).click();
-          await expect(page.getByText('Существующий анонс обновлён. Новый пост и личные приглашения не отправлялись.')).toBeVisible();
-          await expect(page.locator('body')).toHaveAttribute('data-adoption-body', JSON.stringify({ message_url: messageUrl }));
+          await expect(page.getByText(/Первая игра возвращена на 20:00.*Существующий анонс обновлён/)).toBeVisible();
+          await expect(page.locator('body')).toHaveAttribute('data-adoption-body', JSON.stringify({ message_url: messageUrl, first_game_time: '20:00' }));
           await expect(page.getByText('#345678', { exact: true })).toBeVisible();
           await check(`${name} › успех`);
           await page.screenshot({ path: info.outputPath(`${name}-success.png`) });

@@ -51,12 +51,12 @@ async def get_evening_telegram_plan(evening_id: str, *, edit_existing_only: bool
 
 
 async def club_telegram_post_adoption(
-    evening_id: str, message_url: str, phase: str, actor: str | None = None,
+    evening_id: str, message_url: str, phase: str, actor: str | None = None, first_game_time: str | None = None,
 ) -> dict[str, Any]:
     return await _request(
         "POST",
         f"/api/bot/evenings/{evening_id}/club-post-adoption",
-        {"message_url": message_url, "phase": phase, "actor": actor},
+        {"message_url": message_url, "phase": phase, "actor": actor, "first_game_time": first_game_time},
     )
 
 

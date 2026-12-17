@@ -109,6 +109,8 @@ const ensureTelegramPublishingTables = oncePerDatabase(async (db: DatabaseWrappe
       message_id INTEGER NOT NULL,
       requested_by TEXT NOT NULL,
       requested_at TEXT NOT NULL,
+      first_game_time TEXT,
+      prepended_slot_id TEXT,
       completed_at TEXT,
       UNIQUE(chat_id, message_id)
     );

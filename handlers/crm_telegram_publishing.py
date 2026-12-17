@@ -192,7 +192,7 @@ async def sync_evening_telegram(
 ) -> dict:
     async with evening_publication_lock(evening_id):
         result = await _sync_evening_telegram_locked(bot, evening_id, allow_create=allow_create)
-    if refresh_router and result.get("error") != "club_post_adoption_pending":
+    if refresh_router and not result.get("club_post_only"):
         result["public_router"] = await sync_public_router(bot)
     return result
 
@@ -266,8 +266,16 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
     desired = {str(item) for item in (plan.get("desired_destination_ids") or [])}
     results: list[dict] = []
     adoption = plan.get("club_post_adoption")
-    if adoption and not adoption.get("completed_at"):
-        return {"success": False, "error": "club_post_adoption_pending"}
+    if adoption:
+        if not adoption.get("completed_at"):
+            return {"success": False, "error": "club_post_adoption_pending", "club_post_only": True}
+        club_post = publications.get("club") or {}
+        fields = ("chat_id", "topic_id", "message_id")
+        if any(club_post.get(key) != adoption.get(key) for key in fields) or not club_post.get("message_id"):
+            return {"success": False, "error": "club_post_adoption_conflict", "club_post_only": True}
+        # Follow-up syncs for an adopted announcement also remain in-place and isolated.
+        publications = {"club": club_post}
+        desired &= {"club"}
 
     # The public entry channel keeps the pinned router; the only evening posts there are the
     # invitations of novice evenings. Any other public post (club evenings, closed novice
@@ -380,6 +388,7 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
         "evening_id": evening_id,
         "results": results,
         "public_router": None,
+        **({"club_post_only": True} if adoption else {}),
     }
 
 

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
 import { ensureEveningSlotsSchema } from '../db/ensureEveningSlotsSchema.ts';
+import { ensureGuestPlayerPlaceholderSchema } from '../db/ensureGuestPlayerPlaceholderSchema.ts';
 import { ensureTelegramPublishingSchema } from '../db/ensureTelegramPublishingSchema.ts';
 import { adoptClubPost, parseClubPostLink } from '../server/services/clubTelegramPostAdoption.ts';
-import { loadEveningSlotPlan } from '../server/services/eveningSlotPlanningService.ts';
+import { ensureSlotsForEvening, loadEveningSlotPlan } from '../server/services/eveningSlotPlanningService.ts';
 import { runDueWeeklyAnnouncements } from '../server/services/weeklyEveningAutomationService.ts';
 
 const now = new Date('2026-10-19T17:00:00.000Z'); // Monday afternoon after the weekly deadline in Moscow
@@ -91,6 +92,21 @@ describe('adopt existing Telegram club post', () => {
     expect(await db.get('SELECT starts_at, default_price FROM game_evenings WHERE id = ?', ['target'])).toEqual({
       starts_at: startsAt, default_price: 400,
     });
+  });
+
+  it('reads the prepared schedule without materializing legacy guest companions', async () => {
+    await ensureGuestPlayerPlaceholderSchema(db);
+    await ensureSlotsForEvening(db, 'target');
+    await db.run(
+      `INSERT INTO guest_player_placeholders (id, evening_id, display_name, plus_count, created_at, updated_at)
+       VALUES ('legacy-guest', 'target', 'Гость', 2, ?, ?)`,
+      [now.toISOString(), now.toISOString()],
+    );
+    await expect(loadEveningSlotPlan(db, 'target', null, { readExisting: true }))
+      .resolves.toMatchObject({ event: { id: 'target', starts_at: startsAt } });
+    expect(await db.all('SELECT id FROM guest_player_placeholders WHERE evening_id = ?', ['target'])).toEqual([
+      { id: 'legacy-guest' },
+    ]);
   });
 
   it('prevents new weekly Telegram, private and VK deliveries before and after the edit', async () => {

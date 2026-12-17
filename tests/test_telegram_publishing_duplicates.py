@@ -252,6 +252,33 @@ def test_normal_sync_does_not_publish_during_pending_adoption(monkeypatch):
     monkeypatch.setattr(publishing, "get_evening_telegram_plan", plan)
     monkeypatch.setattr(publishing, "sync_public_router", no_router)
     assert asyncio.run(publishing.sync_evening_telegram(bot, "event-canonical")) == {
-        "success": False, "error": "club_post_adoption_pending",
+        "success": False, "error": "club_post_adoption_pending", "club_post_only": True,
     }
+    assert not bot.sent and not bot.deleted and not bot.pinned
+
+
+def test_followup_for_adopted_post_never_refreshes_router_cleans_or_replaces(monkeypatch):
+    bot = FakeBot(edit_error=TelegramBadRequest(method=None, message="message to edit not found"))
+    post = {"chat_id": "-10012345", "topic_id": 88, "message_id": 99}
+
+    async def plan(evening_id):
+        return {"success": True, "data": {
+            "evening": {"id": evening_id, "canonical_format": "CASUAL", "status": "published",
+                        "title": "Пятница", "starts_at": "2026-12-25T18:00:00Z"},
+            "slots": [], "participants": [],
+            "destinations": [{"id": "club", "active": True, "chat_id": "-10012345", "topic_id": 88}],
+            "desired_destination_ids": ["club", "public"],
+            "publications": [{"destination_id": "club", **post},
+                             {"destination_id": "public", "chat_id": "-10012346", "message_id": 100}],
+            "club_post_adoption": {"completed_at": "2026-12-22T11:00:00Z", **post},
+        }}
+
+    async def no_router(_):
+        raise AssertionError("router must not refresh")
+
+    monkeypatch.setattr(publishing, "get_evening_telegram_plan", plan)
+    monkeypatch.setattr(publishing, "sync_public_router", no_router)
+    result = asyncio.run(publishing.sync_evening_telegram(bot, "event-canonical"))
+    assert not result["success"]
+    assert result["results"] == [{"destination_id": "club", "action": "edit_failed", "success": False}]
     assert not bot.sent and not bot.deleted and not bot.pinned

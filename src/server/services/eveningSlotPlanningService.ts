@@ -264,7 +264,7 @@ export async function loadEveningSlotPlan(
   const { evening, settings } = options.readExisting
     ? await readExistingEveningPlanSetup(db, eveningId)
     : await ensureSlotsForEvening(db, eveningId);
-  const eveningPeople = await loadEveningPeople(db, eveningId, true);
+  const eveningPeople = await loadEveningPeople(db, eveningId, true, options);
   const guests = eveningPeople.filter((person) => person.is_guest);
   const regularForecast = normalizeEveningFormat(evening.format) === 'CASUAL' && isOpenEvening(evening);
   // Historical registration remains visible. In the live forecast a confirmed absence or departure is not a playing seat.

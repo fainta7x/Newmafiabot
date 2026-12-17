@@ -5,7 +5,6 @@ from collections import defaultdict
 from aiogram import Bot
 from aiogram.types import InlineKeyboardMarkup
 
-import bot_menu
 from bot_announcement_api import (
     get_evening_announcement_recipients,
     get_evening_recruitment_state,
@@ -27,12 +26,7 @@ _dm_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 def _response_keyboard(evening_id: str, selected_status: str | None = None) -> InlineKeyboardMarkup:
-    response_markup = crm_evening_response_kb(evening_id, selected_status)
-    app_markup = bot_menu.event_inline_keyboard(evening_id)
-    rows = list(response_markup.inline_keyboard)
-    if app_markup:
-        rows.extend(app_markup.inline_keyboard)
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return crm_evening_response_kb(evening_id, selected_status)
 
 
 async def _retry_backend_write(operation, attempts: int = 3) -> dict:

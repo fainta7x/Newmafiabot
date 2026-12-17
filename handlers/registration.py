@@ -130,7 +130,6 @@ async def _send_normal_start(
 
     if args.startswith("event_"):
         evening_id = args.removeprefix("event_").strip()
-        event_kb = bot_menu.event_inline_keyboard(evening_id) if evening_id else None
         # An old link to an evening that is over or cancelled: say so and offer the nearest one (owner, 2026-10-05).
         from bot_api import get_open_evenings
         opened = await get_open_evenings()
@@ -140,20 +139,11 @@ async def _send_normal_start(
             text, markup = stale_link_view(open_list, event_gone=True)
             await message.answer(text, parse_mode="HTML", reply_markup=markup)
             return
-        if event_kb:
-            await message.answer(
-                "🎯 <b>Запись на игровой вечер</b>\n\n"
-                "Открой вечер: «✅ Буду» запишет на все игры. "
-                "Если придёшь позже — укажи стартовую игру; если только на часть вечера — выбери игры отдельно. "
-                "Сумма к оплате посчитается автоматически.",
-                parse_mode="HTML",
-                reply_markup=event_kb,
-            )
-        else:
-            await message.answer(
-                "⚠️ Не удалось открыть этот вечер в приложении. Открой 2LA Noire из главного меню.",
-                reply_markup=kb,
-            )
+        from handlers.telegram_game_picker import open_game_picker
+        from crm_evening_keyboard import crm_evening_response_kb
+        error = await open_game_picker(message.bot, message.from_user.id, evening_id) if evening_id else "Вечер недоступен."
+        if error:
+            await message.answer(error, reply_markup=crm_evening_response_kb(evening_id) if evening_id else kb)
         return
 
     # Keep old deep links alive while the Telegram shell migrates to the Mini App.

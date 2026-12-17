@@ -106,7 +106,8 @@ def browser_inline_keyboard(*, is_admin: bool = False) -> InlineKeyboardMarkup |
 
 
 def event_inline_keyboard(evening_id: str, text: str = "🎯 Выбрать / изменить игры") -> InlineKeyboardMarkup | None:
-    return app_inline_keyboard(event_app_path(evening_id), text)
+    from crm_evening_keyboard import choose_games_button
+    return InlineKeyboardMarkup(inline_keyboard=[[choose_games_button(evening_id, text)]])
 
 
 def start_text(first_name: str | None = None, *, is_organizer: bool = False) -> str:

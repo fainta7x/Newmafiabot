@@ -7,12 +7,11 @@ from aiogram.enums import ChatType
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, Message
 
-import bot_menu
 import config
 import database
 from bot_api import submit_gift_choice, cast_evening_vote, decide_evening_mvp, get_evening_slots, schedule_evening_followup, submit_evening_response
 from bot_profile_link_api import link_legacy_profile
-from crm_evening_keyboard import crm_evening_response_kb
+from crm_evening_keyboard import choose_games_button, crm_evening_response_kb
 from handlers.crm_group_stats import refresh_crm_group_stats
 
 router = Router()
@@ -33,12 +32,7 @@ def _parse_starts_at(value: str) -> datetime | None:
 
 
 def _response_keyboard(evening_id: str, selected_status: str | None = None) -> InlineKeyboardMarkup:
-    response_markup = crm_evening_response_kb(evening_id, selected_status)
-    app_markup = bot_menu.event_inline_keyboard(evening_id)
-    rows = list(response_markup.inline_keyboard)
-    if app_markup:
-        rows.extend(app_markup.inline_keyboard)
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return crm_evening_response_kb(evening_id, selected_status)
 
 
 def _selected_keyboard(existing: InlineKeyboardMarkup | None, evening_id: str, selected_status: str) -> InlineKeyboardMarkup:
@@ -49,6 +43,12 @@ def _selected_keyboard(existing: InlineKeyboardMarkup | None, evening_id: str, s
         return _response_keyboard(evening_id, selected_status)
     answers = [row for row in crm_evening_response_kb(evening_id, selected_status).inline_keyboard
                if all(str(button.callback_data or "").startswith("evr:") for button in row)]
+    # A reply to a previously sent invitation should also repair its old Mini App game button.
+    legacy_game_labels = {"🎯 Выбрать игры", "🎯 Выбрать / изменить игры"}
+    extra = [[choose_games_button(evening_id, button.text) if button.text in legacy_game_labels and (button.web_app or button.url) else button
+              for button in row] for row in extra]
+    if not any(button.callback_data == f"evg:{evening_id}" for row in extra for button in row):
+        extra.insert(0, [choose_games_button(evening_id)])
     return InlineKeyboardMarkup(inline_keyboard=answers + extra)
 
 

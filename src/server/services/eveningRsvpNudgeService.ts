@@ -121,7 +121,7 @@ export async function queueEveningRsvpNudges(db: DatabaseWrapper, now = Date.now
       if (!Number(row.announced_by_bot)) {
         await send(`invite:${eveningId}:${playerId}`, 'invitation',
           `💬 Ты приглашён на игровой вечер\n${header}\nОтветь, пожалуйста, — так мы соберём столы.`,
-          [...answerRows(eveningId, ALL_ANSWERS), appButton(eveningId, '🎯 Выбрать игры')]);
+          [...answerRows(eveningId, ALL_ANSWERS), [{ text: '🎯 Выбрать игры', callback_data: `evg:${eveningId}` }]]);
       }
       if (untilStart <= DAY_MS) {
         await send(`rsvp-nudge:24h:${eveningId}:${playerId}`, 'invitation_nudge',

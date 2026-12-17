@@ -309,3 +309,21 @@ def test_followup_for_adopted_post_never_refreshes_router_cleans_or_replaces(mon
     assert not result["success"]
     assert result["results"] == [{"destination_id": "club", "action": "edit_failed", "success": False}]
     assert not bot.sent and not bot.deleted and not bot.pinned
+
+def test_unchanged_telegram_edit_is_distinct_from_verified_edit():
+    bot = FakeBot(edit_error=TelegramBadRequest(method=None, message="message is not modified"))
+    assert asyncio.run(publishing._edit_message_status(bot, "-100123", 29320, "Текст", None)) == "unchanged"
+
+
+def test_adopted_post_refresh_does_not_run_legacy_stats_writer(monkeypatch):
+    from handlers import crm_group_stats
+
+    async def sync(*args, **kwargs):
+        return {"success": True, "club_post_only": True}
+
+    async def unexpected_legacy_read(*args):
+        raise AssertionError("an adopted post must not reach the legacy writer")
+
+    monkeypatch.setattr(crm_group_stats, "sync_evening_telegram", sync)
+    monkeypatch.setattr(crm_group_stats, "get_evening_announcement_state", unexpected_legacy_read)
+    assert asyncio.run(crm_group_stats.refresh_crm_group_stats(FakeBot(), "evening"))

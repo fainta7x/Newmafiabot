@@ -224,6 +224,7 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
       <ConfirmDialog
         open={confirmAdoption}
         title="Обновить этот пост в Telegram?"
+        descriptionClassName="[overflow-wrap:anywhere]"
         description={`Проверь, что ссылка ведёт на старый анонс этого вечера. В пост подставятся данные текущего вечера и кнопки записи. Новых сообщений не будет.\n${adoptionLink.trim()}`}
         confirmLabel="Обновить пост"
         busy={busy === 'adopt'}

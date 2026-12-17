@@ -132,6 +132,21 @@ for (const [width, height, wideFont] of VIEWPORTS) {
           const confirmation = page.getByRole('alertdialog', { name: 'Обновить этот пост в Telegram?' });
           await expect(confirmation).toBeVisible();
           await expect(confirmation).toContainText(messageUrl);
+          // Inline URLs are unbroken text; also check every wrapped URL rect against its actual text box.
+          const visibleMessageUrl = await confirmation.getByText(/Проверь, что ссылка ведёт/).evaluate((paragraph, url) => {
+            const node = paragraph.firstChild;
+            if (!(node instanceof Text)) return false;
+            const start = node.data.indexOf(url);
+            if (start < 0) return false;
+            const range = document.createRange();
+            range.setStart(node, start);
+            range.setEnd(node, start + url.length);
+            const bounds = paragraph.getBoundingClientRect();
+            const rects = [...range.getClientRects()];
+            return rects.length > 0 && rects.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+              && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1);
+          }, messageUrl);
+          expect(visibleMessageUrl).toBe(true);
           await expect(page.locator('body')).not.toHaveAttribute('data-adoption-body', /./);
           await check(`${name} › подтверждение`);
           await page.screenshot({ path: info.outputPath(`${name}-confirm.png`) });

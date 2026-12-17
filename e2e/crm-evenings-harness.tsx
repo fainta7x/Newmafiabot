@@ -1,5 +1,6 @@
 import ReactDOM from 'react-dom/client';
 import { useState } from 'react';
+import EveningTelegramCard from '../src/components/crm/EveningTelegramCard.tsx';
 import EveningStartTimeEditor from '../src/components/crm/EveningStartTimeEditor.tsx';
 import { EveningsList } from '../src/components/crm/EveningsList.tsx';
 import type { GameEvening } from '../src/lib/api.ts';
@@ -128,10 +129,35 @@ const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringif
 
 let movedStart='2026-12-04T20:00:00+03:00';
 let notice: any=null;
-const rescheduleScenario=new URLSearchParams(window.location.search).get('scenario')==='reschedule';
+const scenario=new URLSearchParams(window.location.search).get('scenario');
+const rescheduleScenario=scenario==='reschedule';
+const adoptionScenario=scenario==='telegram-adoption';
+let adopted=false;
 globalThis.fetch = async (input: RequestInfo | URL,init?:RequestInit) => {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const url = new URL(raw, window.location.origin);
+  if (adoptionScenario) {
+    if (url.pathname === '/api/telegram-settings/evenings/telegram-adoption') {
+      return jsonResponse({
+        canonical_format: 'CASUAL',
+        desired_destination_ids: ['club'],
+        can_adopt_club_post: !adopted,
+        destinations: [{ id: 'club', name: 'Основной клуб', active: true, configured: true,
+          published: adopted, message_id: adopted ? 345678 : null }],
+      });
+    }
+    if (url.pathname === '/api/evenings/telegram-adoption/recruitment-state') {
+      return jsonResponse({ underfilled_slots: [], can_recruit: false });
+    }
+    if (url.pathname === '/api/telegram-settings/actions/adopt-club-post/telegram-adoption' && init?.method === 'POST') {
+      const body=JSON.parse(String(init.body));
+      document.body.dataset.adoptionBody=JSON.stringify(body);
+      if (body.message_url !== 'https://t.me/c/1234567890/23456/345678') return jsonResponse({ error: 'Unexpected fixture message' }, 400);
+      adopted=true;
+      return jsonResponse({ success: true, message_id: 345678 });
+    }
+    return jsonResponse({ error: 'Unexpected adoption route' }, 404);
+  }
   if (rescheduleScenario && url.pathname.endsWith('/reschedule-notice')) return jsonResponse({notice});
   if (rescheduleScenario && url.pathname.endsWith('/slots')) {
     if (init?.method==='PUT') {
@@ -149,7 +175,7 @@ function RescheduleScenario(){const [startsAt,setStartsAt]=useState(movedStart);
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <main className="crm-premium min-h-screen bg-[#090a0d] px-3 pb-8 pt-3 text-white">
     <div className="mx-auto w-full max-w-[430px]">
-      {rescheduleScenario ? <RescheduleScenario/> : <EveningsList
+      {adoptionScenario ? <EveningTelegramCard eveningId="telegram-adoption" embedded /> : rescheduleScenario ? <RescheduleScenario/> : <EveningsList
         evenings={evenings}
         eveningsFooter={<div>Свои события</div>}
         onOpenEvening={(id) => { document.body.dataset.openEvening = id; }}

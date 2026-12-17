@@ -212,3 +212,20 @@ def test_each_evening_format_has_its_own_telegram_text():
     rating = thematic_event_text({"format": "RATING", "title": "Рейтинг", "starts_at": start, "price_per_game": 700}, [], [])
     assert "Взнос 700 ₽ за вечер — до начала игр" in rating
     assert "Привет! " not in rating
+
+
+def test_club_announcement_keeps_empty_response_counts_visible():
+    from handlers.telegram_evening_copy import thematic_event_text
+
+    evening = {"format": "CASUAL", "starts_at": "2026-12-18T17:00:00Z"}
+    text = thematic_event_text(evening)
+    assert "Пока думают (0)" in text
+    assert "Не смогут (0)" in text
+
+    people = [
+        {"nickname": "Дина", "response_status": "thinking"},
+        {"nickname": "Насон", "response_status": "declined"},
+    ]
+    text = thematic_event_text(evening, participants=people)
+    assert "Пока думают (1)</b>: Дина" in text
+    assert "Не смогут (1)</b>: Насон" in text

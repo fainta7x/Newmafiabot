@@ -102,6 +102,17 @@ const ensureTelegramPublishingTables = oncePerDatabase(async (db: DatabaseWrappe
       PRIMARY KEY (evening_id, destination_id)
     );
 
+    CREATE TABLE IF NOT EXISTS club_telegram_post_adoptions (
+      evening_id TEXT PRIMARY KEY REFERENCES game_evenings(id) ON DELETE CASCADE,
+      chat_id TEXT NOT NULL,
+      topic_id INTEGER NOT NULL,
+      message_id INTEGER NOT NULL,
+      requested_by TEXT NOT NULL,
+      requested_at TEXT NOT NULL,
+      completed_at TEXT,
+      UNIQUE(chat_id, message_id)
+    );
+
     CREATE TABLE IF NOT EXISTS tournament_telegram_publications (
       tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
       destination_id TEXT NOT NULL REFERENCES telegram_destinations(id) ON DELETE CASCADE,

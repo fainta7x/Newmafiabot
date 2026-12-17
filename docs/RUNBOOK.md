@@ -620,3 +620,17 @@ Old imported attempts may have no saved request. The UI identifies these; absenc
 Production nginx compresses HTML and eligible CSS/JS/SVG above 1024 bytes with gzip, varying by Accept-Encoding. `productionStatic` sets one-year immutable caching only for hashed Vite files directly inside dist/assets; HTML, sw.js and ordinary files retain default revalidation. Both Node entry points use the helper. After deployment verify Content-Encoding/Vary on a JS request advertising gzip, Cache-Control on a hashed file, and fresh HTML/worker loading; do not infer production speed from bundle sizes.
 
 Local reproduction after npm run build, with Docker available: `python docs/audit/2026-11-15/static-delivery-probe.py`. It creates a temporary nginx container, applies the production gzip settings to static test delivery, verifies the decompressed body and cleans up. The production proxy configuration itself is checked separately with nginx -t; the local probe does not validate deployed upstreams or client CPU.
+
+### Repair a club announcement already present in Telegram
+
+In the open club evening's «Анонс в Telegram и ВК» panel, the club owner can use
+«Обновить существующий пост» with the link copied from the original **message**
+in the configured club signup topic (not the topic link alone). Check that the
+message is the intended announcement, then confirm. The bot edits only that
+message using the evening's current text and buttons, binds the message after
+Telegram acknowledges the edit, and does not send anything to Telegram, VK,
+or private chats. Do not select «Синхронизировать основной анонс» as a fallback:
+that command can publish a duplicate. If the result is uncertain, repeat with
+the same link; the outstanding adoption blocks weekly delivery for that
+evening. If Telegram definitively cannot find the message, stop and investigate
+its identity rather than sending a replacement.

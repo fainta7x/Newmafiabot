@@ -7,6 +7,7 @@ import { loadEveningSlotPlan } from '../services/eveningSlotPlanningService.ts';
 import { reconcileWeeklyEveningAutomation } from '../services/weeklyEveningAutomationService.ts';
 import { announcementCoverUrl } from '../services/announcementPhotoService.ts';
 import { getPublicAppBaseUrl } from '../runtimeConfig.ts';
+import { adoptClubPost, getClubPostAdoption } from '../services/clubTelegramPostAdoption.ts';
 
 const router = Router();
 router.use(botServiceAuth);
@@ -54,7 +55,8 @@ router.get('/evenings/:eveningId/telegram-plan', async (req, res) => {
     );
     if (!evening) return res.status(404).json({ error: 'Вечер не найден' });
 
-    const slotPlan = await loadEveningSlotPlan(db, req.params.eveningId);
+    const readExisting = req.query.edit_existing_only === 'true';
+    const slotPlan = await loadEveningSlotPlan(db, req.params.eveningId, null, { readExisting });
     const canonicalFormat = normalizeEveningFormat(evening.format);
     const participants = await db.all(
       `SELECT ep.player_id, ep.response_status, ep.registration_status,
@@ -87,9 +89,22 @@ router.get('/evenings/:eveningId/telegram-plan', async (req, res) => {
       destinations,
       desired_destination_ids: desiredDestinationIds(evening.format, evening.status, evening.settled_at),
       publications,
+      club_post_adoption: await getClubPostAdoption(db, req.params.eveningId),
     });
   } catch (error: any) {
-    res.status(500).json({ error: error?.message || 'Не удалось собрать план Telegram-публикации' });
+    res.status(error?.statusCode === 409 ? 409 : 500).json({ error: error?.message || 'Не удалось собрать план Telegram-публикации' });
+  }
+});
+
+router.post('/evenings/:eveningId/club-post-adoption', async (req, res) => {
+  const phase = req.body?.phase;
+  if (phase !== 'reserve' && phase !== 'finish') return res.status(400).json({ error: 'Неизвестный шаг привязки.' });
+  try {
+    const result = await adoptClubPost(req.db, req.params.eveningId, { phase, link: req.body?.message_url, actor: req.body?.actor });
+    return result.ok ? res.json(result) : res.status(result.status).json({ error: result.error });
+  } catch (error) {
+    console.error('[TELEGRAM] Club post adoption failed:', error);
+    return res.status(500).json({ error: 'Не удалось сохранить привязку. Повторите с той же ссылкой.' });
   }
 });
 

@@ -17,7 +17,7 @@ const botFailureMessage = (data: any, fallback: string) => {
   return fallback;
 };
 
-async function postToBot(path: string): Promise<{ success: boolean; status: number; data?: any; error?: string }> {
+async function postToBot(path: string, payload?: Record<string, unknown>): Promise<{ success: boolean; status: number; data?: any; error?: string }> {
   const { baseUrl, secret } = botServiceConfig();
   if (!baseUrl || !secret) return { success: false, status: 503, error: 'Связь web → bot ещё не настроена' };
 
@@ -31,6 +31,7 @@ async function postToBot(path: string): Promise<{ success: boolean; status: numb
         'Content-Type': 'application/json',
       },
       signal: controller.signal,
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
@@ -73,3 +74,6 @@ export const requestBotPublicRouterSync = async () =>
 
 export const requestBotDestinationTest = async (destinationId: string) =>
   postToBot(`/crm/telegram/test/${encodeURIComponent(destinationId)}`);
+
+export const requestBotClubPostAdoption = async (eveningId: string, messageUrl: string, actor: string) =>
+  postToBot(`/crm/evenings/${encodeURIComponent(eveningId)}/adopt-club-post`, { message_url: messageUrl, actor });

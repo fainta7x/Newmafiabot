@@ -45,8 +45,19 @@ async def _request(method: str, path: str, payload: dict[str, Any] | None = None
         return {"success": False, "error": "unavailable"}
 
 
-async def get_evening_telegram_plan(evening_id: str) -> dict[str, Any]:
-    return await _request("GET", f"/api/bot/evenings/{evening_id}/telegram-plan")
+async def get_evening_telegram_plan(evening_id: str, *, edit_existing_only: bool = False) -> dict[str, Any]:
+    query = "?edit_existing_only=true" if edit_existing_only else ""
+    return await _request("GET", f"/api/bot/evenings/{evening_id}/telegram-plan{query}")
+
+
+async def club_telegram_post_adoption(
+    evening_id: str, message_url: str, phase: str, actor: str | None = None,
+) -> dict[str, Any]:
+    return await _request(
+        "POST",
+        f"/api/bot/evenings/{evening_id}/club-post-adoption",
+        {"message_url": message_url, "phase": phase, "actor": actor},
+    )
 
 
 async def save_evening_telegram_publication(

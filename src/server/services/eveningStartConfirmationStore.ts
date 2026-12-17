@@ -25,8 +25,9 @@ export async function weeklyAnnouncementStarted(db: DatabaseWrapper, eveningId: 
   await ensureTelegramPublishingSchema(db);
   const row = await db.get(
     `SELECT 1 AS present FROM club_weekly_automation_runs WHERE automation_key = ?
-     UNION ALL SELECT 1 FROM evening_telegram_publications WHERE evening_id = ? LIMIT 1`,
-    [`weekly-announcement:${eveningId}`, eveningId],
+     UNION ALL SELECT 1 FROM evening_telegram_publications WHERE evening_id = ?
+     UNION ALL SELECT 1 FROM club_telegram_post_adoptions WHERE evening_id = ? LIMIT 1`,
+    [`weekly-announcement:${eveningId}`, eveningId, eveningId],
   );
   return Boolean(row);
 }

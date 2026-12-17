@@ -2,12 +2,17 @@ import { isOpenEvening } from '../../lib/eveningStatus.ts';
 import { Router } from 'express';
 import { isTelegramDestinationId } from '../../db/ensureTelegramPublishingSchema.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
-import { requireOrganizerAuth } from '../auth.ts';
 import {
+  getAuthenticatedOrganizerActorId, isClubOwner, isTestEnvironmentRequest, requireClubOwner, requireOrganizerAuth,
+  type AuthenticatedRequest,
+} from '../auth.ts';
+import {
+  requestBotClubPostAdoption,
   requestBotDestinationTest,
   requestBotEveningTelegramSync,
   requestBotPublicRouterSync,
 } from '../services/botTelegramSyncService.ts';
+import { parseClubPostLink } from '../services/clubTelegramPostAdoption.ts';
 import { checkTelegramRuntimeHealth } from '../services/telegramRuntimeHealthService.ts';
 import {
   enqueueOrganizerTestNotification,
@@ -75,10 +80,10 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.get('/evenings/:eveningId', async (req, res) => {
+router.get('/evenings/:eveningId', async (req: AuthenticatedRequest, res) => {
   try {
     const db = req.db;
-    const evening = await db.get('SELECT id, format, status, settled_at FROM game_evenings WHERE id = ?', [req.params.eveningId]);
+    const evening = await db.get('SELECT id, format, status, settled_at, starts_at FROM game_evenings WHERE id = ?', [req.params.eveningId]);
     if (!evening) return res.status(404).json({ error: 'Игровой вечер не найден' });
     const desiredIds = isOpenEvening(evening)
       ? routingForFormat(evening.format)
@@ -92,6 +97,9 @@ router.get('/evenings/:eveningId', async (req, res) => {
     const pubById = new Map(publications.map((item: any) => [String(item.destination_id), item]));
     res.json({
       canonical_format: normalizeEveningFormat(evening.format),
+      can_adopt_club_post: isClubOwner(req) && !isTestEnvironmentRequest(req) && desiredIds.includes('club')
+        && new Date(String(evening.starts_at)).getTime() > Date.now() && !pubById.has('club')
+        && destinations.some(item => item.id === 'club' && item.active && /^-100[1-9]\d+$/.test(item.chat_id) && item.topic_id > 0),
       desired_destination_ids: desiredIds,
       destinations: desiredIds.map((id) => {
         const config = destinations.find((item: any) => String(item.id) === id) || {};
@@ -167,6 +175,18 @@ router.post('/actions/health', async (_req, res) => {
 router.post('/actions/sync-public', async (_req, res) => {
   const result = await requestBotPublicRouterSync();
   res.status(result.success ? 200 : result.status || 502).json(result.success ? result.data : { error: result.error, bot: result.data || null });
+});
+
+router.post('/actions/adopt-club-post/:eveningId', requireClubOwner, async (req: AuthenticatedRequest, res) => {
+  const actor = getAuthenticatedOrganizerActorId(req);
+  if (!actor || isTestEnvironmentRequest(req)) return res.status(403).json({ error: 'Недоступно в тестовом кабинете.' });
+  const link: unknown = req.body?.message_url;
+  if (typeof link !== 'string' || !parseClubPostLink(link)) {
+    return res.status(400).json({ error: 'Скопируйте ссылку на сообщение в теме записи основного клуба.' });
+  }
+  const result = await requestBotClubPostAdoption(String(req.params.eveningId || ''), link.trim(), actor);
+  return res.status(result.success ? 200 : result.status || 502)
+    .json(result.success ? result.data : { error: result.error, bot: result.data || null });
 });
 
 router.post('/actions/sync-evening/:eveningId', async (req, res) => {

@@ -248,8 +248,22 @@ export async function ensureSlotsForEvening(db: DatabaseWrapper, eveningId: stri
   return { evening, settings, slots };
 }
 
-export async function loadEveningSlotPlan(db: DatabaseWrapper, eveningId: string, playerId?: string | null) {
-  const { evening, settings } = await ensureSlotsForEvening(db, eveningId);
+async function readExistingEveningPlanSetup(db: DatabaseWrapper, eveningId: string) {
+  const evening = await db.get('SELECT * FROM game_evenings WHERE id = ?', [eveningId]);
+  const settings = await db.get('SELECT * FROM evening_slot_settings WHERE evening_id = ?', [eveningId]);
+  const slot = await db.get('SELECT 1 FROM evening_game_slots WHERE evening_id = ? LIMIT 1', [eveningId]);
+  if (!evening || !settings || !slot) {
+    throw Object.assign(new Error('У вечера пока нет сохранённого расписания игр. Анонс не изменён.'), { statusCode: 409 });
+  }
+  return { evening, settings };
+}
+
+export async function loadEveningSlotPlan(
+  db: DatabaseWrapper, eveningId: string, playerId?: string | null, options: { readExisting?: boolean } = {},
+) {
+  const { evening, settings } = options.readExisting
+    ? await readExistingEveningPlanSetup(db, eveningId)
+    : await ensureSlotsForEvening(db, eveningId);
   const eveningPeople = await loadEveningPeople(db, eveningId, true);
   const guests = eveningPeople.filter((person) => person.is_guest);
   const regularForecast = normalizeEveningFormat(evening.format) === 'CASUAL' && isOpenEvening(evening);

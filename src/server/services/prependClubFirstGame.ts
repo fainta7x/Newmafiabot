@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
+import { openEveningSql } from '../../lib/eveningStatus.ts';
 
 type Evening = { status: string; starts_at: string; ends_at: string | null; timezone: string | null; venue: string | null };
 type Slot = { id: string; slot_number: number; starts_at: string; ends_at: string; status: string; price_rub: number; target_players: number };
@@ -47,7 +48,7 @@ export async function planEarlierClubFirstGame(
   if (evening.venue?.trim()) {
     const overlap = await db.get<{ title: string }>(
       `SELECT e.title FROM game_evenings e
-        WHERE e.id <> ? AND e.status IN ('published', 'active') AND e.settled_at IS NULL
+        WHERE e.id <> ? AND ${openEveningSql('e')}
           AND trim(e.venue) = trim(?) AND datetime(e.starts_at) < datetime(?)
           AND COALESCE(
             (SELECT MAX(datetime(s.ends_at)) FROM evening_game_slots s WHERE s.evening_id = e.id),

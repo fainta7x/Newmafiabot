@@ -341,11 +341,14 @@ def test_builtin_faq_matches_the_seed_of_the_crm_list():
     assert [item["id"] for item in bot_home.builtin_faq()] == ["signup", "price", "place", "novice", "friend", "pay", "tokens", "cancel"]
 
 
-def test_keyboard_is_one_short_row_for_everyone():
+def test_keyboard_adds_organizer_shortcuts_only_for_admins():
     import bot_menu
     for admin, judge in ((False, False), (True, True), (False, True)):
         kb = bot_menu.main_menu_for_user(is_admin=admin, is_judge=judge)
-        assert [[b.text for b in row] for row in kb.keyboard] == [[bot_menu.APP_BUTTON_TEXT, bot_menu.MENU_BUTTON_TEXT]]
+        expected = [[bot_menu.APP_BUTTON_TEXT, bot_menu.MENU_BUTTON_TEXT]]
+        if admin:
+            expected.insert(0, [bot_menu.DEBTS_BUTTON_TEXT, bot_menu.CRM_BUTTON_TEXT])
+        assert [[b.text for b in row] for row in kb.keyboard] == expected
         # A keyboard Mini App opens without the user's data (iPhones stayed on the login screen, 2026-11-19): plain text.
         assert all(b.web_app is None for row in kb.keyboard for b in row)
 

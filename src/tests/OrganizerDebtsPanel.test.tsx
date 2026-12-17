@@ -35,7 +35,7 @@ describe('Today debts panel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Перец' }));
     expect(screen.getByText(/Вечер 400.*продление 100.*получено 100/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Подарить вечер' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Подарить', exact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Подарить$/ }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     const update = calls.find(([url]) => url === '/api/evenings/e2/payments/ep2')!;
     expect(update[1].method).toBe('PATCH');

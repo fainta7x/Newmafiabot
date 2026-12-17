@@ -110,17 +110,31 @@ describe('the day and time of the games is a setting (owner, 2026-11-12)', () =>
     await expect(saveGameSchedule(db, { weekday: 4, novice_first_game: '7pm' })).rejects.toMatchObject({ statusCode: 400 });
     expect(scheduleTimes({ weekday: 4, novice_first_game: '20:00' })).toEqual({ briefing: '19:30', first_game: '20:00', novice_end: '22:00', club_start: '22:00' });
 
-    const now = new Date('2026-11-12T09:00:00Z'); // Thursday
+    // saveGameSchedule counts against SQLite's actual clock, not the calendar's injected Date.
+    // Keep the entire fixture in the future while exercising the same Thursday/Friday paths.
+    const { thursdayDate } = (await db.get<{ thursdayDate: string }>(
+      "SELECT date('now', '+7 days', 'weekday 4') AS thursdayDate",
+    ))!;
+    const now = new Date(`${thursdayDate}T09:00:00Z`);
+    const dateAfter = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+    const fridayDate = dateAfter(1);
+    const followingThursday = dateAfter(7);
     await ensureRollingFridayCalendar(db, now, { noviceFridays: true });
-    expect((await db.all<any>("SELECT starts_at FROM game_evenings WHERE format = 'NOVICE' ORDER BY starts_at")).map((row) => row.starts_at.slice(0, 16))[0]).toBe('2026-11-13T19:00');
+    expect((await db.all<any>("SELECT starts_at FROM game_evenings WHERE format = 'NOVICE' ORDER BY starts_at")).map((row) => row.starts_at.slice(0, 16))[0]).toBe(`${fridayDate}T19:00`);
 
     const saved = await saveGameSchedule(db, { weekday: 4, novice_first_game: '20:00' });
     expect(saved.schedule).toEqual({ weekday: 4, novice_first_game: '20:00' });
     expect(saved.upcoming_on_old_day).toBeGreaterThan(0); // the Fridays made earlier are reported, not moved
     await ensureRollingFridayCalendar(db, now, { noviceFridays: true });
-    const thursday = await db.all<any>("SELECT starts_at FROM game_evenings WHERE format = 'NOVICE' AND starts_at LIKE '2026-11-12%' OR (format = 'NOVICE' AND starts_at LIKE '2026-11-19%')");
-    expect(thursday.some((row) => row.starts_at.startsWith('2026-11-19T20:00'))).toBe(true);
-    const club = await db.all<any>("SELECT starts_at FROM game_evenings WHERE format = 'CASUAL' AND starts_at LIKE '2026-11-19%'");
+    const thursday = await db.all<any>(
+      "SELECT starts_at FROM game_evenings WHERE format = 'NOVICE' AND substr(starts_at, 1, 10) IN (?, ?)",
+      [thursdayDate, followingThursday],
+    );
+    expect(thursday.some((row) => row.starts_at.startsWith(`${followingThursday}T20:00`))).toBe(true);
+    const club = await db.all<any>(
+      "SELECT starts_at FROM game_evenings WHERE format = 'CASUAL' AND substr(starts_at, 1, 10) = ?",
+      [followingThursday],
+    );
     expect(club.map((row) => row.starts_at.slice(11, 16))).toEqual(['22:00']);
   });
 });

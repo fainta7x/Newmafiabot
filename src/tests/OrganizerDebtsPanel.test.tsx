@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizerDebtsPanel from '../components/crm/OrganizerDebtsPanel.tsx';
 
 const debtors = [{ player_id: 'p', nickname: 'Перец', owed: 800, evenings: [
-  { evening_id: 'e2', title: 'Вечер 20.10', starts_at: '2026-10-20T17:00:00Z', owed: 400 },
+  { evening_id: 'e2', participant_id: 'ep2', format: 'CASUAL', title: 'Вечер 20.10', starts_at: '2026-10-20T17:00:00Z', amount_due: 500, extension_due: 100, amount_paid: 100, owed: 400 },
   { evening_id: 'e1', title: 'Вечер 16.10', starts_at: '2026-10-16T17:00:00Z', owed: 400 }] },
 { player_id: 'q', nickname: 'Квант', owed: 300, evenings: [{ evening_id: 'e2', title: 'Вечер 20.10', starts_at: '2026-10-20T17:00:00Z', owed: 300 }] }];
 const reply = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
@@ -27,6 +27,19 @@ describe('Today debts panel', () => {
     expect(rows[0].textContent).toContain('Вечер 16.10');
     expect(rows[0].textContent).toContain('Оплачено всё');
     expect(rows[1].textContent).not.toContain('Оплачено всё');
+  });
+
+  it('shows the charge breakdown and gifts only the selected evening via the payment route', async () => {
+    const onChanged = vi.fn();
+    render(<OrganizerDebtsPanel enabled refreshKey={0} onOpenPlayer={vi.fn()} onChanged={onChanged} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Перец' }));
+    expect(screen.getByText(/Вечер 400.*продление 100.*получено 100/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Подарить вечер' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подарить', exact: true }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    const update = calls.find(([url]) => url === '/api/evenings/e2/payments/ep2')!;
+    expect(update[1].method).toBe('PATCH');
+    expect(JSON.parse(update[1].body)).toEqual({ waived: true, reason: 'Подарочный вечер' });
   });
 
   it('confirms one evening or everything of a player, and reminds all debtors', async () => {

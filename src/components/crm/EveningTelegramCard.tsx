@@ -15,6 +15,7 @@ type DestinationStatus = {
 
 type StatusPayload = {
   canonical_format: string;
+  can_adopt_club_post?: boolean;
   desired_destination_ids: string[];
   destinations: DestinationStatus[];
 };
@@ -62,8 +63,13 @@ const slotTime = (value: string) => {
 export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ eveningId, embedded = false }) => {
   const [data, setData] = useState<StatusPayload | null>(null);
   const [recruitment, setRecruitment] = useState<RecruitmentState | null>(null);
-  const [busy, setBusy] = useState<'sync' | 'recruit' | null>(null);
+  const [busy, setBusy] = useState<'sync' | 'recruit' | 'adopt' | null>(null);
   const [confirmRecruit, setConfirmRecruit] = useState(false);
+  const [adoptionLink, setAdoptionLink] = useState('');
+  const [confirmAdoption, setConfirmAdoption] = useState(false);
+  const [restoreFirstGame, setRestoreFirstGame] = useState(false);
+  const [firstGameTime, setFirstGameTime] = useState('');
+  const canSubmitAdoption = Boolean(adoptionLink.trim() && (!restoreFirstGame || firstGameTime));
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -81,6 +87,12 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
   };
 
   useEffect(() => { void load(); }, [eveningId]);
+  useEffect(() => {
+    setAdoptionLink('');
+    setConfirmAdoption(false);
+    setRestoreFirstGame(false);
+    setFirstGameTime('');
+  }, [eveningId]);
 
   const sync = async () => {
     if (busy) return;
@@ -98,6 +110,28 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
       await load();
     } catch (err: any) {
       setError(err?.message || 'Не удалось обновить публикации в Telegram');
+    } finally { setBusy(null); }
+  };
+
+  const adopt = async () => {
+    if (busy || !data?.can_adopt_club_post || !canSubmitAdoption) return;
+    setConfirmAdoption(false);
+    setBusy('adopt'); setError(null); setMessage(null);
+    try {
+      const result = await request(`/api/telegram-settings/actions/adopt-club-post/${encodeURIComponent(eveningId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message_url: adoptionLink.trim(),
+          ...(restoreFirstGame ? { first_game_time: firstGameTime } : {}),
+        }),
+      });
+      const schedule = result?.first_game_time ? `Первая игра возвращена на ${result.first_game_time} по Москве. ` : '';
+      setMessage(`${schedule}Существующий анонс обновлён. Новый пост и личные приглашения не отправлялись.`);
+      setAdoptionLink('');
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Не удалось обновить анонс. Повторите с той же ссылкой.');
     } finally { setBusy(null); }
   };
 
@@ -172,6 +206,51 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
       <button type="button" disabled={Boolean(busy)} onClick={() => void sync()} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-1 text-[11px] font-bold text-text-primary disabled:opacity-50">
         <RefreshCw className={`h-4 w-4 ${busy === 'sync' ? 'animate-spin' : ''}`} /> {busy === 'sync' ? 'Синхронизируем…' : 'Синхронизировать основной анонс'}
       </button>
+
+      {data.can_adopt_club_post ? (
+        <details className="mt-2 rounded-xl border border-border-soft bg-surface-1 px-3 py-2.5 text-[11px] text-text-primary">
+          <summary className="cursor-pointer font-bold">Обновить существующий пост</summary>
+          <label className="mt-2 block">
+            <span className="font-bold">Ссылка на сообщение в теме записи</span>
+            <input
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              value={adoptionLink}
+              onChange={(event) => setAdoptionLink(event.target.value)}
+              placeholder="https://t.me/c/…"
+              disabled={Boolean(busy)}
+              className="mt-1 min-h-10 w-full rounded-lg border border-border-soft bg-surface-2 px-2 text-[12px]"
+            />
+          </label>
+          <p className="mt-1 text-[10px] text-text-muted">Только этот пост. Без новой публикации и личной рассылки.</p>
+          <label className="mt-2 flex min-h-10 items-center gap-2 font-bold">
+            <input type="checkbox" checked={restoreFirstGame} disabled={Boolean(busy)}
+              onChange={(event) => setRestoreFirstGame(event.target.checked)} className="h-4 w-4 shrink-0" />
+            Вернуть пропавшую первую игру
+          </label>
+          {restoreFirstGame ? <label className="block">
+            <span className="font-bold">Время первой игры по Москве</span>
+            <input type="time" value={firstGameTime} onChange={(event) => setFirstGameTime(event.target.value)} disabled={Boolean(busy)}
+              className="mt-1 min-h-10 w-full rounded-lg border border-border-soft bg-surface-2 px-2 text-[12px]" />
+            <span className="mt-1 block text-[10px] text-text-muted">Добавится одна игра перед остальными. Время имеющихся записей не поменяется.</span>
+          </label> : null}
+          <button type="button" disabled={Boolean(busy) || !canSubmitAdoption} onClick={() => setConfirmAdoption(true)} className="mt-2 min-h-10 w-full rounded-lg bg-accent-soft px-2 font-bold text-accent disabled:opacity-50">
+            {busy === 'adopt' ? 'Обновляем…' : 'Проверить и обновить'}
+          </button>
+        </details>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmAdoption}
+        title="Обновить этот пост в Telegram?"
+        descriptionClassName="[overflow-wrap:anywhere]"
+        description={`Проверь, что ссылка ведёт на старый анонс этого вечера. ${restoreFirstGame ? `Вернётся первая игра в ${firstGameTime} по Москве, остальное расписание сохранится. ` : ''}В пост подставятся данные вечера и кнопки записи. Новых сообщений не будет.\n${adoptionLink.trim()}`}
+        confirmLabel="Обновить пост"
+        busy={busy === 'adopt'}
+        onCancel={() => setConfirmAdoption(false)}
+        onConfirm={adopt}
+      />
 
       <ConfirmDialog
         open={confirmRecruit}

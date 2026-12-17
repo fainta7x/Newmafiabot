@@ -12,6 +12,7 @@ interface ConfirmDialogProps {
   open: boolean;
   title: string;
   description?: string;
+  descriptionClassName?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: 'danger' | 'warning';
@@ -24,6 +25,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   open,
   title,
   description,
+  descriptionClassName,
   confirmLabel = 'Подтвердить',
   cancelLabel = 'Отмена',
   tone = 'warning',
@@ -57,7 +59,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <div className="min-w-0 flex-1">
           <DialogTitle>{title}</DialogTitle>
           {description ? (
-            <DialogDescription className="mt-1 whitespace-pre-line">{description}</DialogDescription>
+            <DialogDescription className={`mt-1 whitespace-pre-line ${descriptionClassName || ''}`}>{description}</DialogDescription>
           ) : null}
         </div>
         <Button

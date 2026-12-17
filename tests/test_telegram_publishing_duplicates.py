@@ -162,3 +162,150 @@ def test_club_evening_keeps_the_public_group_router_only(monkeypatch):
     asyncio.run(publishing.sync_evening_telegram(bot, "ev-c", refresh_router=False))
     assert [item["chat_id"] for item in bot.sent] == ["-200"]
     assert bot.deleted == [("-100", 7)]
+
+
+def _setup_adoption(monkeypatch, *, completed=False, conflict=False, edit_error=None, restore_time=None):
+    bot = FakeBot(edit_error=edit_error)
+    bot.edits = []
+    original_edit = bot.edit_message_text
+
+    async def record_edit(**kwargs):
+        bot.edits.append(kwargs)
+        await original_edit(**kwargs)
+
+    bot.edit_message_text = record_edit
+    phases = []
+
+    async def adoption(evening_id, message_url, phase, actor=None, first_game_time=None):
+        assert first_game_time == restore_time
+        phases.append(phase)
+        assert evening_id == "event-canonical"
+        assert message_url == "https://t.me/c/12345/88/99"
+        if conflict:
+            return {"success": False, "status": 409, "data": {"error": "конфликт"}}
+        return {"success": True, "data": {
+            "post": {"chat_id": "-10012345", "topic_id": 88, "message_id": 99},
+            "completed": completed or phase == "finish",
+            "first_game_time": restore_time,
+        }}
+
+    async def plan(evening_id, *, edit_existing_only=False):
+        assert edit_existing_only
+        return {"success": True, "data": {
+            "evening": {"id": evening_id, "canonical_format": "CASUAL", "status": "published",
+                        "title": "Пятница", "starts_at": "2026-12-25T17:00:00Z" if restore_time else "2026-12-25T18:00:00Z"},
+            "slots": [], "participants": [],
+            "destinations": [{"id": "club", "active": True, "chat_id": "-10012345", "topic_id": 88}],
+            "desired_destination_ids": ["club"],
+        }}
+
+    monkeypatch.setattr(publishing, "club_telegram_post_adoption", adoption)
+    monkeypatch.setattr(publishing, "get_evening_telegram_plan", plan)
+    return bot, phases
+
+
+def test_adopt_reuses_exact_post_and_canonical_buttons_without_sending(monkeypatch):
+    bot, phases = _setup_adoption(monkeypatch)
+    result = asyncio.run(publishing.adopt_existing_club_post(
+        bot, "event-canonical", "https://t.me/c/12345/88/99", "owner",
+    ))
+    assert result == {"success": True, "message_id": 99}
+    assert phases == ["reserve", "finish"]
+    assert bot.sent == [] and bot.deleted == [] and bot.pinned == []
+    [edit] = bot.edits
+    assert edit["message_id"] == 99 and edit["chat_id"] == "-10012345"
+    assert "21:00" in edit["text"]
+    buttons = [button for row in edit["reply_markup"].inline_keyboard for button in row]
+    assert [button.callback_data for button in buttons[:4]] == [
+        f"evr:event-canonical:{answer}" for answer in ("going", "late", "thinking", "declined")
+    ]
+    assert buttons[4].url == "https://t.me/noire_bot?start=event_event-canonical"
+
+
+def test_adopt_restored_first_game_edits_only_existing_post(monkeypatch):
+    bot, phases = _setup_adoption(monkeypatch, restore_time="20:00")
+    result = asyncio.run(publishing.adopt_existing_club_post(
+        bot, "event-canonical", "https://t.me/c/12345/88/99", "owner", "20:00",
+    ))
+    assert result == {"success": True, "message_id": 99, "first_game_time": "20:00"}
+    assert phases == ["reserve", "finish"]
+    assert not bot.sent and not bot.deleted and not bot.pinned
+    [edit] = bot.edits
+    assert "20:00" in edit["text"] and "21:00" not in edit["text"]
+
+
+def test_adopt_missing_message_never_creates_a_replacement(monkeypatch):
+    bot, phases = _setup_adoption(monkeypatch, edit_error=TelegramBadRequest(method=None, message="message to edit not found"))
+    result = asyncio.run(publishing.adopt_existing_club_post(
+        bot, "event-canonical", "https://t.me/c/12345/88/99", "owner",
+    ))
+    assert result["status"] == 404
+    assert phases == ["reserve"]
+    assert not bot.sent and not bot.deleted and not bot.pinned
+
+
+def test_adopt_reports_saved_schedule_when_telegram_edit_fails(monkeypatch):
+    bot, phases = _setup_adoption(
+        monkeypatch, restore_time="20:00",
+        edit_error=TelegramBadRequest(method=None, message="message to edit not found"),
+    )
+    result = asyncio.run(publishing.adopt_existing_club_post(
+        bot, "event-canonical", "https://t.me/c/12345/88/99", "owner", "20:00",
+    ))
+    assert result["status"] == 404 and "в crm первая игра уже возвращена на 20:00" in result["error"].lower()
+    assert phases == ["reserve"]
+    assert not bot.sent and not bot.deleted and not bot.pinned
+
+
+def test_adopt_already_completed_or_conflicting_link_does_not_edit(monkeypatch):
+    for options, success in [({"completed": True}, True), ({"conflict": True}, False)]:
+        bot, phases = _setup_adoption(monkeypatch, **options)
+        result = asyncio.run(publishing.adopt_existing_club_post(
+            bot, "event-canonical", "https://t.me/c/12345/88/99", "owner",
+        ))
+        assert result["success"] is success
+        assert phases == ["reserve"] and not bot.edits and not bot.sent and not bot.deleted and not bot.pinned
+
+
+def test_normal_sync_does_not_publish_during_pending_adoption(monkeypatch):
+    bot = FakeBot()
+
+    async def plan(_):
+        return {"success": True, "data": {"club_post_adoption": {"completed_at": None}}}
+
+    async def no_router(_):
+        raise AssertionError("router must not refresh")
+
+    monkeypatch.setattr(publishing, "get_evening_telegram_plan", plan)
+    monkeypatch.setattr(publishing, "sync_public_router", no_router)
+    assert asyncio.run(publishing.sync_evening_telegram(bot, "event-canonical")) == {
+        "success": False, "error": "club_post_adoption_pending", "club_post_only": True,
+    }
+    assert not bot.sent and not bot.deleted and not bot.pinned
+
+
+def test_followup_for_adopted_post_never_refreshes_router_cleans_or_replaces(monkeypatch):
+    bot = FakeBot(edit_error=TelegramBadRequest(method=None, message="message to edit not found"))
+    post = {"chat_id": "-10012345", "topic_id": 88, "message_id": 99}
+
+    async def plan(evening_id):
+        return {"success": True, "data": {
+            "evening": {"id": evening_id, "canonical_format": "CASUAL", "status": "published",
+                        "title": "Пятница", "starts_at": "2026-12-25T18:00:00Z"},
+            "slots": [], "participants": [],
+            "destinations": [{"id": "club", "active": True, "chat_id": "-10012345", "topic_id": 88}],
+            "desired_destination_ids": ["club", "public"],
+            "publications": [{"destination_id": "club", **post},
+                             {"destination_id": "public", "chat_id": "-10012346", "message_id": 100}],
+            "club_post_adoption": {"completed_at": "2026-12-22T11:00:00Z", **post},
+        }}
+
+    async def no_router(_):
+        raise AssertionError("router must not refresh")
+
+    monkeypatch.setattr(publishing, "get_evening_telegram_plan", plan)
+    monkeypatch.setattr(publishing, "sync_public_router", no_router)
+    result = asyncio.run(publishing.sync_evening_telegram(bot, "event-canonical"))
+    assert not result["success"]
+    assert result["results"] == [{"destination_id": "club", "action": "edit_failed", "success": False}]
+    assert not bot.sent and not bot.deleted and not bot.pinned

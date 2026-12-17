@@ -9,6 +9,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
 from bot_telegram_api import (
+    club_telegram_post_adoption,
     get_evening_telegram_plan,
     get_public_router_payload,
     get_telegram_destinations,
@@ -191,9 +192,76 @@ async def sync_evening_telegram(
 ) -> dict:
     async with evening_publication_lock(evening_id):
         result = await _sync_evening_telegram_locked(bot, evening_id, allow_create=allow_create)
-    if refresh_router:
+    if refresh_router and not result.get("club_post_only"):
         result["public_router"] = await sync_public_router(bot)
     return result
+
+
+def _adoption_backend_failure(result: dict) -> dict:
+    data = result.get("data") or {}
+    return {
+        "success": False,
+        "error": data.get("error") or "Не удалось подтвердить привязку. Повторите с той же ссылкой.",
+        "status": result.get("status", 502),
+    }
+
+
+async def adopt_existing_club_post(
+    bot: Bot, evening_id: str, message_url: str, actor: str, first_game_time: str | None = None,
+) -> dict:
+    """Edit a verified, existing club message only. Never send or call the regular sync here."""
+    async with evening_publication_lock(evening_id):
+        reserved = await club_telegram_post_adoption(evening_id, message_url, "reserve", actor, first_game_time)
+        if not reserved.get("success"):
+            return _adoption_backend_failure(reserved)
+        data = reserved.get("data") or {}
+        post = data["post"]
+        restored_time = data.get("first_game_time")
+        success = {"success": True, "message_id": post["message_id"]}
+        if restored_time:
+            success["first_game_time"] = restored_time
+
+        def with_schedule_state(result: dict) -> dict:
+            if restored_time:
+                result["error"] = f"В CRM первая игра уже возвращена на {restored_time}. " + result["error"]
+            return result
+
+        if data.get("completed"):
+            return success
+
+        plan_result = await get_evening_telegram_plan(evening_id, edit_existing_only=True)
+        if not plan_result.get("success"):
+            return with_schedule_state(_adoption_backend_failure(plan_result))
+        plan = plan_result.get("data") or {}
+        evening = plan.get("evening") or {}
+        club = next((item for item in plan.get("destinations", []) if item.get("id") == "club"), {})
+        if ("club" not in plan.get("desired_destination_ids", [])
+                or not club.get("active")
+                or club.get("chat_id") != post["chat_id"]
+                or club.get("topic_id") != post["topic_id"]):
+            return with_schedule_state({"success": False, "error": "Вечер или направление изменились. Сообщение не обновлено.", "status": 409})
+        event_url = await _bot_url(bot, f"event_{evening_id}")
+        if not event_url:
+            return with_schedule_state({"success": False, "error": "Telegram не подтвердил имя бота. Повторите с той же ссылкой.", "status": 502})
+        status = await _edit_message_status(
+            bot,
+            post["chat_id"],
+            post["message_id"],
+            thematic_event_text(evening, plan.get("slots") or [], plan.get("participants") or []),
+            _event_link_keyboard(evening_id, event_url),
+            cover_preview(evening),
+        )
+        if status != "ok":
+            message = (
+                "Telegram не нашёл сообщение. Новый пост не отправлен."
+                if status == "missing" else
+                "Telegram не подтвердил обновление. Повторите с той же ссылкой; новый пост не отправлен."
+            )
+            return with_schedule_state({"success": False, "error": message, "status": 404 if status == "missing" else 502})
+        completed = await club_telegram_post_adoption(evening_id, message_url, "finish", first_game_time=first_game_time)
+        if not completed.get("success"):
+            return with_schedule_state(_adoption_backend_failure(completed))
+        return success
 
 
 async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_create: bool) -> dict:
@@ -209,6 +277,17 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
     publications = {str(item.get("destination_id")): item for item in (plan.get("publications") or [])}
     desired = {str(item) for item in (plan.get("desired_destination_ids") or [])}
     results: list[dict] = []
+    adoption = plan.get("club_post_adoption")
+    if adoption:
+        if not adoption.get("completed_at"):
+            return {"success": False, "error": "club_post_adoption_pending", "club_post_only": True}
+        club_post = publications.get("club") or {}
+        fields = ("chat_id", "topic_id", "message_id")
+        if any(club_post.get(key) != adoption.get(key) for key in fields) or not club_post.get("message_id"):
+            return {"success": False, "error": "club_post_adoption_conflict", "club_post_only": True}
+        # Follow-up syncs for an adopted announcement also remain in-place and isolated.
+        publications = {"club": club_post}
+        desired &= {"club"}
 
     # The public entry channel keeps the pinned router; the only evening posts there are the
     # invitations of novice evenings. Any other public post (club evenings, closed novice
@@ -277,7 +356,7 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
             if edit_status == "ok":
                 results.append({"destination_id": destination_id, "action": "edited", "success": True})
                 continue
-            if edit_status != "missing":
+            if edit_status != "missing" or (adoption and destination_id == "club"):
                 results.append({"destination_id": destination_id, "action": "edit_failed", "success": False})
                 continue
             # Telegram may have pruned the old message while our DB still
@@ -321,6 +400,7 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
         "evening_id": evening_id,
         "results": results,
         "public_router": None,
+        **({"club_post_only": True} if adoption else {}),
     }
 
 

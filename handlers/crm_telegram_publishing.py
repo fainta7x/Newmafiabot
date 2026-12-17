@@ -81,7 +81,7 @@ async def _edit_message_status(
         return "ok"
     except TelegramBadRequest as exc:
         if "message is not modified" in str(exc).lower():
-            return "ok"
+            return "unchanged"
         text = str(exc).lower()
         if ("message" in text and "not found" in text) or "message_id_invalid" in text:
             return "missing"
@@ -99,7 +99,7 @@ async def _edit_message(
     text: str,
     reply_markup: InlineKeyboardMarkup | None,
 ) -> bool:
-    return (await _edit_message_status(bot, chat_id, message_id, text, reply_markup)) == "ok"
+    return (await _edit_message_status(bot, chat_id, message_id, text, reply_markup)) in {"ok", "unchanged"}
 
 
 async def _delete_message(bot: Bot, chat_id: str | int, message_id: int) -> bool:
@@ -251,7 +251,7 @@ async def adopt_existing_club_post(
             _event_link_keyboard(evening_id, event_url),
             cover_preview(evening),
         )
-        if status != "ok":
+        if status not in {"ok", "unchanged"}:
             message = (
                 "Telegram не нашёл сообщение. Новый пост не отправлен."
                 if status == "missing" else
@@ -323,7 +323,7 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
             "action": "finalized",
             # A deleted historical post is already finalized; do not keep the
             # durable outbox in a permanent 502 retry loop for it.
-            "success": edit_status in {"ok", "missing"},
+            "success": edit_status in {"ok", "unchanged", "missing"},
         })
 
     event_url = await _bot_url(bot, f"event_{evening_id}")
@@ -353,8 +353,9 @@ async def _sync_evening_telegram_locked(bot: Bot, evening_id: str, *, allow_crea
                 event_keyboard,
                 cover,
             )
-            if edit_status == "ok":
-                results.append({"destination_id": destination_id, "action": "edited", "success": True})
+            if edit_status in {"ok", "unchanged"}:
+                action = "edited" if edit_status == "ok" else "unchanged"
+                results.append({"destination_id": destination_id, "action": action, "success": True, "message_id": int(publication["message_id"])})
                 continue
             if edit_status != "missing" or (adoption and destination_id == "club"):
                 results.append({"destination_id": destination_id, "action": "edit_failed", "success": False})
@@ -482,7 +483,7 @@ async def _sync_public_router_locked(bot: Bot) -> dict:
     message_id = public_destination.get("router_message_id")
     if message_id:
         edit_status = await _edit_message_status(bot, chat_id, int(message_id), text, keyboard)
-        if edit_status == "ok":
+        if edit_status in {"ok", "unchanged"}:
             return {
                 "success": not cleanup_failed,
                 "action": "edited",

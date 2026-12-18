@@ -5,6 +5,9 @@ import { getPlayerSessionId, type AuthenticatedRequest } from '../auth.ts';
 import { PRIMARY_ORGANIZER_PLAYER_ID } from '../../db/ensureOrganizerPlayerAccessSchema.ts';
 import { publishCustomEvent } from '../services/customEventPublishingService.ts';
 
+import { readEventProgram, type ProgramActivity, type ProgramRole } from '../../shared/newYearProgram.ts';
+import { loadSantaForOrganizer } from '../services/secretSantaService.ts';
+
 const router = Router();
 const bool = (value: unknown) => value === true || value === 1 || value === '1';
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
@@ -66,6 +69,115 @@ function normalizedInput(body: any, current?: any) {
     vk: body.announce_vk === undefined ? Number(current?.announce_vk ?? 0) : Number(bool(body.announce_vk)),
     botDm: body.announce_bot_dm === undefined ? Number(current?.announce_bot_dm ?? 0) : Number(bool(body.announce_bot_dm)) };
 }
+
+const programError = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+const programLimit = (value: unknown) => {
+  if (value === null || value === undefined || value === '') return null;
+  if (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 1000) throw programError('Укажите лимит от 1 до 1000 или оставьте поле пустым');
+  return Number(value);
+};
+function parseProgram(value: unknown): ProgramActivity[] {
+  if (!Array.isArray(value) || value.length > 30) throw programError('В программе может быть до 30 активностей');
+  const ids = new Set<string>();
+  let santa = false;
+  return value.map((item) => {
+    const id = clean(item?.id, 80), name = clean(item?.name, 120);
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || ids.has(id) || !name) throw programError('У каждой активности должно быть название и отдельный идентификатор');
+    ids.add(id);
+    const description = clean(item.description, 2000);
+    if (item.link === 'santa') {
+      if (santa) throw programError('Тайный Санта может быть в программе только один раз');
+      santa = true;
+      return {id, name, description, playerLimit: null, spectatorLimit: null, link: 'santa'};
+    }
+    if (item.link === 'shmurdik') return {id,name,description,playerLimit:null,spectatorLimit:null,link:'shmurdik'};
+    return {id, name, description, playerLimit: programLimit(item.playerLimit), spectatorLimit: programLimit(item.spectatorLimit)};
+  });
+}
+const activityChoices = (db: AuthenticatedRequest['db'], id: string) => db.all<{
+  activity_id: string; player_id: string; nickname: string; role: ProgramRole;
+}>(`SELECT c.activity_id,c.player_id,c.role,p.nickname FROM custom_event_activity_choices c
+  JOIN custom_event_registrations r ON r.event_id=c.event_id AND r.player_id=c.player_id AND r.status='registered'
+  JOIN players p ON p.id=c.player_id WHERE c.event_id=? ORDER BY p.nickname COLLATE NOCASE`, [id]);
+
+router.get('/community-feature', async (req: AuthenticatedRequest, res) => {
+  const playerId = getPlayerSessionId(req);
+  if (!playerId) return res.status(401).json({error: 'Нужно войти как игрок'});
+  const player = await req.db.get('SELECT club_stage FROM players WHERE id=?', [playerId]);
+  const rows = await req.db.all<{id: string; title: string; organizer_player_id: string; visibility: string}>(
+    "SELECT id,title,organizer_player_id,visibility FROM custom_events WHERE status='published' AND program_json IS NOT NULL AND ends_at > ? ORDER BY starts_at LIMIT 10",
+    [new Date().toISOString()]);
+  for (const event of rows) {
+    const invited = event.visibility === 'invite' && Boolean(await req.db.get('SELECT 1 FROM custom_event_invitations WHERE event_id=? AND player_id=?', [event.id, playerId]));
+    if (canSee(event, player, invited, playerId)) return res.json({id: event.id, title: event.title});
+  }
+  return res.json(null);
+});
+
+router.get('/:id/program/manage', async (req: AuthenticatedRequest, res) => {
+  const access = await manager(req), current = await eventWithCounts(req.db, String(req.params.id));
+  if (!access || !current || (!access.root && current.organizer_player_id !== access.playerId)) return res.status(403).json({error:'Можно смотреть только свои ивенты'});
+  const program = readEventProgram(current.program_json);
+  const eventRoster = await req.db.all<{id: string; nickname: string; guest_count: number}>(`SELECT p.id,p.nickname,r.guest_count
+    FROM custom_event_registrations r JOIN players p ON p.id=r.player_id WHERE r.event_id=? AND r.status='registered' ORDER BY p.nickname COLLATE NOCASE`, [current.id]);
+  // Santa pair assignments are private; this only compares existing membership with people actually registered for this event.
+  const santa = access.root && program.some((item) => item.link === 'santa') ? (await loadSantaForOrganizer(req.db)).event : null;
+  const santaIds = new Set(santa?.participants.map((person) => person.id));
+  return res.json({program, eventRoster, choices: await activityChoices(req.db, current.id),
+    santa: santa ? {participants: santa.participants.map(({id,nickname}) => ({id,nickname})), notParticipating: eventRoster.filter((person) => !santaIds.has(person.id))} : null});
+});
+
+router.put('/:id/program', async (req: AuthenticatedRequest, res) => {
+  try {
+    const access = await manager(req);
+    return await req.db.transaction(async (tx) => {
+      const current = await eventWithCounts(tx, String(req.params.id));
+      if (!access || !current || (!access.root && current.organizer_player_id !== access.playerId)) return res.status(403).json({error:'Можно менять только свои ивенты'});
+      const program = parseProgram(req.body?.program);
+      const choices = await activityChoices(tx, current.id);
+      for (const choice of choices) {
+        const activity = program.find((item) => item.id === choice.activity_id);
+        const limit = choice.role === 'player' ? activity?.playerLimit : activity?.spectatorLimit;
+        if (!limit || choices.filter((other) => other.activity_id === choice.activity_id && other.role === choice.role).length > limit) {
+          throw programError('Нельзя удалить активность или уменьшить лимит ниже числа записавшихся', 409);
+        }
+      }
+      await tx.run('UPDATE custom_events SET program_json=?,updated_at=? WHERE id=?', [program.length ? JSON.stringify(program) : null,new Date().toISOString(),current.id]);
+      return res.json({program});
+    });
+  } catch (error: any) { return res.status(Number(error.statusCode || 500)).json({error:error.message}); }
+});
+
+router.put('/:id/program/:activityId/choice', async (req: AuthenticatedRequest, res) => {
+  try {
+    const playerId = getPlayerSessionId(req);
+    if (!playerId) return res.status(401).json({error:'Нужно войти как игрок'});
+    const role: unknown = req.body?.role;
+    if (role !== null && role !== 'player' && role !== 'spectator') return res.status(400).json({error:'Выберите игрока или зрителя'});
+    return await req.db.transaction(async (tx) => {
+      const current = await eventWithCounts(tx, String(req.params.id));
+      if (!current || current.status !== 'published' || !(await tx.get("SELECT 1 FROM custom_event_registrations WHERE event_id=? AND player_id=? AND status='registered'", [current.id, playerId]))) {
+        throw programError('Сначала запишитесь на событие', 403);
+      }
+      const player = await tx.get('SELECT club_stage FROM players WHERE id=?', [playerId]);
+      const invited = current.visibility === 'invite' && Boolean(await tx.get('SELECT 1 FROM custom_event_invitations WHERE event_id=? AND player_id=?', [current.id,playerId]));
+      if (!canSee(current, player, invited, playerId)) throw programError('Событие недоступно', 403);
+      const activity = readEventProgram(current.program_json).find((item) => item.id === String(req.params.activityId));
+      if (!activity || activity.link) throw programError('Активность не найдена', 404);
+      if (role === null) {
+        await tx.run('DELETE FROM custom_event_activity_choices WHERE event_id=? AND activity_id=? AND player_id=?', [current.id, activity.id, playerId]);
+        return res.json({ok:true});
+      }
+      if (!current.registration_open || Date.now() >= new Date(current.starts_at).getTime() || (current.signup_deadline && Date.now() >= new Date(current.signup_deadline).getTime())) throw programError('Запись закрыта', 409);
+      const limit = role === 'player' ? activity.playerLimit : activity.spectatorLimit;
+      const used = await tx.get<{count: number}>('SELECT COUNT(*) AS count FROM custom_event_activity_choices WHERE event_id=? AND activity_id=? AND role=? AND player_id<>?', [current.id, activity.id,role,playerId]);
+      if (!limit || (used?.count ?? 0) >= limit) throw programError('Свободных мест уже нет', 409);
+      await tx.run(`INSERT INTO custom_event_activity_choices(event_id,activity_id,player_id,role) VALUES (?,?,?,?)
+        ON CONFLICT(event_id,activity_id,player_id) DO UPDATE SET role=excluded.role`, [current.id,activity.id,playerId,role]);
+      return res.json({ok:true});
+    });
+  } catch (error: any) { return res.status(Number(error.statusCode || 500)).json({error:error.message}); }
+});
 
 router.get('/manage', async (req: AuthenticatedRequest, res) => {
   const access = await manager(req);
@@ -164,36 +276,46 @@ router.get('/:id', async (req: AuthenticatedRequest, res) => {
   const invited = Boolean(await req.db.get('SELECT 1 FROM custom_event_invitations WHERE event_id=? AND player_id=?', [event.id,playerId]));
   if (!canSee(event, player, invited, playerId)) return res.status(404).json({ error: 'Событие не найдено' });
   const mine = await req.db.get<any>('SELECT status,guest_count FROM custom_event_registrations WHERE event_id=? AND player_id=?', [event.id,playerId]);
-  return res.json({ ...event, registration_status: mine?.status === 'registered' ? 'registered' : null, guest_count: mine?.status === 'registered' ? Number(mine.guest_count || 0) : 0 });
+  const {program_json, ...publicEvent} = event;
+  const choices = program_json ? await activityChoices(req.db, event.id) : [];
+  const program = readEventProgram(program_json).map((activity) => ({...activity, playerCount: choices.filter((c) => c.activity_id === activity.id && c.role === 'player').length,
+    spectatorCount: choices.filter((c) => c.activity_id === activity.id && c.role === 'spectator').length,
+    myRole: choices.find((c) => c.activity_id === activity.id && c.player_id === playerId)?.role ?? null}));
+  return res.json({ ...publicEvent, program: program_json ? program : null, registration_status: mine?.status === 'registered' ? 'registered' : null, guest_count: mine?.status === 'registered' ? Number(mine.guest_count || 0) : 0 });
 });
 
 router.post('/:id/register', async (req: AuthenticatedRequest, res) => {
   try {
     const playerId = getPlayerSessionId(req);
     if (!playerId) return res.status(401).json({ error: 'Нужно войти как игрок' });
-    const event = await eventWithCounts(req.db, String(req.params.id));
-    if (!event || event.status !== 'published') return res.status(404).json({ error: 'Событие не найдено' });
-    const player = await req.db.get<any>('SELECT club_stage FROM players WHERE id=?', [playerId]);
-    const invited = Boolean(await req.db.get('SELECT 1 FROM custom_event_invitations WHERE event_id=? AND player_id=?', [event.id,playerId]));
-    if (!canSee(event, player, invited, playerId)) return res.status(403).json({ error: 'Событие доступно только приглашённым' });
-    if (!Number(event.registration_open)) return res.status(409).json({ error: 'Запись закрыта' });
-    if (event.signup_deadline && new Date(event.signup_deadline).getTime() < Date.now()) return res.status(409).json({ error: 'Срок записи закончился' });
-    const guests = bool(req.body?.with_guest) ? 1 : 0;
-    if (guests && !Number(event.allow_guest)) return res.status(400).json({ error: 'На это событие нельзя взять гостя' });
-    const previous = await req.db.get<any>('SELECT status,guest_count FROM custom_event_registrations WHERE event_id=? AND player_id=?', [event.id,playerId]);
-    const occupiedWithoutMine = Number(event.participant_count || 0) - (previous?.status === 'registered' ? 1 + Number(previous.guest_count || 0) : 0);
-    if (occupiedWithoutMine + 1 + guests > Number(event.participant_limit)) return res.status(409).json({ error: 'Свободных мест уже нет' });
-    const now = new Date().toISOString();
-    await req.db.run(`INSERT INTO custom_event_registrations(event_id,player_id,guest_count,status,created_at,updated_at) VALUES (?,?,?,'registered',?,?)
-      ON CONFLICT(event_id,player_id) DO UPDATE SET guest_count=excluded.guest_count,status='registered',updated_at=excluded.updated_at`, [event.id,playerId,guests,now,now]);
-    return res.json({ success: true, event: await eventWithCounts(req.db,event.id) });
+    return await req.db.transaction(async (tx) => {
+      const event = await eventWithCounts(tx, String(req.params.id));
+      if (!event || event.status !== 'published') return res.status(404).json({ error: 'Событие не найдено' });
+      const player = await tx.get<any>('SELECT club_stage FROM players WHERE id=?', [playerId]);
+      const invited = Boolean(await tx.get('SELECT 1 FROM custom_event_invitations WHERE event_id=? AND player_id=?', [event.id,playerId]));
+      if (!canSee(event, player, invited, playerId)) return res.status(403).json({ error: 'Событие доступно только приглашённым' });
+      if (!Number(event.registration_open)) return res.status(409).json({ error: 'Запись закрыта' });
+      if (event.signup_deadline && new Date(event.signup_deadline).getTime() < Date.now()) return res.status(409).json({ error: 'Срок записи закончился' });
+      const guests = bool(req.body?.with_guest) ? 1 : 0;
+      if (guests && !Number(event.allow_guest)) return res.status(400).json({ error: 'На это событие нельзя взять гостя' });
+      const previous = await tx.get<any>('SELECT status,guest_count FROM custom_event_registrations WHERE event_id=? AND player_id=?', [event.id,playerId]);
+      const occupiedWithoutMine = Number(event.participant_count || 0) - (previous?.status === 'registered' ? 1 + Number(previous.guest_count || 0) : 0);
+      if (occupiedWithoutMine + 1 + guests > Number(event.participant_limit)) return res.status(409).json({ error: 'Свободных мест уже нет' });
+      const now = new Date().toISOString();
+      await tx.run(`INSERT INTO custom_event_registrations(event_id,player_id,guest_count,status,created_at,updated_at) VALUES (?,?,?,'registered',?,?)
+        ON CONFLICT(event_id,player_id) DO UPDATE SET guest_count=excluded.guest_count,status='registered',updated_at=excluded.updated_at`, [event.id,playerId,guests,now,now]);
+      return res.json({ success: true, event: await eventWithCounts(tx,event.id) });
+    });
   } catch (error: any) { return res.status(500).json({ error: error.message || 'Не удалось записаться' }); }
 });
 
 router.delete('/:id/register', async (req: AuthenticatedRequest, res) => {
   const playerId = getPlayerSessionId(req);
   if (!playerId) return res.status(401).json({ error: 'Нужно войти как игрок' });
-  await req.db.run("UPDATE custom_event_registrations SET status='cancelled',updated_at=? WHERE event_id=? AND player_id=?", [new Date().toISOString(),String(req.params.id),playerId]);
+  await req.db.transaction(async (tx) => {
+    await tx.run("UPDATE custom_event_registrations SET status='cancelled',updated_at=? WHERE event_id=? AND player_id=?", [new Date().toISOString(),String(req.params.id),playerId]);
+    await tx.run('DELETE FROM custom_event_activity_choices WHERE event_id=? AND player_id=?', [String(req.params.id),playerId]);
+  });
   return res.json({ success: true });
 });
 

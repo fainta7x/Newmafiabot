@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import {
   SANTA_GIFT_LIMIT_RUB, SANTA_MIN_PARTICIPANTS, SANTA_MONDAY_HOUR_MSK, santaAnnouncementText, santaCircle, santaDayBeforeText, santaMondayText,
-  santaResultText, shmurdyakFor, type SantaEvening, type SantaOrganizerState, type SantaPlayer, type SantaPlayerState, type SantaStatus,
+  santaResultText, santaSignupEnd, shmurdyakFor, type SantaEvening, type SantaOrganizerState, type SantaPlayer, type SantaPlayerState, type SantaStatus,
 } from '../../shared/secretSanta.ts';
 import { getEveningResponse } from '../../lib/eveningResponse.ts';
 import { loadBotBlockedPlayers } from './botBlockedService.ts';
@@ -24,7 +24,7 @@ const MSK_OFFSET_MS = 3 * 3_600_000;
 const PATH = '/player/santa';
 
 type EventRow = {
-  id: string; evening_id: string | null; status: SantaStatus; gift_limit: number; posted: number; created_at: string; drawn_at: string | null;
+  id: string; evening_id: string | null; custom_event_id: string | null; status: SantaStatus; gift_limit: number; posted: number; created_at: string; drawn_at: string | null; signup_through: string | null;
   title: string | null; starts_at: string | null;
 };
 
@@ -36,7 +36,7 @@ export async function ensureSecretSantaSchema(db: DatabaseWrapper) {
       status TEXT NOT NULL DEFAULT 'open',
       gift_limit INTEGER NOT NULL,
       posted INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, drawn_at TEXT, updated_at TEXT NOT NULL
+      created_at TEXT NOT NULL, drawn_at TEXT, updated_at TEXT NOT NULL, signup_through TEXT, custom_event_id TEXT REFERENCES custom_events(id) ON DELETE SET NULL
     );
     CREATE TABLE IF NOT EXISTS santa_members (
       event_id TEXT NOT NULL REFERENCES santa_events(id),
@@ -52,16 +52,30 @@ export async function ensureSecretSantaSchema(db: DatabaseWrapper) {
       PRIMARY KEY(event_id, giver_id)
     );
   `);
+  const columns = await db.all<{name: string}>('PRAGMA table_info(santa_events)');
+  for (const [name, ddl] of [['signup_through','TEXT'], ['custom_event_id','TEXT REFERENCES custom_events(id) ON DELETE SET NULL']] as const) {
+    if (columns.some((column) => column.name === name)) continue;
+    try { await db.exec(`ALTER TABLE santa_events ADD COLUMN ${name} ${ddl}`); }
+    catch (error) {
+      if (!(await db.all<{name: string}>('PRAGMA table_info(santa_events)')).some((column) => column.name === name)) throw error;
+    }
+  }
 }
 
-const eveningOf = (row: EventRow): SantaEvening | null => (row.evening_id && row.starts_at
-  ? { id: String(row.evening_id), title: String(row.title || 'Игровой вечер'), starts_at: String(row.starts_at) } : null);
+function signupOpen(row: EventRow, now: Date) {
+  const end = row.signup_through ? santaSignupEnd(row.signup_through) : null;
+  return row.status === 'open' && (!end || now.getTime() < new Date(end).getTime());
+}
+
+const eveningOf = (row: EventRow): SantaEvening | null => (row.starts_at && (row.custom_event_id || row.evening_id)
+  ? { id: String(row.custom_event_id ?? row.evening_id), ...(row.custom_event_id ? { kind: 'custom' as const } : {}), title: String(row.title || 'Игровой вечер'), starts_at: String(row.starts_at) } : null);
 
 /** The current event: the newest one not cancelled, until a day after its exchange evening. */
 async function currentEvent(db: DatabaseWrapper, now: Date): Promise<EventRow | null> {
   await ensureSecretSantaSchema(db);
   const row = await db.get<EventRow>(`
-    SELECT s.*, e.title, e.starts_at FROM santa_events s LEFT JOIN game_evenings e ON e.id = s.evening_id
+    SELECT s.*, COALESCE(c.title,e.title) AS title, COALESCE(c.starts_at,e.starts_at) AS starts_at
+    FROM santa_events s LEFT JOIN game_evenings e ON e.id = s.evening_id LEFT JOIN custom_events c ON c.id=s.custom_event_id
      WHERE s.status != 'cancelled' ORDER BY s.created_at DESC LIMIT 1`);
   if (!row) return null;
   if (row.starts_at && new Date(row.starts_at).getTime() + VISIBLE_AFTER_EVENING_MS < now.getTime()) return null;
@@ -74,7 +88,15 @@ const participantsOf = (db: DatabaseWrapper, eventId: string) => db.all<{ id: st
 const player = (row: { id: unknown; nickname: unknown }): SantaPlayer => ({ id: String(row.id), nickname: String(row.nickname) });
 
 /** «Шмурдяки»: who answered «Иду» or «Опоздаю» to the exchange evening and is not in Santa (owner: «кто Иду»). */
-async function shmurdyakPool(db: DatabaseWrapper, eventId: string, eveningId: string): Promise<SantaPlayer[]> {
+async function shmurdyakPool(db: DatabaseWrapper, eventId: string, evening: SantaEvening): Promise<SantaPlayer[]> {
+  const eveningId = evening.id;
+  if (evening.kind === 'custom') {
+    const rows = await db.all<{id: string; nickname: string}>(`SELECT p.id,p.nickname FROM custom_event_registrations r JOIN players p ON p.id=r.player_id
+      JOIN custom_events e ON e.id=r.event_id AND e.status='published'
+      WHERE r.event_id=? AND r.status='registered' AND NOT EXISTS (SELECT 1 FROM santa_members sm WHERE sm.event_id=? AND sm.player_id=p.id)
+      ORDER BY p.nickname COLLATE NOCASE`, [evening.id,eventId]);
+    return rows.map(player);
+  }
   const rows = await db.all<any>(`
     SELECT ep.*, p.nickname FROM evening_participants ep JOIN players p ON p.id = ep.player_id
      WHERE ep.evening_id = ? AND ep.player_id NOT IN (SELECT player_id FROM santa_members WHERE event_id = ?)
@@ -95,6 +117,7 @@ export async function loadSantaForPlayer(db: DatabaseWrapper, playerId: string, 
   return {
     event: {
       id: row.id, status: row.status, evening: eveningOf(row), gift_limit: Number(row.gift_limit), drawn_at: row.drawn_at,
+      signup_through: row.signup_through, signup_open: signupOpen(row, now),
       participants: participants.map(player),
       joined: participants.some((item) => String(item.id) === playerId),
       recipient: pair ? player({ id: pair.r_id, nickname: pair.r_nick }) : null,
@@ -106,19 +129,20 @@ export async function loadSantaForPlayer(db: DatabaseWrapper, playerId: string, 
 export async function loadSantaForOrganizer(db: DatabaseWrapper, now = new Date()): Promise<SantaOrganizerState> {
   const row = await currentEvent(db, now);
   if (!row) return { event: null };
+  const exchangeEvening = eveningOf(row);
   const [participants, blocked, messages, pool] = await Promise.all([
     participantsOf(db, row.id),
     loadBotBlockedPlayers(db).catch(() => new Map<string, string>()),
     row.status === 'drawn'
       ? db.all<{ player_id: string; status: string }>(`SELECT player_id, status FROM personal_notification_deliveries WHERE notification_key LIKE ?`, [`santa:${row.id}:result:%`]).catch(() => [])
       : Promise.resolve([] as Array<{ player_id: string; status: string }>),
-    row.evening_id && row.status === 'open' ? shmurdyakPool(db, row.id, row.evening_id) : Promise.resolve([] as SantaPlayer[]),
+    exchangeEvening && row.status === 'open' ? shmurdyakPool(db, row.id, exchangeEvening) : Promise.resolve([] as SantaPlayer[]),
   ]);
   const messageOf = new Map(messages.map((item) => [String(item.player_id), item.status]));
   return {
     event: {
       id: row.id, status: row.status, evening: eveningOf(row), gift_limit: Number(row.gift_limit), created_at: row.created_at, drawn_at: row.drawn_at,
-      posted: Boolean(row.posted), shmurdyak_pool: pool,
+      posted: Boolean(row.posted), signup_through: row.signup_through, signup_open: signupOpen(row, now), shmurdyak_pool: pool,
       participants: participants.map((item) => {
         const status = messageOf.get(String(item.id));
         return {
@@ -133,7 +157,8 @@ export async function loadSantaForOrganizer(db: DatabaseWrapper, now = new Date(
 /** Upcoming evenings the organizer can bind for the exchange. */
 export async function santaEveningChoices(db: DatabaseWrapper, now = new Date()): Promise<SantaEvening[]> {
   const rows = await db.all<SantaEvening>(`SELECT id, title, starts_at FROM game_evenings WHERE status NOT IN ('cancelled','completed') AND settled_at IS NULL AND starts_at >= ? ORDER BY starts_at ASC LIMIT 30`, [now.toISOString()]);
-  return rows.map((row) => ({ id: String(row.id), title: String(row.title || 'Игровой вечер'), starts_at: String(row.starts_at) }));
+  const corporate = await db.all<SantaEvening>("SELECT id,title,starts_at FROM custom_events WHERE status='published' AND program_json IS NOT NULL AND starts_at >= ? ORDER BY starts_at LIMIT 30", [now.toISOString()]);
+  return [...rows, ...corporate.map((row) => ({...row,kind:'custom' as const}))].sort((a,b) => a.starts_at.localeCompare(b.starts_at));
 }
 
 /** The organizer opens the registration, without an evening; the «Новости» post goes out with the next minute scan. */
@@ -145,14 +170,24 @@ export async function createSantaEvent(db: DatabaseWrapper, now = new Date()) {
 }
 
 /** In the event's settings the organizer binds (or changes, before the draw) the exchange evening. */
-export async function bindSantaEvening(db: DatabaseWrapper, eventId: string, input: { evening_id?: unknown }, now = new Date()) {
+export async function bindSantaEvening(db: DatabaseWrapper, eventId: string, input: { evening_id?: unknown; kind?: unknown }, now = new Date()) {
   const row = await currentEvent(db, now);
   if (!row || row.id !== eventId) throw new SantaError(404, 'Тайный Санта не найден');
   if (row.status !== 'open') throw new SantaError(409, 'После жеребьёвки вечер не меняется');
   const eveningId = typeof input.evening_id === 'string' ? input.evening_id : '';
-  const evening = (await santaEveningChoices(db, now)).find((item) => item.id === eveningId);
+  const evening = (await santaEveningChoices(db, now)).find((item) => item.id === eveningId && (item.kind ?? 'evening') === (input.kind ?? 'evening'));
   if (!evening) throw new SantaError(400, 'Выберите будущий вечер, на котором будет обмен подарками');
-  await db.run('UPDATE santa_events SET evening_id = ?, updated_at = ? WHERE id = ?', [evening.id, now.toISOString(), row.id]);
+  await db.run('UPDATE santa_events SET evening_id = ?, custom_event_id = ?, updated_at = ? WHERE id = ?', [evening.kind === 'custom' ? null : evening.id, evening.kind === 'custom' ? evening.id : null, now.toISOString(), row.id]);
+  return loadSantaForOrganizer(db, now);
+}
+
+export async function setSantaSignupThrough(db: DatabaseWrapper, eventId: string, input: { signup_through?: unknown }, now = new Date()) {
+  const row = await currentEvent(db, now);
+  if (!row || row.id !== eventId) throw new SantaError(404, 'Тайный Санта не найден');
+  if (row.status !== 'open') throw new SantaError(409, 'После жеребьёвки срок записи не меняется');
+  const date = input.signup_through === null ? null : typeof input.signup_through === 'string' ? input.signup_through : '';
+  if (date !== null && !santaSignupEnd(date)) throw new SantaError(400, 'Укажите последний день записи');
+  await db.run('UPDATE santa_events SET signup_through = ?, updated_at = ? WHERE id = ?', [date, now.toISOString(), eventId]);
   return loadSantaForOrganizer(db, now);
 }
 
@@ -167,11 +202,14 @@ export async function cancelSantaEvent(db: DatabaseWrapper, eventId: string, now
 
 /** The player confirms himself (owner, 2026-11-17): the promise to bring a gift must be ticked. */
 export async function joinSanta(db: DatabaseWrapper, playerId: string, input: { confirm?: unknown }, now = new Date()) {
-  const row = await currentEvent(db, now);
-  if (!row) throw new SantaError(404, 'Сейчас Тайного Санты нет');
-  if (row.status !== 'open') throw new SantaError(409, 'Запись закрыта: жеребьёвка уже проведена');
-  if (input.confirm !== true) throw new SantaError(400, 'Подтвердите, что подготовите подарок и придёте на вечер обмена');
-  await db.run('INSERT OR IGNORE INTO santa_members (event_id, player_id, joined_at) VALUES (?,?,?)', [row.id, playerId, now.toISOString()]);
+  await db.transaction(async (tx) => {
+    const row = await currentEvent(tx, now);
+    if (!row) throw new SantaError(404, 'Сейчас Тайного Санты нет');
+    if (row.status !== 'open') throw new SantaError(409, 'Запись закрыта: жеребьёвка уже проведена');
+    if (!signupOpen(row, now)) throw new SantaError(409, 'Запись закрыта: срок участия закончился');
+    if (input.confirm !== true) throw new SantaError(400, 'Подтвердите, что подготовите подарок и придёте на вечер обмена');
+    await tx.run('INSERT OR IGNORE INTO santa_members (event_id, player_id, joined_at) VALUES (?,?,?)', [row.id, playerId, now.toISOString()]);
+  });
   return loadSantaForPlayer(db, playerId, now);
 }
 
@@ -210,10 +248,14 @@ export async function drawSanta(db: DatabaseWrapper, eventId: string, now = new 
     const row = await currentEvent(tx, now);
     if (!row || row.id !== eventId) throw new SantaError(404, 'Тайный Санта не найден');
     if (row.status !== 'open') throw new SantaError(409, 'Жеребьёвка уже проведена');
-    if (!row.evening_id) throw new SantaError(400, 'Сначала привяжите вечер обмена подарками');
+    const exchangeEvening = eveningOf(row);
+    if (!exchangeEvening) throw new SantaError(400, 'Сначала привяжите вечер обмена подарками');
+    if (exchangeEvening.kind === 'custom' && !(await tx.get("SELECT 1 FROM custom_events WHERE id=? AND status='published'", [exchangeEvening.id]))) {
+      throw new SantaError(409, 'Событие обмена больше не опубликовано');
+    }
     const ids = (await participantsOf(tx, row.id)).map((item) => String(item.id));
     if (ids.length < SANTA_MIN_PARTICIPANTS) throw new SantaError(400, `Для жеребьёвки нужно хотя бы ${SANTA_MIN_PARTICIPANTS} участника`);
-    const shmurdyak = shmurdyakFor(ids, (await shmurdyakPool(tx, row.id, row.evening_id)).map((item) => item.id), random);
+    const shmurdyak = shmurdyakFor(ids, (await shmurdyakPool(tx, row.id, exchangeEvening)).map((item) => item.id), random);
     for (const pair of santaCircle(ids, random)) {
       await tx.run('INSERT INTO santa_pairs (event_id, giver_id, receiver_id, shmurdyak_id) VALUES (?,?,?,?)', [row.id, pair.giver, pair.receiver, shmurdyak.get(pair.giver) ?? null]);
     }

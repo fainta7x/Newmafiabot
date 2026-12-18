@@ -108,7 +108,7 @@ export default function PlayerCabinetShell({ data, canOpenAdmin = false, canOpen
       ) : isPlayerEveningSection(section) ? (
         <PlayerEveningsHub data={currentData} section={section as PlayerEveningsSection} target={target} onOpen={(next, target) => open(next, target || null)} onOpenPoker={(tableId) => open('poker', tableId || null)} />
       ) : isPlayerCommunitySection(section) ? (
-        <PlayerCommunityHub onOpenDailyWord={() => open('dailyword')} onOpenSudoku={() => open('sudoku')} onOpenTelephone={() => open('telephone')} onOpenSanta={() => open('santa')} data={currentData} section={section as CommunitySection} target={target} onOpen={open} onOpenPoker={() => open('poker')} onOpenClocktower={() => open('clocktower')} onOpenProfileElo={() => open('profile', 'tab:elo')} onOpenMyConnections={() => open('profile','tab:connections')} />
+        <PlayerCommunityHub onOpenEvent={(eventId) => open('events',eventId)} onOpenDailyWord={() => open('dailyword')} onOpenSudoku={() => open('sudoku')} onOpenTelephone={() => open('telephone')} onOpenSanta={() => open('santa')} data={currentData} section={section as CommunitySection} target={target} onOpen={open} onOpenPoker={() => open('poker')} onOpenClocktower={() => open('clocktower')} onOpenProfileElo={() => open('profile', 'tab:elo')} onOpenMyConnections={() => open('profile','tab:connections')} />
       ) : section === 'wallet' ? (
         <PlayerWalletHub data={currentData} target={target} onOpen={(view) => open('wallet', view)} tokenBalance={tokenBalance} onBalanceChange={setTokenBalance} />
       ) : section === 'profile' ? (

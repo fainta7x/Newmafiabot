@@ -19,6 +19,8 @@ export const PAGES = [
   // An organizer with «Ведение» and a five-digit balance: «2LA Noire» broke into letters (owner, 2026-11-18).
   ['cabinet-home-busy-topbar', cabinet('/player', '&tokens=26280')],
   ['cabinet-home-live', '/e2e/player-cabinet.html?scenario=live'],
+  ['corporate-program-player', '/e2e/corporate-program.html'],
+  ['corporate-program-crm', '/e2e/corporate-program.html?mode=crm'],
   ['cabinet-events', cabinet('/player/events')],
   ['cabinet-evening', cabinet('/player/events/preview-evening', '&booking=novice')],
   ['cabinet-games', cabinet('/player/games')],
@@ -60,6 +62,7 @@ export const PAGES = [
   ['organizer-crm-active', '/e2e/organizer-crm.html?scenario=active'],
   ['crm-overview', '/e2e/crm-overview.html'],
   ['crm-evenings', '/e2e/crm-evenings.html'],
+  ['crm-telegram-adoption', '/e2e/crm-evenings.html?scenario=telegram-adoption'],
   ['crm-evening-roster', '/e2e/crm-evening-roster.html'],
   ['crm-closeout', '/e2e/crm-closeout.html'],
   ['crm-players', '/e2e/crm-players.html'],
@@ -103,8 +106,64 @@ for (const [width, height, wideFont] of VIEWPORTS) {
         };
         await page.goto(url);
         await page.waitForLoadState('networkidle').catch(() => {});
+        if (name === 'corporate-program-player') {
+          await expect(page.getByRole('region', { name: 'Программа', exact: true }).getByRole('heading', { level: 3 })).toHaveCount(9);
+          await expect(page.getByRole('button', { name: 'Игрок · 2/8 ✓' })).toBeVisible();
+          await expect(page.getByRole('region', { name: 'Обмен подарками' }).getByRole('link', { name: /Тайного Санту/ })).toHaveAttribute('href', '/player/santa');
+        }
+        if (name === 'corporate-program-crm') {
+          await page.getByText('Программа и участники', { exact: true }).click();
+          await expect(page.getByLabel('Название', { exact: true })).toHaveCount(11);
+          await expect(page.getByText('Зрители: Борис с длинным ником', { exact: true })).toBeVisible();
+          await expect(page.getByText(/Записаны на событие, но не участвуют/)).toContainText('Борис с длинным ником');
+        }
         await check(name);
         await page.screenshot({ path: info.outputPath(`${name}.png`) });
+        if (name === 'crm-telegram-adoption') {
+          const messageUrl = 'https://t.me/c/1234567890/23456/345678';
+          await page.getByText('Обновить существующий пост', { exact: true }).click();
+          const input = page.getByLabel('Ссылка на сообщение в теме записи');
+          await input.fill(messageUrl);
+          await expect(input).toHaveValue(messageUrl);
+          await page.getByRole('checkbox', { name: 'Вернуть пропавшую первую игру' }).check();
+          const submit = page.getByRole('button', { name: 'Проверить и обновить', exact: true });
+          await expect(submit).toBeDisabled();
+          await page.getByLabel('Время первой игры по Москве').fill('20:00');
+          await expect(submit).toBeEnabled();
+          await check(`${name} › форма со ссылкой и временем`);
+          await page.screenshot({ path: info.outputPath(`${name}-form.png`) });
+
+          await submit.click();
+          const confirmation = page.getByRole('alertdialog', { name: 'Обновить этот пост в Telegram?' });
+          await expect(confirmation).toBeVisible();
+          await expect(confirmation).toContainText(messageUrl);
+          await expect(confirmation).toContainText('Вернётся первая игра в 20:00');
+          // Inline URLs are unbroken text; also check every wrapped URL rect against its actual text box.
+          const visibleMessageUrl = await confirmation.getByText(/Проверь, что ссылка ведёт/).evaluate((paragraph, url) => {
+            const node = paragraph.firstChild;
+            if (!(node instanceof Text)) return false;
+            const start = node.data.indexOf(url);
+            if (start < 0) return false;
+            const range = document.createRange();
+            range.setStart(node, start);
+            range.setEnd(node, start + url.length);
+            const bounds = paragraph.getBoundingClientRect();
+            const rects = [...range.getClientRects()];
+            return rects.length > 0 && rects.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+              && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1);
+          }, messageUrl);
+          expect(visibleMessageUrl).toBe(true);
+          await expect(page.locator('body')).not.toHaveAttribute('data-adoption-body', /./);
+          await check(`${name} › подтверждение`);
+          await page.screenshot({ path: info.outputPath(`${name}-confirm.png`) });
+
+          await confirmation.getByRole('button', { name: 'Обновить пост', exact: true }).click();
+          await expect(page.getByText(/Первая игра возвращена на 20:00.*Существующий анонс обновлён/)).toBeVisible();
+          await expect(page.locator('body')).toHaveAttribute('data-adoption-body', JSON.stringify({ message_url: messageUrl, first_game_time: '20:00' }));
+          await expect(page.getByText('#345678', { exact: true })).toBeVisible();
+          await check(`${name} › успех`);
+          await page.screenshot({ path: info.outputPath(`${name}-success.png`) });
+        }
         // Every tab the page shows, one after another (a tab that disappears on the way is skipped).
         const tabs = await page.getByRole('tab').all();
         for (const [index, tab] of tabs.entries()) {

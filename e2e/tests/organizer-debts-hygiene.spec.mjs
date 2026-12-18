@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { auditScreen } from './support/layoutAudit.mjs';
 
-for (const [width, height] of [[360, 640], [390, 844], [1366, 768], [1440, 900]]) {
+for (const [width, height] of [[360, 640], [390, 844], [1366, 768], [1440, 900], [1920, 1089]]) {
   test(`Today debts panel, agenda legend and club hygiene at ${width}`, async ({ page }) => {
     test.setTimeout(60000);
     await page.setViewportSize({ width, height });
@@ -17,6 +17,17 @@ for (const [width, height] of [[360, 640], [390, 844], [1366, 768], [1440, 900]]
     await expect(panel).toContainText('Оплачено всё');
     await panel.scrollIntoViewIfNeeded();
     await check('debts-panel');
+    await panel.getByRole('button', { name: 'Перец', exact: true }).click();
+    await expect(panel).toContainText('продление');
+    await expect(panel.getByRole('button', { name: 'Подарить вечер', exact: true })).toHaveCount(2);
+    await check('debts-expanded');
+    await panel.getByRole('button', { name: 'Подарить вечер', exact: true }).first().click();
+    const gift = page.getByRole('alertdialog');
+    await expect(gift).toContainText('Подарить вечер?');
+    await expect(gift).toContainText('23 октября');
+    await check('debts-gift-confirmation');
+    await gift.getByRole('button', { name: 'Отмена', exact: true }).click();
+    await expect(gift).toHaveCount(0);
     // «Дела»: the legend explains the buttons, no duplicate «Все дела» when nothing is hidden.
     await page.goto('/e2e/organizer-crm.html?followups=1&route=/admin/tasks');
     await page.getByTestId('agenda').waitFor();

@@ -12,6 +12,8 @@ REGULATIONS_BUTTON_TEXT = "📋 РЕГЛАМЕНТ"
 STATUS_BUTTON_TEXT = "🩺 Проверить состояние приложения"
 JUDGE_BUTTON_TEXT = "⚖ Судейство"
 MENU_BUTTON_TEXT = "📋 Меню"
+CRM_BUTTON_TEXT = "🛠 Кабинет организатора"
+DEBTS_BUTTON_TEXT = "💳 Долги и оплаты"
 
 
 def player_app_url(path: str = "/player") -> str | None:
@@ -35,12 +37,13 @@ def event_app_path(evening_id: str) -> str:
 
 
 def main_menu_for_user(*, is_admin: bool = False, is_judge: bool = False):
-    """One short row for everyone: the app and the menu card. Access, organizer and judge entries live inside the card
-    (owner, 2026-10-13: the big keyboard covered the card and repeated the same entry three times)."""
+    """Keep the player keyboard compact and expose organizer shortcuts to configured admins."""
     builder = ReplyKeyboardBuilder()
     # A plain text button, not a Mini App one (2026-11-19): Telegram opens a keyboard-button Mini App without the
     # user's data (keyboardButtonSimpleWebView), so the app could not sign the player in and iPhones stayed on the
     # login screen. The bot answers the button with an inline «Открыть» button, which signs in (registration.py).
+    if is_admin:
+        builder.row(KeyboardButton(text=DEBTS_BUTTON_TEXT), KeyboardButton(text=CRM_BUTTON_TEXT))
     builder.row(
         KeyboardButton(text=APP_BUTTON_TEXT),
         KeyboardButton(text=MENU_BUTTON_TEXT),
@@ -82,6 +85,18 @@ def direct_app_url() -> str | None:
     if not base:
         return None
     return base[:-len("/player")] if base.endswith("/player") else base
+
+
+def organizer_inline_keyboard(*, debts: bool = False) -> InlineKeyboardMarkup | None:
+    root = direct_app_url()
+    if not root:
+        return None
+    url = f"{root}/admin?section=debts" if debts else f"{root}/admin"
+    label = DEBTS_BUTTON_TEXT if debts else CRM_BUTTON_TEXT
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, web_app=WebAppInfo(url=url))],
+        [InlineKeyboardButton(text=BROWSER_BUTTON_TEXT, url=url)],
+    ])
 
 
 def browser_player_url() -> str | None:

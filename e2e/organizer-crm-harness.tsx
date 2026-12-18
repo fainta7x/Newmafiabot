@@ -33,8 +33,8 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
   if (url.pathname === '/api/crm/command-center') return json(commandCenter);
   if (url.pathname === '/api/crm/agenda') return json({ items: new URLSearchParams(location.search).has('followups')?followupItems:[], counts: new URLSearchParams(location.search).has('followups')?{now:1,week:1,later:0}:{now:0,week:0,later:0}, total: new URLSearchParams(location.search).has('followups')?2:0, snoozed: 0, groups: { now: 'Сейчас', week: 'На неделе', later: 'Позже' } });
   if (url.pathname === '/api/crm/debts') return json({ debtors: new URLSearchParams(location.search).has('debts') ? [
-    { player_id: 'perets', nickname: 'Перец', owed: 800, evenings: [{ evening_id: 'e2', title: 'Игровой вечер — 23 октября', starts_at: '2026-10-23T17:00:00Z', owed: 400 }, { evening_id: 'e1', title: 'Игровой вечер — 16 октября', starts_at: '2026-10-16T17:00:00Z', owed: 400 }] },
-    { player_id: 'kvant', nickname: 'Квант', owed: 300, evenings: [{ evening_id: 'e2', title: 'Игровой вечер — 23 октября', starts_at: '2026-10-23T17:00:00Z', owed: 300 }] },
+    { player_id: 'perets', nickname: 'Перец', owed: 800, evenings: [{ evening_id: 'e2', participant_id: 'perets-e2', format: 'CASUAL', title: 'Игровой вечер — 23 октября', starts_at: '2026-10-23T17:00:00Z', amount_due: 500, amount_paid: 100, extension_due: 100, owed: 400 }, { evening_id: 'e1', participant_id: 'perets-e1', format: 'CASUAL', title: 'Игровой вечер — 16 октября', starts_at: '2026-10-16T17:00:00Z', amount_due: 400, amount_paid: 0, extension_due: 0, owed: 400 }] },
+    { player_id: 'kvant', nickname: 'Квант', owed: 300, evenings: [{ evening_id: 'e2', participant_id: 'kvant-e2', format: 'CASUAL', title: 'Игровой вечер — 23 октября', starts_at: '2026-10-23T17:00:00Z', amount_due: 400, amount_paid: 100, extension_due: 0, owed: 300 }] },
   ] : [], total: 1100 });
   if (url.pathname === '/api/crm/hygiene') {
     const person = (id: string, nickname: string) => ({ player_id: id, nickname, telegram_url: `https://t.me/${id}`, vk_url: null });

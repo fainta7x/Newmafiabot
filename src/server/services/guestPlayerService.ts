@@ -93,15 +93,19 @@ async function refreshAnnouncementsAfterGuestChange(db: DatabaseWrapper, evening
   }
 }
 
-export async function listGuestPlaceholdersForEvening(db: DatabaseWrapper, eveningId: string) {
-  await ensureGuestPlayerPlaceholderSchema(db);
-  // Guests saved before «+N» became rows get their rows here, once.
-  const lacking = await db.all<any>(`
-    SELECT h.id FROM guest_player_placeholders h
-     WHERE h.evening_id = ? AND h.replaced_at IS NULL AND h.companion_of IS NULL AND h.plus_count > 0
-       AND h.plus_count > (SELECT COUNT(*) FROM guest_player_placeholders c WHERE c.companion_of = h.id AND c.replaced_at IS NULL)
-  `, [eveningId]);
-  for (const row of lacking) await syncGuestCompanions(db, String(row.id));
+export async function listGuestPlaceholdersForEvening(
+  db: DatabaseWrapper, eveningId: string, options: { readExisting?: boolean } = {},
+) {
+  if (!options.readExisting) {
+    await ensureGuestPlayerPlaceholderSchema(db);
+    // Guests saved before «+N» became rows get their rows here, once.
+    const lacking = await db.all<any>(`
+      SELECT h.id FROM guest_player_placeholders h
+       WHERE h.evening_id = ? AND h.replaced_at IS NULL AND h.companion_of IS NULL AND h.plus_count > 0
+         AND h.plus_count > (SELECT COUNT(*) FROM guest_player_placeholders c WHERE c.companion_of = h.id AND c.replaced_at IS NULL)
+    `, [eveningId]);
+    for (const row of lacking) await syncGuestCompanions(db, String(row.id));
+  }
   const rows = await db.all<any>('SELECT * FROM guest_player_placeholders WHERE evening_id = ? AND replaced_at IS NULL ORDER BY created_at ASC, id ASC', [eveningId]);
   return rows.map(serializeGuestPlaceholder);
 }

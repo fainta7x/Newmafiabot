@@ -363,7 +363,7 @@ def _without_games(participants: list[dict]) -> set[str]:
     }
 
 
-def _response_lines(participants: list[dict], *, names: bool = True) -> list[str]:
+def _response_lines(participants: list[dict], *, names: bool = True, show_empty_responses: bool = False) -> list[str]:
     """Players who answered but picked no games («иду» / «позже» without a plan, «думаю») and who cannot come.
 
     Owner, 2026-09-29: every post shows a summary of all players, those who cannot come by name too."""
@@ -384,7 +384,7 @@ def _response_lines(participants: list[dict], *, names: bool = True) -> list[str
         ("declined", "❌ Не смогут"),
     ):
         people = sorted(groups[status], key=str.casefold)
-        if not people:
+        if not people and not (show_empty_responses and status in {"thinking", "declined"}):
             continue
         shown: list[str] = []
         if names:
@@ -569,7 +569,7 @@ def thematic_event_text(evening: dict, slots: list[dict] | None = None, particip
             *head,
             "\n".join(_slot_load_lines(slot_rows, timezone_name)),
             "\n".join(_arrival_lines(slot_rows, timezone_name, skip, max_players)),
-            "\n".join(_response_lines(people, names=names)),
+            "\n".join(_response_lines(people, names=names, show_empty_responses=club)),
             action,
         ]
         return "\n\n".join(section for section in sections if section)

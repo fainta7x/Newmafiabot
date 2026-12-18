@@ -232,6 +232,21 @@ async def open_player_app_fallback(message: Message):
     await open_player_app(message)
 
 
+@router.message(F.text.in_({bot_menu.CRM_BUTTON_TEXT, bot_menu.DEBTS_BUTTON_TEXT}), F.chat.type == "private")
+async def open_organizer_shortcut(message: Message):
+    if not message.from_user or message.from_user.id not in config.ADMIN_IDS:
+        return
+    debts = message.text == bot_menu.DEBTS_BUTTON_TEXT
+    keyboard = bot_menu.organizer_inline_keyboard(debts=debts)
+    if not keyboard:
+        await message.answer("Адрес приложения пока не настроен.")
+        return
+    await message.answer(
+        "Долги и оплаты за завершённые вечера." if debts else "Кабинет организатора.",
+        reply_markup=keyboard,
+    )
+
+
 @router.message(F.text == bot_menu.CLUB_ACCESS_BUTTON_TEXT, F.chat.type == "private")
 async def club_access_from_menu(message: Message):
     await _handle_club_access(message, await _main_menu(message.from_user.id))

@@ -1,5 +1,6 @@
 import { newYearProgramSeed } from '../shared/newYearProgram.ts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { publishCustomEvent } from '../server/services/customEventPublishingService.ts';
 import request from 'supertest';
 import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
@@ -28,6 +29,32 @@ const eventBody = (visibility='everyone') => ({
 const eventMonth = () => new Date(Date.now() + 86400000).toISOString().slice(0, 7);
 
 describe('custom events', () => {
+  it('sends a separate club event only to the bot info topic and does not duplicate it on retry', async () => {
+    const { db, app } = await setup();
+    const created = await request(app).post('/api/custom-events').set('Cookie',cookie('host'))
+      .send({...eventBody(), announce_club_group:true, announce_telegram_channel:false}).expect(201);
+    const id = created.body.id;
+    await request(app).post(`/api/custom-events/${id}/status`).set('Cookie',cookie('host')).send({status:'published'}).expect(200);
+    await db.run("UPDATE telegram_destinations SET chat_id='-1001234567890',topic_id=5912,active=1 WHERE id='club'");
+    await db.run("UPDATE telegram_destinations SET chat_id='-1001234567890',topic_id=29081,active=1 WHERE id='club_mvp'");
+    const calls: any[] = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      calls.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ok:true,result:{message_id:1234}}), {status:200});
+    };
+    vi.stubEnv('TELEGRAM_BOT_TOKEN','test-token');
+    try {
+      const first = await publishCustomEvent(db,id,{fetchImpl});
+      expect(first.results).toEqual([{channel:'club_group',status:'sent'}]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({chat_id:'-1001234567890',message_thread_id:29081});
+      expect(first.publications).toEqual([expect.objectContaining({channel:'club_group',target_key:'club_mvp',status:'sent'})]);
+      const retry = await publishCustomEvent(db,id,{fetchImpl});
+      expect(retry.results).toEqual([{channel:'club_group',status:'skipped'}]);
+      expect(calls).toHaveLength(1);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('requires the fourth mark and keeps the event outside Mafia tables', async () => {
     const { db, app } = await setup();
     expect((await request(app).post('/api/custom-events').set('Cookie',cookie('member')).send(eventBody())).status).toBe(403);

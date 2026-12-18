@@ -4,8 +4,10 @@ import { serializeEveningParticipant } from './eveningParticipantState.ts';
 import { eveningJudgeId } from './eveningStaffService.ts';
 
 /** The organizer roster: club players plus guests/companions, without migrated legacy duplicates. */
-export async function loadEveningPeople(db: DatabaseWrapper, eveningId: string, includeAssignedJudge = false) {
-  const guests = await listGuestPlaceholdersForEvening(db, eveningId);
+export async function loadEveningPeople(
+  db: DatabaseWrapper, eveningId: string, includeAssignedJudge = false, options: { readExisting?: boolean } = {},
+) {
+  const guests = await listGuestPlaceholdersForEvening(db, eveningId, options);
   const registered = await db.all<any>(`
     SELECT ep.*, p.nickname, p.phone, p.telegram_username, p.lifecycle_status, p.elo
       FROM evening_participants ep JOIN players p ON p.id = ep.player_id

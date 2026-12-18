@@ -21,6 +21,9 @@ async def refresh_crm_group_stats(bot: Bot, evening_id: str) -> bool:
             allow_create=False,
         )
         routed_updated = bool(result.get("success"))
+        if result.get("club_post_only"):
+            # The adopted post has one renderer. The old stats pointer can refer to the same message.
+            return routed_updated
     except Exception as exc:
         print(f"[CRM STATS] Routed publication refresh failed for {evening_id}: {exc}")
 

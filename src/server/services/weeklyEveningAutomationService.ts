@@ -228,15 +228,17 @@ async function acquireRun(
     INSERT INTO club_weekly_automation_runs (
       automation_key, evening_id, kind, status, first_due_at, completed_at,
       last_error, created_at, updated_at
-    ) VALUES (?, ?, 'weekly_announcement', 'running', ?, NULL, NULL, ?, ?)
+    ) SELECT ?, ?, 'weekly_announcement', 'running', ?, NULL, NULL, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM club_telegram_post_adoptions WHERE evening_id = ?)
     ON CONFLICT(automation_key) DO NOTHING
-  `, [key, eveningId, dueAt, nowIso, nowIso]);
+  `, [key, eveningId, dueAt, nowIso, nowIso, eveningId]);
   if (result.changes > 0) return 'new';
   const retried = await db.run(
     `UPDATE club_weekly_automation_runs
         SET status='running', updated_at=?
-      WHERE automation_key=? AND status='error' AND updated_at <= ?`,
-    [nowIso, key, new Date(now.getTime() - RUN_RETRY_AFTER_MS).toISOString()],
+      WHERE automation_key=? AND status='error' AND updated_at <= ?
+        AND NOT EXISTS (SELECT 1 FROM club_telegram_post_adoptions WHERE evening_id = ?)`,
+    [nowIso, key, new Date(now.getTime() - RUN_RETRY_AFTER_MS).toISOString(), eveningId],
   );
   return retried.changes > 0 ? 'retry' : null;
 }

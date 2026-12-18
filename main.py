@@ -28,6 +28,7 @@ from handlers import telegram_admin_tools
 from handlers.crm_evening_announcement import send_crm_evening_announcement, send_crm_evening_reminders
 from handlers.crm_recruitment_publishing import send_crm_evening_recruitment
 from handlers.crm_telegram_publishing import (
+    adopt_existing_club_post,
     sync_evening_telegram,
     sync_public_router,
     test_telegram_destination,
@@ -150,6 +151,25 @@ async def handle_crm_evening_reminder_request(request: web.Request):
     if not evening_id:
         return web.json_response({"error": "evening_id_required"}, status=400)
     return _announcement_result_response(await send_crm_evening_reminders(bot, evening_id))
+
+
+async def handle_crm_club_post_adoption_request(request: web.Request):
+    if not _crm_request_authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    if bot is None:
+        return web.json_response({"error": "bot_not_ready"}, status=503)
+    try:
+        body = await request.json()
+        message_url, actor = body["message_url"], body["actor"]
+        first_game_time = body.get("first_game_time")
+        if not isinstance(message_url, str) or not isinstance(actor, str) or len(message_url) > 160 or len(actor) > 160:
+            raise ValueError("invalid input")
+        if first_game_time is not None and (not isinstance(first_game_time, str) or len(first_game_time) != 5):
+            raise ValueError("invalid first game time")
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "Некорректная ссылка на сообщение."}, status=400)
+    result = await adopt_existing_club_post(bot, request.match_info["evening_id"], message_url, actor, first_game_time)
+    return web.json_response(result, status=200 if result.get("success") else result.get("status", 502))
 
 
 async def handle_crm_telegram_sync_request(request: web.Request):
@@ -331,6 +351,7 @@ async def start_webhook():
     app.router.add_post("/crm/evenings/{evening_id}/announce", handle_crm_evening_announcement_request)
     app.router.add_post("/crm/evenings/{evening_id}/announce-group", handle_crm_group_announcement_request)
     app.router.add_post("/crm/evenings/{evening_id}/remind-unanswered", handle_crm_evening_reminder_request)
+    app.router.add_post("/crm/evenings/{evening_id}/adopt-club-post", handle_crm_club_post_adoption_request)
     app.router.add_post("/crm/evenings/{evening_id}/sync-telegram", handle_crm_telegram_sync_request)
     app.router.add_post("/crm/tournaments/{tournament_id}/sync-telegram", handle_crm_tournament_sync_request)
     app.router.add_post("/crm/telegram/sync-public", handle_crm_public_router_sync_request)

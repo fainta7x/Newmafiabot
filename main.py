@@ -19,7 +19,7 @@ from handlers import admin_crm, organizer_lead
 from handlers import legacy_retired_actions
 from handlers import crm_booking
 from handlers import organizer_quick_actions
-from handlers import crm_evening_response
+from handlers import crm_evening_response, telegram_game_picker
 from handlers import profile
 from handlers import registration
 from handlers import bot_home
@@ -250,6 +250,7 @@ def setup_handlers():
         start_profile.router,
         profile.router,
         crm_evening_response.router,
+        telegram_game_picker.router,
         crm_booking.router,
         achievements.router,
         organizer_quick_actions.router,

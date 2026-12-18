@@ -223,22 +223,55 @@ router.get('/evenings/open', async (req, res) => {
   }
 });
 
+async function telegramSlotPlayer(db: any, telegramUserId: string) {
+  const player = await db.get(
+    'SELECT id, game_level, club_stage FROM players WHERE telegram_user_id = ?', [telegramUserId],
+  );
+  if (!player) throw Object.assign(new Error('Игрок не найден. Открой /start.'), { statusCode: 404, code: 'player_not_found' });
+  return player;
+}
+
 router.get('/evenings/:eveningId/slots', async (req, res) => {
   try {
     const db = req.db;
     const evening = await db.get(
-      "SELECT id, status, settled_at FROM game_evenings WHERE id = ?",
+      "SELECT id, status, settled_at, format FROM game_evenings WHERE id = ?",
       [req.params.eveningId],
     );
     if (!evening || !isOpenEvening(evening)) {
-      return res.status(404).json({ error: 'Вечер недоступен' });
+      return res.status(404).json({ error: 'Вечер недоступен', code: 'closed' });
     }
-    const plan = await loadEveningSlotPlan(db, String(evening.id));
+    const telegramUserId = String(req.query.telegram_user_id ?? '').trim();
+    const player = telegramUserId ? await telegramSlotPlayer(db, telegramUserId) : null;
+    if (player) assertPlayerSelfRegistration(player, evening.format);
+    const plan = await loadEveningSlotPlan(db, String(evening.id), player?.id);
     return res.json({ success: true, slots: plan.slots.filter((slot) => slot.status === 'open').map((slot) => ({
       id: String(slot.id), slot_number: slot.slot_number, starts_at: slot.starts_at,
+      ...(player ? { selected: slot.selected } : {}),
     })) });
   } catch (error: any) {
-    return res.status(500).json({ error: error?.message || 'Не удалось загрузить игры' });
+    return res.status(Number(error?.statusCode || error?.status || 500)).json({ error: error?.message || 'Не удалось загрузить игры', code: error?.code });
+  }
+});
+
+router.put('/evenings/:eveningId/slots', async (req, res) => {
+  try {
+    const telegramUserId = String(req.body?.telegram_user_id ?? '').trim();
+    if (!telegramUserId || !Array.isArray(req.body?.slot_ids)
+      || req.body.slot_ids.some((id: unknown) => typeof id !== 'string' || !id.trim())) {
+      return res.status(400).json({ error: 'Укажите игрока и список игр' });
+    }
+    const db = req.db;
+    const player = await telegramSlotPlayer(db, telegramUserId);
+    const evening = await db.get('SELECT id, status, settled_at, format FROM game_evenings WHERE id = ?', [req.params.eveningId]);
+    if (!evening || !isOpenEvening(evening)) {
+      return res.status(409).json({ error: 'Запись на этот вечер закрыта', code: 'closed' });
+    }
+    assertPlayerSelfRegistration(player, evening.format);
+    await replacePlayerSlotSelection(db, String(evening.id), String(player.id), req.body.slot_ids, { source: 'telegram_slots' });
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(Number(error?.statusCode || error?.status || 500)).json({ error: error?.message || 'Не удалось сохранить выбор игр', code: error?.code });
   }
 });
 

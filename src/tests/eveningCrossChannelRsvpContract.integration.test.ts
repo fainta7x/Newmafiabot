@@ -61,6 +61,35 @@ async function setup() {
 }
 
 describe('canonical participant mutation across Telegram and organizer CRM', () => {
+  it('loads and saves exact Telegram game selections in the canonical player plan', async () => {
+    const { app, db, participant, bookedSlots } = await setup();
+    const url = '/api/bot/evenings/cross-evening/slots';
+    const token = 'test-rsvp-cross-channel-secret';
+    const read = () => request(app).get(url).query({ telegram_user_id: '750001' }).set('X-Bot-Token', token);
+    const save = (ids: string[]) => request(app).put(url).set('X-Bot-Token', token)
+      .send({ telegram_user_id: '750001', slot_ids: ids });
+    const first = await read();
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.slots.length).toBeGreaterThanOrEqual(3);
+    const ids = first.body.slots.map((slot: { id: string }) => slot.id);
+    expect(first.body.slots.every((slot: { selected: boolean }) => !slot.selected)).toBe(true);
+    expect((await request(app).put(url).send({ telegram_user_id: '750001', slot_ids: [ids[0]] })).status).toBe(401);
+    const saved = await save([ids[0], ids[2]]);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(await bookedSlots()).toEqual([ids[0], ids[2]]);
+    expect(await participant()).toMatchObject({ response_status: 'going', attendance_status: 'pending' });
+    expect((await read()).body.slots.filter((slot: { selected: boolean }) => slot.selected)
+      .map((slot: { id: string }) => slot.id)).toEqual([ids[0], ids[2]]);
+    expect((await save(['different-evening-slot'])).status).toBe(400);
+    expect(await bookedSlots()).toEqual([ids[0], ids[2]]);
+    expect((await save([ids[1]])).status).toBe(200);
+    expect(await bookedSlots()).toEqual([ids[1]]);
+    expect((await save([])).status).toBe(200);
+    expect(await bookedSlots()).toEqual([]);
+    await db.run("UPDATE game_evenings SET status='cancelled' WHERE id='cross-evening'");
+    expect((await save([ids[0]])).status).toBe(409);
+  });
+
   it('keeps RSVP and slots consistent as Telegram changes its quick answer', async () => {
     const { app, db, bot, participant, bookedSlots, alerts } = await setup();
     const slotsResponse = await request(app).get('/api/bot/evenings/cross-evening/slots')

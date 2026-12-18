@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 _RESPONSE_BUTTONS = (
@@ -9,6 +9,10 @@ _RESPONSE_BUTTONS = (
     ("thinking", "🤔 Пока думаю"),
     ("declined", "❌ Не буду"),
 )
+
+
+def choose_games_button(evening_id: str, text: str = "🎯 Выбрать / изменить игры") -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=f"evg:{evening_id}")
 
 
 def crm_evening_response_kb(
@@ -23,6 +27,8 @@ def crm_evening_response_kb(
         builder.button(text=text, callback_data=f"evr:{evening_id}:{status}")
     if event_url:
         builder.button(text="🎯 Выбрать конкретные игры", url=event_url)
+    else:
+        builder.add(choose_games_button(evening_id))
     builder.adjust(2, 2, 1)
     return builder.as_markup()
 

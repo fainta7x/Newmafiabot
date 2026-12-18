@@ -177,26 +177,39 @@ async def get_evening_participants(evening_id: str) -> dict[str, Any]:
         return {"success": False, "error": "unavailable"}
 
 
-async def get_evening_slots(evening_id: str) -> dict[str, Any]:
-    """Fetch the available games for a late-arrival RSVP."""
+async def _evening_slots_request(evening_id: str, *, telegram_user_id: int | None = None, slot_ids: list[str] | None = None) -> dict[str, Any]:
     if not BOT_API_BASE_URL or not BOT_API_SECRET:
         return {"success": False, "error": "configuration"}
     url = f"{BOT_API_BASE_URL.rstrip('/')}/api/bot/evenings/{evening_id}/slots"
     try:
         timeout = aiohttp.ClientTimeout(total=BOT_API_TIMEOUT_SECONDS)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(url, headers=_base_headers()) as response:
-                if response.status != 200:
+            if slot_ids is None:
+                request = session.get(url, headers=_base_headers(), params={"telegram_user_id": telegram_user_id} if telegram_user_id is not None else None)
+            else:
+                request = session.put(url, headers=_base_headers(), json={"telegram_user_id": telegram_user_id, "slot_ids": slot_ids})
+            async with request as response:
+                if response.status >= 500:
                     return {"success": False, "error": "unavailable"}
                 data = await response.json()
-                if not isinstance(data, dict) or not isinstance(data.get("slots"), list):
+                if not isinstance(data, dict):
+                    return {"success": False, "error": "invalid"}
+                if response.status != 200:
+                    return {"success": False, "error": data.get("code") or "invalid", "status": response.status}
+                if data.get("success") is not True or (slot_ids is None and not isinstance(data.get("slots"), list)):
                     return {"success": False, "error": "invalid"}
                 return {"success": True, "data": data}
-    except (aiohttp.ClientError, asyncio.TimeoutError):
-        return {"success": False, "error": "unavailable"}
     except Exception:
-        logger.exception("[Backend API] Failed to load evening slots")
+        logger.exception("[Backend API] Failed to read or save evening game selection")
         return {"success": False, "error": "unavailable"}
+
+
+async def get_evening_slots(evening_id: str, telegram_user_id: int | None = None) -> dict[str, Any]:
+    return await _evening_slots_request(evening_id, telegram_user_id=telegram_user_id)
+
+
+async def save_evening_slots(evening_id: str, telegram_user_id: int, slot_ids: list[str]) -> dict[str, Any]:
+    return await _evening_slots_request(evening_id, telegram_user_id=telegram_user_id, slot_ids=slot_ids)
 
 
 async def submit_evening_response(evening_id: str, telegram_user_id: int, response_status: str, starting_slot_id: str | None = None) -> dict[str, Any]:

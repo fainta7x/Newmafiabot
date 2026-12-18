@@ -14,6 +14,7 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 import bot_menu
+from crm_evening_keyboard import choose_games_button
 import config
 from bot_api import get_bot_faq, get_open_evenings, get_player_home
 from bot_telegram_api import get_telegram_destinations
@@ -316,7 +317,7 @@ def evening_view(evening: dict) -> tuple[str, InlineKeyboardMarkup]:
     ]
     map_url = venue_map_url(evening.get("venue"))
     rows += _pairs([
-        _app_button("🎯 Выбрать игры", bot_menu.event_app_path(evening_id)),
+        choose_games_button(evening_id, "🎯 Выбрать игры"),
         InlineKeyboardButton(text="🗺 Как добраться", url=map_url) if map_url else None,
     ])
     rows.append(_back("events", "⬅️ К списку вечеров"))

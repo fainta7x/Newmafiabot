@@ -84,8 +84,8 @@ export async function publishCustomEvent(db:DatabaseWrapper,eventId:string,deps:
   const results:any[]=[];
   const fetchImpl=deps.fetchImpl||fetch;
   if(Number(event.announce_telegram_channel)||Number(event.announce_club_group)){
-    const destinations=await db.all<any>("SELECT id,chat_id,topic_id,active FROM telegram_destinations WHERE id IN ('public','club')");
-    for(const [flag,id,channel] of [[event.announce_telegram_channel,'public','telegram_channel'],[event.announce_club_group,'club','club_group']] as const){
+    const destinations=await db.all<any>("SELECT id,chat_id,topic_id,active FROM telegram_destinations WHERE id IN ('public','club_mvp')");
+    for(const [flag,id,channel] of [[event.announce_telegram_channel,'public','telegram_channel'],[event.announce_club_group,'club_mvp','club_group']] as const){
       if(!Number(flag))continue;const destination=destinations.find((x:any)=>x.id===id);
       if(!destination?.active||!destination?.chat_id){results.push({channel,status:'not_configured'});continue;}
       results.push(await sendTelegram(event,destination,channel,db,fetchImpl));

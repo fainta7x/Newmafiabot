@@ -80,3 +80,21 @@ describe('«Начать вечер» asks first (owner, 2026-10-22)', () => {
     await vi.waitFor(() => expect(calls.some((call) => call.body.includes('"active"'))).toBe(true));
   });
 });
+
+it('restores only after confirmation and keeps the original event ID', async () => {
+  const calls: string[] = [];
+  let status = 'cancelled';
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { calls.push(String(init.body)); status = 'published'; }
+    return new Response(JSON.stringify({ evening: { id: 'ev', status, starts_at: '2026-12-18T17:00:00Z' },
+      current_stage: 'closeout', stages: [{ id: 'closeout', title: 'Закрытие', hint: '', state: 'current', steps: status === 'cancelled' ? [
+        { id: 'restore', title: 'Восстановить вечер', status: 'todo', action: 'restore_evening' }
+      ] : [] }] }), { headers: { 'Content-Type': 'application/json' } });
+  }));
+  render(<EveningRouteView eveningId="ev" onOpenSection={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Восстановить вечер' }));
+  expect(await screen.findByText('Восстановить вечер?')).toBeTruthy();
+  expect(calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Восстановить', exact: true }));
+  await vi.waitFor(() => expect(calls).toEqual(['{"status":"published"}']));
+});

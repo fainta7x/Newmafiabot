@@ -73,6 +73,7 @@ export async function publishCancelPost(db: DatabaseWrapper, eveningId: string, 
   if (current.state === 'skipped') return current;
   const evening = await db.get<any>('SELECT * FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
   if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
+  if (evening.status !== 'cancelled') return { evening_id: eveningId, state: 'skipped' as const };
   if (normalizeEveningFormat(evening.format) === 'CASUAL') {
     const [telegram, vk] = await Promise.all([
       db.get('SELECT 1 FROM evening_telegram_publications WHERE evening_id = ? LIMIT 1', [eveningId]),
@@ -86,9 +87,10 @@ export async function publishCancelPost(db: DatabaseWrapper, eveningId: string, 
   const proposed = String(input.text || '').trim().slice(0,3500) || String(existing?.text || '') || (await buildCancelPostDraft(db,eveningId,input.reason)).text;
   await db.run('UPDATE evening_cancel_posts SET text=COALESCE(text,?),updated_at=? WHERE evening_id=?',[proposed,now,eveningId]);
   const row = await db.get<any>('SELECT * FROM evening_cancel_posts WHERE evening_id=?',[eveningId]);
+  const cycle = await db.get<{ restored_at: string | null; cancelled_at: string | null }>('SELECT restored_at, cancelled_at FROM evening_shortfall_actions WHERE evening_id=?', [eveningId]);
   await Promise.all((['telegram','vk'] as const).map(async channel => {
     if (row[channel+'_status'] === 'published') return;
-    const context = {key:`cancel:${eveningId}:${channel}`,entityId:eveningId,kind:'cancel'};
+    const context = {key:`cancel:${eveningId}:${channel}${cycle?.restored_at ? ':' + cycle.cancelled_at : ''}`,entityId:eveningId,kind:'cancel'};
     const result = channel === 'telegram' ? await sendTelegram(db,evening,row.text,fetchImpl,context) : await sendVk(row.text,{db,eveningId,format:evening.format,context,noPhoto:true});
     if ('inFlight' in result && result.inFlight) return;
     await db.run(`UPDATE evening_cancel_posts SET ${channel}_status=?,${channel}_error=?,published_at=COALESCE(published_at,?),updated_at=? WHERE evening_id=?`,
@@ -104,7 +106,7 @@ export async function publishCancelPost(db: DatabaseWrapper, eveningId: string, 
  */
 export async function retryCancelPosts(db: DatabaseWrapper, fetchImpl: typeof fetch = fetch) {
   await ensureEveningCancelPostSchema(db);
-  const rows = await db.all<{ evening_id: string }>(`SELECT evening_id FROM evening_cancel_posts WHERE (telegram_status = 'retry' OR vk_status = 'retry') AND datetime(created_at) > datetime('now', '-2 days')`);
+  const rows = await db.all<{ evening_id: string }>(`SELECT p.evening_id FROM evening_cancel_posts p JOIN game_evenings e ON e.id=p.evening_id WHERE e.status='cancelled' AND (telegram_status = 'retry' OR vk_status = 'retry') AND datetime(p.created_at) > datetime('now', '-2 days')`);
   let sent = 0;
   for (const row of rows) {
     try { if ((await publishCancelPost(db, String(row.evening_id), {}, fetchImpl)).state === 'published') sent += 1; }
@@ -114,7 +116,7 @@ export async function retryCancelPosts(db: DatabaseWrapper, fetchImpl: typeof fe
 }
 
 /** The organizer's cancellation: status, player notices, VK announcement update, and the group posts. */
-export async function cancelEveningByOrganizer(db: DatabaseWrapper, eveningId: string, input: { text?: unknown; reason?: string | null; silent?: boolean } = {}, fetchImpl: typeof fetch = fetch) {
+export async function cancelEveningByOrganizer(db: DatabaseWrapper, eveningId: string, input: { text?: unknown; reason?: string | null; silent?: boolean; automatic?: boolean } = {}, fetchImpl: typeof fetch = fetch) {
   await ensureGuestPlayerPlaceholderSchema(db);
   const evening = await db.get<any>('SELECT id, status, settled_at FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
   if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
@@ -130,7 +132,7 @@ export async function cancelEveningByOrganizer(db: DatabaseWrapper, eveningId: s
   const games = await db.get<any>('SELECT 1 AS present FROM games WHERE evening_id = ? AND archived_at IS NULL LIMIT 1', [eveningId]);
   if (games) throw Object.assign(new Error('По вечеру уже есть игры'), { statusCode: 409 });
   const reason = input.silent === true ? 'organizer_silent' : input.reason || 'organizer';
-  if (!await commitEveningCancellation(db, eveningId, reason, String(evening.status))) return loadCancelPost(db, eveningId);
+  if (!await commitEveningCancellation(db, eveningId, reason, String(evening.status), new Date().toISOString(), input.automatic === true)) return loadCancelPost(db, eveningId);
   if (input.silent === true) return loadCancelPost(db, eveningId);
   // The old announcements stay as they were: the cancellation is a new message (owner, 2026-10-02).
   return publishCancelPost(db, eveningId, { text: input.text, reason }, fetchImpl);

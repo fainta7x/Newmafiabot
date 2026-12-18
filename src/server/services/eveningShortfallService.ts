@@ -4,6 +4,8 @@ import { isEveningPublishingPaused } from './eveningPublishingPause.ts';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { loadEveningRecruitmentState } from './eveningRecruitmentService.ts';
+import { loadEveningPeople } from './eveningPeopleService.ts';
+import { getEveningResponse } from '../../lib/eveningResponse.ts';
 import { requestBotEveningRecruitment } from './botTelegramSyncService.ts';
 import { enqueueOrganizerNotification } from './organizerNotificationService.ts';
 import { queuePersonalNotification } from './personalNotificationRouterService.ts';
@@ -13,8 +15,8 @@ import { ensureGuestPlayerPlaceholderSchema } from '../../db/ensureGuestPlayerPl
  * Shortfall (user-approved 2026-09-24):
  * - 3 hours before, if games are short of players, the app itself posts the call in the group of the
  *   main announcement;
- * - 1 hour before, if the evening still has fewer than the table minimum (10 players, 8 on a novice
- *   evening), the organizer is asked «Недобор — отменить вечер?»; cancelling tells every registered player.
+ * - 1 hour before, an undecided evening with fewer than the table minimum can be cancelled automatically.
+ *   An explicit decision to play or restoration must take precedence over the pre-start cancellation.
  */
 const HOUR = 3_600_000;
 export const CALL_HOURS = 3;
@@ -28,9 +30,10 @@ export const eveningMinimumPlayers = (format: unknown) => (normalizeEveningForma
  * are told. `false` means somebody else changed the evening first, nothing was recorded or sent. The announcement post
  * is published by the caller, because it differs (the organizer waits for it, the automatic path only logs a failure).
  */
-export async function commitEveningCancellation(db: DatabaseWrapper, eveningId: string, reason: string, fromStatus: string, at = new Date().toISOString()): Promise<boolean> {
+export async function commitEveningCancellation(db: DatabaseWrapper, eveningId: string, reason: string, fromStatus: string, at = new Date().toISOString(), automatic = false): Promise<boolean> {
   await ensureEveningShortfallSchema(db);
   return db.transaction(async tx => {
+    if (automatic && await isAutomaticCancellationProtected(tx, eveningId, Date.parse(at))) return false;
     const changed = await tx.run("UPDATE game_evenings SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = ? AND settled_at IS NULL", [at, eveningId, fromStatus]);
     if (!changed.changes) return false;
     await recordEveningCancellation(tx, eveningId, reason);
@@ -54,7 +57,7 @@ export async function cancelEveningForShortfall(db: DatabaseWrapper, eveningId: 
   if (attended >= eveningMinimumPlayers(evening.format))
     throw Object.assign(new Error('На вечер пришло достаточно игроков'), { statusCode: 409 });
   if (automatic && !['published', 'active'].includes(evening.status)) return false;
-  if (!await commitEveningCancellation(db, eveningId, 'shortfall', evening.status, new Date(now).toISOString())) return false;
+  if (!await commitEveningCancellation(db, eveningId, 'shortfall', evening.status, new Date(now).toISOString(), automatic)) return false;
   // The old announcements stay as they were; the group and VK get a new message about it (owner, 2026-10-02).
   const { publishCancelPost } = await import('./eveningCancelService.ts');
   await publishCancelPost(db, eveningId, { reason: 'shortfall' }).catch((error) => console.warn('[SHORTFALL] cancellation post failed:', error));
@@ -71,6 +74,38 @@ export async function ensureEveningShortfallSchema(db: DatabaseWrapper) {
   // The reason is kept so cancellation notices can be re-sent after a failed delivery.
   if (!columns.some((column: any) => column.name === 'cancel_reason')) await db.run('ALTER TABLE evening_shortfall_actions ADD COLUMN cancel_reason TEXT');
   if (!columns.some((column: any) => column.name === 'cancelled_at')) await db.run('ALTER TABLE evening_shortfall_actions ADD COLUMN cancelled_at TEXT');
+  if (!columns.some((column: any) => column.name === 'restored_at')) await db.run('ALTER TABLE evening_shortfall_actions ADD COLUMN restored_at TEXT');
+}
+
+/** Explicit organizer restoration protects this evening from subsequent automatic cancellations.
+ * A decision to play (today post published/skipped) also protects the pre-start checks. */
+export async function isAutomaticCancellationProtected(db: DatabaseWrapper, eveningId: string, now = Date.now()) {
+  await ensureEveningShortfallSchema(db);
+  const marker = await db.get<{ restored_at: string | null }>('SELECT restored_at FROM evening_shortfall_actions WHERE evening_id = ?', [eveningId]);
+  if (marker?.restored_at) return true;
+  const evening = await db.get<{ starts_at: string }>('SELECT starts_at FROM game_evenings WHERE id = ?', [eveningId]);
+  if (!evening || Date.parse(evening.starts_at) <= now) return false;
+  if (!await db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evening_today_posts'")) return false;
+  return Boolean(await db.get("SELECT 1 FROM evening_today_posts WHERE evening_id=? AND (skipped_at IS NOT NULL OR telegram_status='published' OR vk_status='published')", [eveningId]));
+}
+
+/** Restore the same unsettled evening, without recreating participants, slots, payments or posts. */
+export async function restoreCancelledEvening(db: DatabaseWrapper, eveningId: string) {
+  await ensureEveningShortfallSchema(db);
+  const now = new Date().toISOString();
+  return db.transaction(async tx => {
+    const changed = await tx.run("UPDATE game_evenings SET status='published', updated_at=? WHERE id=? AND status='cancelled' AND settled_at IS NULL AND UPPER(COALESCE(format,'')) <> 'TOURNAMENT' AND NOT EXISTS (SELECT 1 FROM games WHERE evening_id=? AND archived_at IS NULL)", [now, eveningId, eveningId]);
+    if (!changed.changes) return false;
+    await tx.run(`INSERT INTO evening_shortfall_actions (evening_id, restored_at) VALUES (?, ?)
+      ON CONFLICT(evening_id) DO UPDATE SET restored_at=excluded.restored_at, cancel_reason=NULL, cancelled_at=NULL`, [eveningId, now]);
+    // Do not resend a pending cancellation after the owner has taken it back. Sent rows stay intact.
+    for (const table of ['telegram_message_outbox', 'vk_message_outbox']) {
+      if (await tx.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table])) {
+        await tx.run(`UPDATE ${table} SET retry_count=100, next_attempt_at=NULL, updated_at=? WHERE entity_id=? AND event_type IN ('evening_cancelled','evening_shortfall') AND status IN ('pending','failed')`, [now, eveningId]);
+      }
+    }
+    return true;
+  });
 }
 
 /** Players who said they come (the same count the recruitment state uses) against the table minimum. */
@@ -104,7 +139,7 @@ export async function runEveningShortfallChecks(
     const id = String(evening.id);
     const start = new Date(String(evening.starts_at)).getTime();
     const shortfall = await loadEveningShortfall(db, id);
-    if (!shortfall) continue;
+    if (!shortfall || await isAutomaticCancellationProtected(db, id, now)) continue;
 
     // The call goes out only for a real shortfall against the approved table size (10, novice 8).
     if (!evening.call_sent_at && shortfall.short && start - now > CANCEL_PROMPT_HOURS * HOUR) {
@@ -161,17 +196,13 @@ export async function runEveningShortfallChecks(
     [new Date(now).toISOString(), new Date(now - 14 * 24 * HOUR).toISOString()],
   )) {
     const id = String(evening.id);
-    const attendance = await db.get<any>(`SELECT
-      SUM(CASE WHEN attendance_status = 'attended' THEN 1 ELSE 0 END) AS attended,
-      SUM(CASE WHEN response_status IN ('going','late') AND attendance_status = 'pending' THEN 1 ELSE 0 END) AS pending,
-      SUM(CASE WHEN attendance_status IN ('attended','no_show') THEN 1 ELSE 0 END) AS checked
-      FROM evening_participants WHERE evening_id = ? AND NOT EXISTS (SELECT 1 FROM guest_player_placeholders g WHERE g.legacy_participant_id = evening_participants.id AND g.replaced_at IS NULL)`, [id]);
-    const guests = await db.get<any>(`SELECT
-      SUM(CASE WHEN attendance_status = 'attended' THEN 1 ELSE 0 END) AS attended,
-      SUM(CASE WHEN response_status IN ('going','late') AND attendance_status = 'pending' THEN 1 ELSE 0 END) AS pending,
-      SUM(CASE WHEN attendance_status IN ('attended','no_show') THEN 1 ELSE 0 END) AS checked
-      FROM guest_player_placeholders WHERE evening_id = ? AND replaced_at IS NULL`, [id]);
-    const count = (key: 'attended' | 'pending' | 'checked') => Number(attendance?.[key] || 0) + Number(guests?.[key] || 0);
+    if (await isAutomaticCancellationProtected(db, id, now)) continue;
+    const people = await loadEveningPeople(db, id);
+    const count = (key: 'attended' | 'pending' | 'checked') => people.filter(person =>
+      key === 'attended' ? person.attendance_status === 'attended'
+        : key === 'checked' ? ['attended', 'no_show'].includes(person.attendance_status)
+        : ['going', 'late'].includes(getEveningResponse(person)) && person.attendance_status === 'pending'
+    ).length;
     if (count('checked') === 0 || count('pending') > 0 || count('attended') >= eveningMinimumPlayers(evening.format)) continue;
     try { if (await cancelEveningForShortfall(db, id, now, true)) actions += 1; }
     catch (error) { console.warn('[SHORTFALL] Attendance cancellation needs organizer review:', error); }
@@ -191,6 +222,11 @@ export async function runEveningShortfallChecks(
 /** Remember why an evening was cancelled, so the notices can be re-sent with the same reason. */
 export async function recordEveningCancellation(db: DatabaseWrapper, eveningId: string, reason?: string | null) {
   await ensureEveningShortfallSchema(db);
+  const previous = await db.get<{ restored_at: string | null; cancelled_at: string | null }>('SELECT restored_at, cancelled_at FROM evening_shortfall_actions WHERE evening_id=?', [eveningId]);
+  if (previous?.restored_at && !previous.cancelled_at && await db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evening_cancel_posts'")) {
+    // The publication ledger retains past deliveries; begin a new cancellation cycle.
+    await db.run('DELETE FROM evening_cancel_posts WHERE evening_id=?', [eveningId]);
+  }
   await db.run(
     `INSERT INTO evening_shortfall_actions (evening_id, cancel_reason, cancelled_at) VALUES (?, ?, ?)
      ON CONFLICT(evening_id) DO UPDATE SET cancel_reason = excluded.cancel_reason, cancelled_at = excluded.cancelled_at`,
@@ -201,9 +237,9 @@ export async function recordEveningCancellation(db: DatabaseWrapper, eveningId: 
 /** Tell everyone who was coming or still deciding that the evening is cancelled. */
 export async function notifyEveningCancelled(db: DatabaseWrapper, eveningId: string, reason?: string | null) {
   await ensureEveningShortfallSchema(db);
-  const cancellation = await db.get<{ cancel_reason: string }>('SELECT cancel_reason FROM evening_shortfall_actions WHERE evening_id = ?', [eveningId]);
+  const cancellation = await db.get<{ cancel_reason: string; restored_at: string | null; cancelled_at: string | null }>('SELECT cancel_reason, restored_at, cancelled_at FROM evening_shortfall_actions WHERE evening_id = ?', [eveningId]);
   if (cancellation?.cancel_reason === 'organizer_silent') return 0;
-  const evening = await db.get<any>('SELECT id, title, starts_at FROM game_evenings WHERE id = ? LIMIT 1', [eveningId]);
+  const evening = await db.get<any>('SELECT id, title, starts_at FROM game_evenings WHERE id = ? AND status = 'cancelled' LIMIT 1', [eveningId]);
   if (!evening) return 0;
   const when = Number.isFinite(new Date(String(evening.starts_at)).getTime())
     ? ` (${new Date(String(evening.starts_at)).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })})`
@@ -217,7 +253,7 @@ export async function notifyEveningCancelled(db: DatabaseWrapper, eveningId: str
   let sent = 0;
   for (const row of rows) {
     const result = await queuePersonalNotification(db, {
-      notificationKey: `evening-cancelled:${eveningId}:${row.player_id}`,
+      notificationKey: `evening-cancelled:${eveningId}:${row.player_id}${cancellation?.restored_at ? ':' + cancellation.cancelled_at : ''}`,
       playerId: String(row.player_id),
       eventType: 'evening_cancelled',
       entityId: eveningId,

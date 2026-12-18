@@ -66,3 +66,16 @@ def test_open_from_group_toggle_and_save_two_nonadjacent_games(monkeypatch):
         save_slots.assert_awaited_once()
 
     asyncio.run(scenario())
+
+
+def test_first_application_opens_app_instead_of_repeating_bot_registration(monkeypatch):
+    async def scenario():
+        monkeypatch.setattr(picker, "get_evening_slots", AsyncMock(return_value={"success": False, "error": "first_application_required"}))
+        monkeypatch.setattr(picker.bot_menu, "player_app_url", lambda path: "https://app.example.org" + path)
+        bot = SimpleNamespace(send_message=AsyncMock())
+        assert await picker.open_game_picker(bot, 501, EVENING) is None
+        args = bot.send_message.await_args
+        assert args.args[0] == 501
+        assert "дождись решения организатора" in args.args[1]
+        assert buttons(args.kwargs["reply_markup"])[0].web_app.url == f"https://app.example.org/player/events?event={EVENING}"
+    asyncio.run(scenario())

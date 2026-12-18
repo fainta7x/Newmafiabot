@@ -12,6 +12,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot_api import get_evening_slots, save_evening_slots
+import bot_menu
 from crm_evening_keyboard import crm_evening_response_kb
 from handlers.crm_group_stats import refresh_crm_group_stats
 
@@ -50,10 +51,16 @@ def _keyboard(key: str, draft: Draft) -> InlineKeyboardMarkup:
 async def open_game_picker(bot: Bot, owner: int, evening_id: str) -> str | None:
     result = await get_evening_slots(evening_id, owner)
     if not result.get("success"):
+        if result.get("error") == "first_application_required":
+            text = "Сначала подай заявку на первый вечер в приложении. Если заявка уже подана — дождись решения организатора."
+            markup = bot_menu.app_inline_keyboard(bot_menu.event_app_path(evening_id), "Открыть запись в приложении")
+            if markup is None:
+                return text
+            await bot.send_message(owner, text, reply_markup=markup)
+            return None
         return {
             "player_not_found": "Сначала создай или привяжи профиль через /start.",
             "closed": "Запись на этот вечер закрыта.",
-            "first_application_required": "Сначала заверши регистрацию в боте.",
         }.get(result.get("error"), "Не удалось открыть список игр. Попробуй ещё раз.")
     slots = result["data"]["slots"]
     if not slots:

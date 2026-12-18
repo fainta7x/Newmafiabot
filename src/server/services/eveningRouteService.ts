@@ -26,7 +26,7 @@ export type RouteStep = {
   detail?: string;
   status: RouteStepStatus;
   target?: RouteTarget;
-  action?: 'publish' | 'start' | 'unstart' | 'gathered_post' | 'today_post' | 'cancel_evening';
+  action?: 'publish' | 'start' | 'unstart' | 'gathered_post' | 'today_post' | 'cancel_evening' | 'restore_evening';
   task_id?: string;
 };
 export type RouteStage = { id: RouteStageId; title: string; hint: string; state: 'done' | 'attention' | 'current' | 'upcoming'; steps: RouteStep[] };
@@ -174,6 +174,7 @@ export async function loadEveningRoute(db: DatabaseWrapper, eveningId: string, n
       : cancelPost.state === 'published'
       ? { id: 'cancel', title: 'Вечер отменён', detail: `Пост об отмене: ${cancelLegs}`, status: 'done' }
       : { id: 'cancel', title: cancelPost.state === 'none' ? 'Вечер отменён, поста об отмене нет' : 'Пост об отмене дошёл не везде', detail: cancelPost.state === 'none' ? 'Игроки предупреждены. Можно выложить пост в Telegram и ВК' : `${cancelLegs} — можно повторить`, status: 'attention', action: 'cancel_evening' });
+    if (!evening.settled_at && format !== 'TOURNAMENT' && !games.length) steps.closeout.push({ id: 'restore', title: 'Восстановить вечер', detail: 'Сохранить состав и снова открыть запись', status: 'todo', action: 'restore_evening' });
   } else if (evening.status === 'published' && !evening.settled_at) {
     steps.closeout.push({ id: 'cancel', title: 'Отменить вечер', detail: 'Можно сообщить участникам и опубликовать пост или отменить без сообщений', status: 'info', action: 'cancel_evening' });
   }

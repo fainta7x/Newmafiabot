@@ -1,3 +1,8 @@
+## 2026-12-18 — ошибочная отмена и восстановление вечера
+
+- CONFIRMED: `eveningShortfallService.ts` one-hour automatic cancellation did not respect the organizer decision recorded by today's post (published or skipped); a status PATCH could reopen a cancelled evening but neither protect it from repeated automatic cancellation nor stop stale cancellation retries. `eveningTodayPostService.ts` independently cancels at 17:00. Candidate: guarded in-place restore, persistent protection, stop retries, keep manual cancellation; synthetic regression on both schedules and confirmation UI. Post-start attendance now uses the canonical CRM roster/RSVP adapter rather than raw response_status SQL; a legacy confirmed player awaiting attendance is covered by a regression. Actual production count discrepancy not yet reproduced; no change to 10/8 minimum, no production mutation.
+- Pending exact-head CI and five-viewport visual verification. Already delivered cancellation notices are not retractable by restoring the status.
+
 ## 2026-12-17 — запись на конкретные игры в Telegram
 
 - FIXED (локальные тесты; выкладка не подтверждена): `bot_menu.py`, `handlers/registration.py`, `handlers/bot_home.py` и персональные напоминания открывают Mini App вместо клавиатуры конкретных игр. Групповой анонс уже ведёт в личный чат бота; там выбор должен оставаться в Telegram.

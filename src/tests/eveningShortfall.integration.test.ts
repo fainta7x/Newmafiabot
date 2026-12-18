@@ -7,6 +7,10 @@ import { ensureSlotsForEvening } from '../server/services/eveningSlotPlanningSer
 import { loadClubOrder } from '../server/services/clubOrderService.ts';
 import { eveningMinimumPlayers, runEveningShortfallChecks } from '../server/services/eveningShortfallService.ts';
 
+import { skipTodayPost, runTodayPostSchedule } from '../server/services/eveningTodayPostService.ts';
+import { loadEveningRoute } from '../server/services/eveningRouteService.ts';
+import { retryCancelPosts } from '../server/services/eveningCancelService.ts';
+
 const opened: DatabaseWrapper[] = [];
 const previousAutomationFlag = process.env.WEEKLY_EVENING_AUTOMATION_ENABLED;
 beforeEach(() => { process.env.WEEKLY_EVENING_AUTOMATION_ENABLED = 'true'; });
@@ -135,6 +139,43 @@ describe('evening shortfall', () => {
     await runEveningShortfallChecks(db, start - 2 * HOUR, async (id) => { calls.push(id); return { success: true }; });
     expect(calls).toEqual([]);
     expect((await loadClubOrder(db, start - 0.5 * HOUR)).items.map((item) => item.id)).not.toContain('shortfall:ev');
+  });
+
+  it('does not treat a legacy confirmed player awaiting attendance as absent', async () => {
+    const { db, start } = await setup(3);
+    await db.run("UPDATE evening_participants SET attendance_status='no_show' WHERE id IN ('e0','e1')");
+    await db.run("UPDATE evening_participants SET response_status='unanswered', registration_status='confirmed' WHERE id='e2'");
+    await runEveningShortfallChecks(db, start + HOUR, async () => ({ success: true }));
+    expect(await db.get("SELECT status FROM game_evenings WHERE id='ev'")).toMatchObject({ status: 'published' });
+  });
+
+  it('does not auto-cancel after the organizer chooses to play without a today post', async () => {
+    const { db, start } = await setup(3);
+    await skipTodayPost(db, 'ev');
+    await runEveningShortfallChecks(db, start - 0.9 * HOUR, async () => ({ success: true }));
+    expect(await db.get<any>("SELECT status FROM game_evenings WHERE id='ev'")).toMatchObject({ status: 'published' });
+  });
+
+  it('restores a cancelled evening in place and protects it against both automatic cancellation paths', async () => {
+    const { db, app } = await setup(3);
+    await db.run("UPDATE game_evenings SET starts_at='2026-10-02T18:00:00Z' WHERE id='ev'");
+    const auth = `organizer_token=${generateOrganizerToken()}`;
+    const before = await db.all("SELECT * FROM evening_participants WHERE evening_id='ev' ORDER BY id");
+    await request(app).patch('/api/evenings/ev').set('Cookie', auth).send({ status: 'cancelled', cancel_reason: 'shortfall' }).expect(200);
+    const route = await loadEveningRoute(db, 'ev');
+    expect(route.stages.flatMap(stage => stage.steps)).toContainEqual(expect.objectContaining({ action: 'restore_evening' }));
+    await request(app).patch('/api/evenings/ev').set('Cookie', auth).send({ status: 'published' }).expect(200);
+    expect(await db.all("SELECT * FROM evening_participants WHERE evening_id='ev' ORDER BY id")).toEqual(before);
+    expect(await db.get("SELECT restored_at, cancelled_at FROM evening_shortfall_actions WHERE evening_id='ev'")).toMatchObject({ restored_at: expect.any(String), cancelled_at: null });
+    await runTodayPostSchedule(db, Date.parse('2026-10-02T14:00:00Z'));
+    await runEveningShortfallChecks(db, Date.parse('2026-10-02T17:30:00Z'), async () => ({ success: true }));
+    await db.run("UPDATE evening_participants SET attendance_status='no_show' WHERE evening_id='ev'");
+    await runEveningShortfallChecks(db, Date.parse('2026-10-02T19:00:00Z'), async () => ({ success: true }));
+    expect(await retryCancelPosts(db)).toBe(0);
+    expect(await db.get("SELECT status FROM game_evenings WHERE id='ev'")).toMatchObject({ status: 'published' });
+    // The explicit cancellation still works, even after restoration.
+    await request(app).patch('/api/evenings/ev').set('Cookie', auth).send({ status: 'cancelled', cancel_reason: 'shortfall' }).expect(200);
+    expect(await db.get("SELECT status FROM game_evenings WHERE id='ev'")).toMatchObject({ status: 'cancelled' });
   });
 
   it('re-sends cancellation notices the worker finds missing', async () => {

@@ -101,10 +101,13 @@ export const EveningTelegramCard: React.FC<EveningTelegramCardProps> = ({ evenin
       const result = await request(`/api/telegram-settings/actions/sync-evening/${encodeURIComponent(eveningId)}`, { method: 'POST' });
       const actions = Array.isArray(result?.results) ? result.results : [];
       const createdOrEdited = actions.filter((item: any) => item.action === 'created' || item.action === 'edited').length;
+      const unchanged = actions.filter((item: any) => item.action === 'unchanged').length;
       const skipped = actions.filter((item: any) => item.action === 'skipped').length;
       setMessage(createdOrEdited
         ? `Telegram синхронизирован: ${createdOrEdited} публикац.`
-        : skipped
+        : unchanged
+          ? 'Telegram вернул «сообщение не изменено».'
+          : skipped
           ? 'Нужные группы Telegram пока не включены в «Ещё → Telegram».'
           : 'Публикации в Telegram в порядке.');
       await load();

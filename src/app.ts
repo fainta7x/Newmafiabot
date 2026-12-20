@@ -17,6 +17,7 @@ import { ensureCommerceSchema } from './db/ensureCommerceSchema.ts';
 import { ensureCustomEventsSchema } from './db/ensureCustomEventsSchema.ts';
 import { ensureEloSeedSchema } from './db/ensureEloSeedSchema.ts';
 import { ensureEveningSlotsSchema } from './db/ensureEveningSlotsSchema.ts';
+import { applyDec18EveningRepair } from './db/applyDec18EveningRepair.ts';
 import { ensureInviteAudienceSchema } from './db/ensureInviteAudienceSchema.ts';
 import { ensureJudgeAuthoritySchema } from './db/ensureJudgeAuthoritySchema.ts';
 import { ensureLegacyRegularWaiverProtection } from './db/ensureLegacyRegularWaiverProtection.ts';
@@ -266,6 +267,14 @@ export async function createApp(customDb?: DatabaseWrapper) {
   }
   const isTest = Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test';
   const isBrowserE2E = process.env.PLAYWRIGHT_E2E === '1';
+
+  if (!isTest && !isBrowserE2E && db.dbPath === '/data/mafia_crm.sqlite') {
+    try {
+      console.info('[DATA CORRECTION] Dec 18 evening:', await applyDec18EveningRepair(db));
+    } catch (error) {
+      console.error('[DATA CORRECTION] Dec 18 evening failed (nothing changed):', error);
+    }
+  }
   if (!isTest) {
     startTelegramSyncOutboxWorker(db);
     startWeeklyEveningAutomationWorker(db);

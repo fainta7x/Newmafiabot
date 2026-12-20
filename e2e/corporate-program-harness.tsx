@@ -35,7 +35,9 @@ const manage = {
   santa: { participants: [alice], notParticipating: [boris] },
 };
 const detail = {
-  ...event, program: program.map((item, index) => ({
+  ...event,
+  registration_roster: [{ nickname: alice.nickname, guest_count: 0 }, { nickname: boris.nickname, guest_count: 1 }],
+  program: program.map((item, index) => ({
     ...item, playerCount: index === 0 ? 2 : 0, spectatorCount: index === 0 ? 3 : 0,
     myRole: index === 0 ? 'player' : null,
   })),

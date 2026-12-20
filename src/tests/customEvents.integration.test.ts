@@ -85,6 +85,38 @@ describe('custom events', () => {
     expect((await request(app).get(`/api/custom-events/${id}`).set('Cookie',cookie('member'))).body.registration_status).toBeNull();
   });
 
+  it('shows only confirmed game nicknames and guest counts to authorized viewers of the corporate event', async () => {
+    const { db, app } = await setup();
+    const id = '9a460692-7852-4c88-8505-1ca18ff85eda';
+    const base = '/api/custom-events';
+    const event = `${base}/${id}`;
+    const host = cookie('host'), invited = cookie('member'), excluded = cookie('newbie');
+    const created = await request(app).post(base).set('Cookie',host)
+      .send({...eventBody('invite'),title:'Новогодний корпоратив',participant_limit:4}).expect(201);
+    await db.run('UPDATE custom_events SET id=? WHERE id=?',[id,created.body.id]);
+    await request(app).put(`${event}/invitations`).set('Cookie',host).send({player_ids:['member','guest']}).expect(200);
+    await request(app).get(event).set('Cookie',invited).expect(404);
+    await request(app).post(`${event}/status`).set('Cookie',host).send({status:'published'}).expect(200);
+    await request(app).get(event).expect(401);
+    await request(app).get(event).set('Cookie',excluded).expect(404);
+    expect((await request(app).get(event).set('Cookie',invited).expect(200)).body.registration_roster).toEqual([]);
+
+    await db.run("UPDATE players SET nickname='Филин' WHERE id='member'");
+    await request(app).post(`${event}/register`).set('Cookie',invited).send({with_guest:true}).expect(200);
+    await request(app).post(`${event}/register`).set('Cookie',cookie('guest')).send({}).expect(200);
+    await request(app).delete(`${event}/register`).set('Cookie',cookie('guest')).expect(200);
+    const detail = await request(app).get(event).set('Cookie',cookie('guest')).expect(200);
+    expect(detail.headers['cache-control']).toBe('private, no-store');
+    expect(detail.body.registration_roster).toEqual([{nickname:'Филин', guest_count:1}]);
+    expect(detail.body.participant_count).toBe(2);
+
+    const other = await request(app).post(base).set('Cookie',host).send(eventBody()).expect(201);
+    const otherPath = `${base}/${other.body.id}`;
+    await request(app).post(`${otherPath}/status`).set('Cookie',host).send({status:'published'}).expect(200);
+    await request(app).post(`${otherPath}/register`).set('Cookie',invited).send({}).expect(200);
+    expect((await request(app).get(otherPath).set('Cookie',invited).expect(200)).body).not.toHaveProperty('registration_roster');
+  });
+
   it('shows the event program only after publication and reserves each role without overbooking', async () => {
     const {app} = await setup();
     const host = cookie('host'), one = cookie('member'), two = cookie('guest');

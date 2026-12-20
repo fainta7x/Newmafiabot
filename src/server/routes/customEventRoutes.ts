@@ -9,6 +9,8 @@ import { readEventProgram, type ProgramActivity, type ProgramRole } from '../../
 import { loadSantaForOrganizer } from '../services/secretSantaService.ts';
 
 const router = Router();
+// Only this corporate event opts into sharing its signup list in the player app.
+const CORPORATE_ROSTER_EVENT_ID = '9a460692-7852-4c88-8505-1ca18ff85eda';
 const bool = (value: unknown) => value === true || value === 1 || value === '1';
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const iso = (value: unknown, required = true) => {
@@ -276,12 +278,23 @@ router.get('/:id', async (req: AuthenticatedRequest, res) => {
   const invited = Boolean(await req.db.get('SELECT 1 FROM custom_event_invitations WHERE event_id=? AND player_id=?', [event.id,playerId]));
   if (!canSee(event, player, invited, playerId)) return res.status(404).json({ error: 'Событие не найдено' });
   const mine = await req.db.get<any>('SELECT status,guest_count FROM custom_event_registrations WHERE event_id=? AND player_id=?', [event.id,playerId]);
+  let registration_roster: { nickname: string; guest_count: number }[] | undefined;
+  if (player && event.id === CORPORATE_ROSTER_EVENT_ID && event.status === 'published') {
+    // Reuse the same authenticated event visibility check above. Return no player IDs,
+    // legal names, contacts, guest identities or cancelled registrations.
+    registration_roster = await req.db.all(
+      `SELECT p.nickname, r.guest_count
+       FROM custom_event_registrations r JOIN players p ON p.id=r.player_id
+       WHERE r.event_id=? AND r.status='registered'
+       ORDER BY r.created_at, p.nickname COLLATE NOCASE, p.id`, [event.id]);
+    res.set('Cache-Control', 'private, no-store');
+  }
   const {program_json, ...publicEvent} = event;
   const choices = program_json ? await activityChoices(req.db, event.id) : [];
   const program = readEventProgram(program_json).map((activity) => ({...activity, playerCount: choices.filter((c) => c.activity_id === activity.id && c.role === 'player').length,
     spectatorCount: choices.filter((c) => c.activity_id === activity.id && c.role === 'spectator').length,
     myRole: choices.find((c) => c.activity_id === activity.id && c.player_id === playerId)?.role ?? null}));
-  return res.json({ ...publicEvent, program: program_json ? program : null, registration_status: mine?.status === 'registered' ? 'registered' : null, guest_count: mine?.status === 'registered' ? Number(mine.guest_count || 0) : 0 });
+  return res.json({ ...publicEvent, registration_roster, program: program_json ? program : null, registration_status: mine?.status === 'registered' ? 'registered' : null, guest_count: mine?.status === 'registered' ? Number(mine.guest_count || 0) : 0 });
 });
 
 router.post('/:id/register', async (req: AuthenticatedRequest, res) => {

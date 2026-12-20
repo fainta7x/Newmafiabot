@@ -107,6 +107,10 @@ for (const [width, height, wideFont] of VIEWPORTS) {
         await page.goto(url);
         await page.waitForLoadState('networkidle').catch(() => {});
         if (name === 'corporate-program-player') {
+          const roster = page.getByRole('region', { name: 'Кто записался' });
+          await expect(roster.getByRole('listitem')).toHaveCount(2);
+          await expect(roster.getByText('Борис с длинным ником')).toBeVisible();
+          await expect(roster.getByText('+1 гость', { exact: true })).toBeVisible();
           await expect(page.getByRole('region', { name: 'Программа', exact: true }).getByRole('heading', { level: 3 })).toHaveCount(9);
           await expect(page.getByRole('button', { name: 'Игрок · 2/8 ✓' })).toBeVisible();
           await expect(page.getByRole('region', { name: 'Обмен подарками' }).getByRole('link', { name: /Тайного Санту/ })).toHaveAttribute('href', '/player/santa');

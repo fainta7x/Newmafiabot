@@ -12,6 +12,7 @@ type CustomEvent = {
   program?: EventProgramActivity[] | null; status?: string;
   price_rub: number; participant_limit: number; participant_count: number; remaining_places?: number;
   registration_open: number; registration_status?: string | null; allow_guest: number; guest_count?: number;
+  registration_roster?: { nickname: string; guest_count: number }[];
 };
 
 const date = (value: string) => new Date(value).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
@@ -60,6 +61,21 @@ export default function PlayerCustomEventDetail({ eventId, onBack, onSaved }: { 
       {error ? <p className="mt-3 rounded-xl bg-rose-300/[0.08] px-3 py-2 text-sm text-rose-100">{error}</p> : null}
       <button type="button" disabled={busy || (!registered && (!Number(event.registration_open) || Number(event.participant_count) >= Number(event.participant_limit)))} onClick={() => void save()} className={`mt-3 min-h-12 w-full rounded-2xl text-sm font-semibold disabled:opacity-40 ${registered ? 'bg-white/[0.08] text-white' : 'bg-white text-black'}`}>{busy ? 'Сохраняем…' : registered ? 'Отменить запись' : Number(event.registration_open) ? 'Записаться' : 'Запись закрыта'}</button>
       {registered ? <p className="mt-2 text-center text-xs text-emerald-200/70">Запись есть{Number(event.guest_count) ? ' вместе с гостем' : ''}</p> : null}
+      {event.registration_roster ? (
+        <section aria-labelledby="registration-roster-title" className="mt-4 rounded-[20px] border border-white/[0.07] bg-white/[0.035] p-3.5">
+          <h2 id="registration-roster-title" className="text-sm font-semibold">Кто записался</h2>
+          {event.registration_roster.length ? (
+            <ul className="mt-2 divide-y divide-white/[0.07] text-sm">
+              {event.registration_roster.map(({ nickname, guest_count }, index) => (
+                <li key={index} className="flex items-start justify-between gap-3 py-2">
+                  <span className="min-w-0 break-words text-white/85">{nickname}</span>
+                  {guest_count ? <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-xs text-white/70">+{guest_count} гость</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-2 text-sm text-white/55">Пока никто не записался.</p>}
+        </section>
+      ) : null}
       {event.program ? [false, true].map((exchange) => {
         const items = event.program!.filter((item) => Boolean(item.link) === exchange);
         const heading = exchange ? "Обмен подарками" : "Программа";

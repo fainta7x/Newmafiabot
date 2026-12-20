@@ -28,7 +28,7 @@ describe('secret santa', () => {
     await db.run(`INSERT INTO game_evenings (id,title,starts_at,timezone,format,status,capacity,default_price,created_at,updated_at)
       VALUES ('old','Прошлый','2026-11-20T16:00:00Z','Europe/Moscow','CASUAL','completed',20,0,'x','x')`);
   });
-  afterEach(() => { vi.unstubAllEnvs(); db.sqlite.close(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); db.sqlite.close(); });
   const going = async (playerId: string, response = 'going') => db.run(`INSERT INTO evening_participants (id,evening_id,player_id,response_status,created_at,updated_at) VALUES (?,?,?,?,'x','x')`, [`ep-${playerId}`, 'ev', playerId, response]);
   const openWith = async (players: string[]) => {
     const { event } = await createSantaEvent(db, t0);
@@ -192,6 +192,9 @@ describe('secret santa', () => {
   });
 
   it('API: the player and the organizer routes', async () => {
+    // API eligibility uses the current date; keep the fixed December fixtures in its future.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(t0);
     const app = await createApp(db);
     const org = `organizer_token=${generateOrganizerToken()}`;
     expect((await request(app).get('/api/crm/santa')).status).toBe(401);

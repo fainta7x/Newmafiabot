@@ -6,6 +6,7 @@ import { weeklyAnnouncementDueMs } from '../../lib/weeklyAnnouncementDue.ts';
 import { runOneTimeEveningPlans } from './oneTimeEveningPlans.ts';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { ensureWeeklyEveningAutomationSchema } from '../../db/ensureWeeklyEveningAutomationSchema.ts';
+import { skipDec25ClubRecreation } from '../../db/applyDec18EveningRepair.ts';
 import { ensureTelegramPublishingSchema } from '../../db/ensureTelegramPublishingSchema.ts';
 import { ensureVkIntegrationSchema } from '../../db/ensureVkIntegrationSchema.ts';
 import { ensureSlotsForEvening } from './eveningSlotPlanningService.ts';
@@ -115,6 +116,8 @@ async function createPublishedFridayEvening(db: DatabaseWrapper, date: Date, sch
     };
   }
 
+  if (await skipDec25ClubRecreation(db, key)) return { evening: null, created: false };
+
   const template = await db.get<any>(`
     SELECT venue, capacity, timezone
       FROM game_evenings
@@ -171,6 +174,8 @@ async function ensureNoviceFridayEvening(db: DatabaseWrapper, date: Date, schedu
     `SELECT id FROM game_evenings WHERE substr(starts_at, 1, 10) = ? AND UPPER(COALESCE(format, '')) = 'NOVICE' LIMIT 1`, [key]);
   if (present) return null;
   const prices = await loadPriceSettings(db);
+  if (await skipDec25ClubRecreation(db, key)) return { evening: null, created: false };
+
   const template = await db.get<any>(`SELECT venue, capacity FROM game_evenings WHERE status != 'cancelled' ORDER BY starts_at DESC LIMIT 1`);
   const id = randomUUID();
   const stamp = new Date().toISOString();

@@ -191,6 +191,34 @@ describe('secret santa', () => {
     expect((await loadSantaForOrganizer(db, t0)).event?.posted).toBe(true);
   });
 
+  it('the draw announcement goes once, does not disclose pairs, and recovers missing private deliveries', async () => {
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test-token');
+    vi.stubEnv('TELEGRAM_BOT_USERNAME', 'santa_test_bot');
+    vi.stubEnv('PUBLIC_APP_URL', 'https://club.example');
+    await ensureTelegramPublishingSchema(db);
+    const id = await openWith(['a', 'b', 'c', 'd', 'g']);
+    await going('e');
+    await going('f');
+    await bindSantaEvening(db, id, { evening_id: 'ev' }, t0);
+    await drawSanta(db, id, t0);
+    const before = (await loadSantaForPlayer(db, 'a', t0)).event!;
+    // Simulate interruption after the pair transaction, before one result is queued.
+    await db.run('DELETE FROM personal_notification_deliveries WHERE notification_key = ?', [`santa:${id}:result:a`]);
+    await db.run('DELETE FROM telegram_message_outbox WHERE message_key = ?', [`santa:${id}:result:a`]);
+    const sent: any[] = [];
+    const fetchImpl = (async (_url: string, init: any) => { sent.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ ok: true, result: { message_id: 8 } }), { status: 200 }); }) as unknown as typeof fetch;
+    expect(await runSecretSanta(db, fetchImpl, t0)).toBe(1);
+    expect(await runSecretSanta(db, fetchImpl, t0)).toBe(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain('Жеребьёвка Тайного Санты и Шмурдяка прошла');
+    expect(sent[0].text).not.toContain('ты даришь подарок игроку');
+    expect(JSON.stringify(sent[0].reply_markup)).toContain('https://t.me/santa_test_bot?startapp=santa');
+    const rows = await db.all<{ text: string; player_id: string }>('SELECT text,player_id FROM personal_notification_deliveries WHERE notification_key LIKE ?', [`santa:${id}:result:%`]);
+    expect(rows).toHaveLength(5);
+    expect(rows.find(r => r.player_id === 'a')?.text).toBe(santaResultText(before.recipient!.nickname, before.shmurdyak!.nickname, before.evening!));
+    expect((await loadSantaForPlayer(db, 'a', t0)).event).toEqual(before);
+  });
+
   it('API: the player and the organizer routes', async () => {
     // API eligibility uses the current date; keep the fixed December fixtures in its future.
     vi.useFakeTimers({ toFake: ['Date'] });

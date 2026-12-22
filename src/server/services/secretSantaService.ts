@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import {
-  SANTA_GIFT_LIMIT_RUB, SANTA_MIN_PARTICIPANTS, SANTA_MONDAY_HOUR_MSK, santaAnnouncementText, santaCircle, santaDayBeforeText, santaMondayText,
+  SANTA_GIFT_LIMIT_RUB, SANTA_MIN_PARTICIPANTS, SANTA_MONDAY_HOUR_MSK, santaAnnouncementText, santaCircle, santaDayBeforeText, santaDrawAnnouncementText, santaMondayText,
   santaResultText, santaSignupEnd, shmurdyakFor, type SantaEvening, type SantaOrganizerState, type SantaPlayer, type SantaPlayerState, type SantaStatus,
 } from '../../shared/secretSanta.ts';
 import { getEveningResponse } from '../../lib/eveningResponse.ts';
@@ -263,11 +263,18 @@ export async function drawSanta(db: DatabaseWrapper, eventId: string, now = new 
     event = row;
   });
   const row = event as unknown as EventRow;
-  const evening = eveningOf(row)!;
+  await queueSantaResults(db, row);
+
+  return loadSantaForOrganizer(db, now);
+}
+
+/** The pairs are immutable; the routing ledger/outboxes deduplicate by key and recover interrupted writes. */
+async function queueSantaResults(db: DatabaseWrapper, row: EventRow) {
+  const evening = eveningOf(row);
+  if (!evening) return;
   for (const item of await assignmentsOf(db, row.id)) {
     await queue(db, `santa:${row.id}:result:${item.giver}`, item.giver, row.id, santaResultText(item.receiver_nick, item.shmurdyak_nick, evening));
   }
-  return loadSantaForOrganizer(db, now);
 }
 
 const moscow = (at: Date) => new Date(at.getTime() + MSK_OFFSET_MS);
@@ -325,9 +332,30 @@ async function postAnnouncement(db: DatabaseWrapper, row: EventRow, fetchImpl: t
   }
 }
 
+/** The completion post has a different durable delivery key from the signup announcement. */
+async function postDrawAnnouncement(db: DatabaseWrapper, row: EventRow, fetchImpl: typeof fetch, now: Date) {
+  const evening = eveningOf(row);
+  if (row.status !== 'drawn' || !evening || now.getTime() >= new Date(evening.starts_at).getTime() || isEveningPublishingPaused()) return 0;
+  await ensureClubResultPostSchema(db);
+  const key = `secret-santa-drawn:${row.id}`;
+  if (!(await claim(db, key, 'secret-santa-drawn', '', null))) return 0;
+  try {
+    const link = await miniAppLink(PATH);
+    const result = await sendText(db, NEWS_DESTINATION, santaDrawAnnouncementText(evening), fetchImpl, undefined,
+      link ? { inline_keyboard: [[{ text: '🎅 Посмотреть', url: link }]] } : undefined, { key: `club:${key}`, kind: 'club-result' });
+    await finish(db, key, result);
+    return result.ok ? 1 : 0;
+  } catch (error: any) {
+    await finish(db, key, { ok: false, temporary: true, error: error?.message || String(error) });
+    return 0;
+  }
+}
+
 /** The minute scan: the «Новости» post and the reminders. */
 export async function runSecretSanta(db: DatabaseWrapper, fetchImpl: typeof fetch = fetch, now = new Date()) {
   const row = await currentEvent(db, now);
   if (!row) return 0;
-  return (await postAnnouncement(db, row, fetchImpl)) + (await queueSantaReminders(db, now));
+  const evening = eveningOf(row);
+  if (row.status === 'drawn' && evening && now.getTime() < new Date(evening.starts_at).getTime()) await queueSantaResults(db, row);
+  return (await postAnnouncement(db, row, fetchImpl)) + (await postDrawAnnouncement(db, row, fetchImpl, now)) + (await queueSantaReminders(db, now));
 }

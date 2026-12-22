@@ -64,6 +64,13 @@ export const santaAnnouncementText = () => [
   'Запишись в приложении и подтверди участие. Когда запись закроется, каждому участнику бот напишет, кому он дарит. Пары выпадают только между записавшимися 👇',
 ].join('\n');
 
+/** Public completion announcement: never contains assignments or participant names. */
+export const santaDrawAnnouncementText = (evening: SantaEvening) => [
+  '🎅 Жеребьёвка Тайного Санты и Шмурдяка прошла!',
+  'Участники, общие результаты не раскрываем 🤫 Узнать, кому дарить подарок и антиподарок, можно в личке от бота или в приложении.',
+  `Обмен — на вечере ${eveningLine(evening)}.`,
+].join('\n\n');
+
 const shmurdyakLine = (shmurdyak: string | null) => shmurdyak ? `😈 ${SHMURDYAK_NAME}: ${shmurdyak} — ему нужен антиподарок (без лимита).` : '';
 
 /** The personal message after the draw (the first of the three reminders, owner: «как получаешь цель»). */

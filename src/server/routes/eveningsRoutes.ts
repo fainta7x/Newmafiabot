@@ -3,7 +3,7 @@ import { loadEveningPrices, loadPriceSettings } from '../services/eveningPriceSe
 import { openEveningSql } from '../../lib/eveningStatus.ts';
 import { loadEveningPeople } from '../services/eveningPeopleService.ts';
 import { Router, type Response } from 'express';
-import { notifyEveningCancelled, recordEveningCancellation } from '../services/eveningShortfallService.ts';
+import { notifyEveningCancelled, recordEveningCancellation, restoreCancelledEvening } from '../services/eveningShortfallService.ts';
 import crypto from 'crypto';
 import { getDb, type DatabaseWrapper } from '../../db/index.ts';
 import { ensureEveningSlotsSchema } from '../../db/ensureEveningSlotsSchema.ts';
@@ -225,6 +225,12 @@ router.patch('/:id', requireOrganizerAuth, async (req, res) => {
     const evening = await db.get<any>('SELECT * FROM game_evenings WHERE id = ?', [eveningId]);
     if (!evening) return res.status(404).json({ error: 'Игровой вечер не найден' });
     if (evening.status === 'completed' || evening.settled_at) return res.status(400).json({ error: 'Завершённый вечер доступен только для чтения' });
+
+    if (evening.status === 'cancelled' && data.status === 'published') {
+      if (!await restoreCancelledEvening(db, eveningId)) return res.status(409).json({ error: 'Этот вечер нельзя восстановить' });
+      return res.json(withCanonicalFormat(await db.get<any>('SELECT * FROM game_evenings WHERE id=?', [eveningId])));
+    }
+    if (evening.status === 'cancelled') return res.status(409).json({ error: 'Сначала восстановите вечер' });
 
     // Taking back a mistaken «Начать вечер» (owner, 2026-10-22): only while the evening has no game yet.
     if (evening.status === 'active' && data.status && data.status !== 'active') {

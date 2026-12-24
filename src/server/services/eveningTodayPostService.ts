@@ -14,7 +14,7 @@ import { announcementCoverUrl, loadAnnouncementPhoto, pickAnnouncementPhotoId, u
 import { saveVkManualPhoto } from './vkManualPhotoService.ts';
 import { getPublicAppBaseUrl } from '../runtimeConfig.ts';
 import { enqueueOrganizerNotification } from './organizerNotificationService.ts';
-import { loadEveningShortfall } from './eveningShortfallService.ts';
+import { isAutomaticCancellationProtected, loadEveningShortfall } from './eveningShortfallService.ts';
 import { isEveningPublishingPaused } from './eveningPublishingPause.ts';
 import { russianPlural } from '../../lib/russianPlural.ts';
 import { generateEveningSeatingPlan } from './eveningSeatingGenerationService.ts';
@@ -357,13 +357,14 @@ export async function runTodayPostSchedule(db: DatabaseWrapper, now = Date.now()
     // Anything already sent or skipped is the organizer's decision.
     if (evening.telegram_status || evening.vk_status || evening.skipped_at) continue;
     const id = String(evening.id);
+    if (await isAutomaticCancellationProtected(db, id, now)) continue;
     const plan = await loadEveningSlotPlan(db, id).catch(() => null);
     if (!plan?.slots.length) continue;
     // No game has a full table and the evening is under its player minimum: cancel by itself (owner, 2026-10-02).
     if (plan.event.assembled_slots === 0 && (await loadEveningShortfall(db, id))?.short) {
       try {
         const { cancelEveningByOrganizer } = await import('./eveningCancelService.ts');
-        await cancelEveningByOrganizer(db, id, { reason: 'shortfall' }, fetchImpl);
+        await cancelEveningByOrganizer(db, id, { reason: 'shortfall', automatic: true }, fetchImpl);
         actions += 1;
       } catch (error) {
         console.error('[TODAY POST] automatic cancellation failed:', error);

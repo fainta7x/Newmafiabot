@@ -17,7 +17,7 @@ type Step = {
   detail?: string;
   status: StepStatus;
   target?: EveningSection;
-  action?: 'publish' | 'start' | 'unstart' | 'gathered_post' | 'today_post' | 'cancel_evening';
+  action?: 'publish' | 'start' | 'unstart' | 'gathered_post' | 'today_post' | 'cancel_evening' | 'restore_evening';
   task_id?: string;
 };
 type Stage = { id: string; title: string; hint: string; state: 'done' | 'attention' | 'current' | 'upcoming'; steps: Step[] };
@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<NonNullable<Step['action']>, string> = {
   gathered_post: 'Сделать фото',
   today_post: 'Подготовить пост',
   cancel_evening: 'Отменить',
+  restore_evening: 'Восстановить вечер',
 };
 
 const StepIcon = ({ status }: { status: StepStatus }) => {
@@ -60,6 +61,7 @@ export default function EveningRouteView({ eveningId, refreshKey = 0, active = t
   const [cancelOpen, setCancelOpen] = useState(false);
   // «Начать вечер» asks first (owner, 2026-10-22: a mistaken tap started an evening that was not full).
   const [startAsk, setStartAsk] = useState<Step | null>(null);
+  const [restoreAsk, setRestoreAsk] = useState<Step | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -82,6 +84,7 @@ export default function EveningRouteView({ eveningId, refreshKey = 0, active = t
 
   const run = async (step: Step, confirmed = false) => {
     if (busy) return;
+    if (step.action === 'restore_evening' && !confirmed) { setRestoreAsk(step); return; }
     if (step.action === 'start' && !confirmed) { setStartAsk(step); return; }
     if (step.action === 'gathered_post') { setGatheredOpen(true); return; }
     if (step.action === 'today_post') { setTodayOpen(true); return; }
@@ -95,7 +98,7 @@ export default function EveningRouteView({ eveningId, refreshKey = 0, active = t
         await api.updateEvening(eveningId, { status: 'published' } as any);
       } else if (step.action === 'start') {
         await api.updateEvening(eveningId, { status: 'active' } as any);
-      } else if (step.action === 'unstart') {
+      } else if (step.action === 'unstart' || step.action === 'restore_evening') {
         await api.updateEvening(eveningId, { status: 'published' } as any);
       }
       onChanged?.();
@@ -133,6 +136,15 @@ export default function EveningRouteView({ eveningId, refreshKey = 0, active = t
         busy={Boolean(busy)}
         onCancel={() => setStartAsk(null)}
         onConfirm={async () => { const step = startAsk; setStartAsk(null); if (step) await run(step, true); }}
+      />
+      <ConfirmDialog
+        open={Boolean(restoreAsk)}
+        title="Восстановить вечер?"
+        description="Запись снова откроется, состав и игры сохранятся. Автоотмена этого вечера отключится. Уже отправленные сообщения об отмене не исчезнут."
+        confirmLabel="Восстановить"
+        busy={Boolean(busy)}
+        onCancel={() => setRestoreAsk(null)}
+        onConfirm={async () => { const step = restoreAsk; setRestoreAsk(null); if (step) { await run(step, true); setOpen('gather'); } }}
       />
       <GatheredPostSheet eveningId={eveningId} open={gatheredOpen} onClose={() => setGatheredOpen(false)} onDone={() => { setGatheredOpen(false); onChanged?.(); void load(); }} />
       <CancelEveningSheet eveningId={eveningId} open={cancelOpen} onClose={() => setCancelOpen(false)} onDone={() => { setCancelOpen(false); onChanged?.(); void load(); }} />

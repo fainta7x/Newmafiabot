@@ -19,15 +19,17 @@ const data={tournament:{id:'t',title:'Кубок клуба',date:'2026-11-20T16
  games:[game(1,'completed'),game(2,'completed'),game(3,'active')],table_hidden:hidden,provisional:true,
  standings:hidden?null:names.map((nickname,i)=>({place:i+1,nickname,is_me:i===1,games_played:2,wins:1,total_points:2-i*0.1,additional_total:1-i*0.1})),nominations:hidden?null:[]};
 const organizerTournament={id:'t',title:'Gun Town Cup 5',date:'2026-11-29T08:00:00Z',venue:'Калуга',status:'draft',tournament_evening_flow:1,organizer_player_id:'owner',judge_player_id:'judge',participants:names.map((name,index)=>({id:`p${index}`,participant_number:index+1,display_name:name})),games:[],start_readiness:{ready:false,errors:['Необходимо 10 игр (найдено: 0)']}};
-globalThis.fetch=async(input)=>{
+globalThis.fetch=async(input,init)=>{
  const url=String(input);
- const body=mode==='official-results'?(url.endsWith('/final-readiness')?{ready:true}:url.endsWith('/standings')?{standings:[]}:url.endsWith('/final-resolutions')?{resolutions:[]}:url.endsWith('/publish')?{success:true}:{...organizerTournament,status:'completed'}):mode!=='public-link'?data:url.endsWith('/public-link')?{path:'/tournaments/results/permanent-tournament-link'}:url.includes('/api/players')?[]:organizerTournament;
+ const body=mode==='delete'?(init?.method==='DELETE'?{success:true}:url.includes('/api/players')?[]:{...organizerTournament,title:'mistake-demo',status:'active'}):mode==='official-results'?(url.endsWith('/final-readiness')?{ready:true}:url.endsWith('/standings')?{standings:[]}:url.endsWith('/final-resolutions')?{resolutions:[]}:url.endsWith('/publish')?{success:true}:{...organizerTournament,status:'completed'}):mode!=='public-link'?data:url.endsWith('/public-link')?{path:'/tournaments/results/permanent-tournament-link'}:url.includes('/api/players')?[]:organizerTournament;
  return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
 };
 try{sessionStorage.setItem('player-tournament:t:section',mode.startsWith('results')?'results':'games');}catch{/* preview */}
 const root=createRoot(document.getElementById('root')!);
 if(mode==='official-results'){
  root.render(<div className="mx-auto max-w-3xl p-3"><AppConfirmHost/><TournamentOfficialResults tournamentId="t" refreshTrigger={0} onResolve={()=>undefined}/></div>);
+}else if(mode==='delete'){
+ root.render(<div className="mx-auto max-w-3xl p-3"><TournamentDetailView tournamentId="t" onBack={()=>root.render(<div role="status">Турнир удалён</div>)}/></div>);
 }else if(mode==='public-link'){
  root.render(<div className="mx-auto max-w-3xl p-3"><TournamentDetailView tournamentId="t" onBack={()=>undefined}/></div>);
 }else if(mode.startsWith('seating-')){

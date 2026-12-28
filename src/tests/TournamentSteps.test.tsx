@@ -7,9 +7,10 @@ const tournament = {
   tournament_evening_flow: 1, organizer_player_id: 'owner', judge_player_id: 'judge',
   participants: [{ id: 'a' }, { id: 'b' }], games: [],
 };
+const deleteTournament = vi.fn(async (_id: string) => ({ success: true }));
 const sendSeatMessages = vi.fn(async () => ({ success: true, game_number: 1, players: 10, new_sent: 8, reached: 8, unreachable: 2 }));
 vi.mock('../lib/api.ts', () => ({
-  api: { getTournament: vi.fn(async () => tournament), getPlayers: vi.fn(async () => []), sendTournamentSeatMessages: sendSeatMessages },
+  api: { getTournament: vi.fn(async () => tournament), getPlayers: vi.fn(async () => []), sendTournamentSeatMessages: sendSeatMessages, deleteTournament },
 }));
 vi.mock('../components/crm/tournaments/TournamentEveningSettingsPanel.tsx', () => ({ TournamentEveningSettingsPanel: ({ section }: { section?: string }) => <div>{section === 'registration' ? 'РЕГИСТРАЦИЯ' : 'ПАРАМЕТРЫ'}</div> }));
 vi.mock('../components/crm/tournaments/TournamentOfficialResults.tsx', () => ({ TournamentOfficialResults: () => <div>ОФИЦИАЛЬНЫЕ ИТОГИ</div> }));
@@ -51,6 +52,21 @@ describe('tournament step screen', () => {
     expect(await screen.findByText('ОФИЦИАЛЬНЫЕ ИТОГИ')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Скопировать ссылку на таблицу' })).toHaveLength(1);
     tournament.status = 'draft';
+  });
+
+  it('deletes a mistaken active tournament only after the explicit confirmation', async () => {
+    tournament.status = 'active';
+    tournament.games = [{ id: 'g1', status: 'planned' }] as any;
+    const onBack = vi.fn();
+    render(<TournamentDetailView tournamentId="t1" onBack={onBack} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить турнир' }));
+    expect(deleteTournament).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('app-confirm-ok'));
+    await waitFor(() => expect(deleteTournament).toHaveBeenCalledWith('t1'));
+    expect(onBack).toHaveBeenCalled();
+    cleanup();
+    tournament.status = 'draft';
+    tournament.games = [];
   });
 
   it('shows the same step screen for a tournament made the old way: one format for everybody (owner, 2026-10-06)', async () => {

@@ -1055,6 +1055,8 @@ export const api = {
     request<{ success: boolean; game: TournamentGame }>(`/api/tournaments/${tournamentId}/games/${gameId}/start`, {
       method: 'POST',
     }),
+  deleteTournament: (id: string) =>
+    request<{ success: boolean }>(`/api/tournaments/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   cancelTournament: (id: string) =>
     request<{ success: boolean; notified: number; audience: number }>(`/api/tournaments/${id}/cancel`, { method: 'POST' }),
   resetTournamentGameToPlanned: (tournamentId: string, gameId: string) =>

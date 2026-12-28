@@ -2,7 +2,7 @@ import { parseSeatingMode } from '../services/tournamentSeatingPlan.ts';
 import { Router, type Response } from 'express';
 import crypto from 'crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
-import { getAuthenticatedOrganizerActorId, requireOrganizerAuth, type AuthenticatedRequest } from '../auth.ts';
+import { getAuthenticatedOrganizerActorId, requireClubOwner, requireOrganizerAuth, type AuthenticatedRequest } from '../auth.ts';
 import baseRouter from './tournamentsRoutesBase.ts';
 export { validateTournamentBackupData } from '../services/tournamentBackupService.ts';
 import { evaluateAchievementsForPlayers } from '../services/playerAchievementsService.ts';
@@ -12,6 +12,7 @@ import { rebuildCanonicalEloRatings } from '../services/eloRatingService.ts';
 import { syncTrustedTournamentAwards } from '../services/playerVerifiedAwardsService.ts';
 import { queuePersonalNotification } from '../services/personalNotificationRouterService.ts';
 import { createPreviewCheckpoint } from '../../db/previewDatabaseCheckpoint.ts';
+import { deleteUnplayedTournament } from '../services/tournamentDeletionService.ts';
 import {
   computeFlexibleCompleteReadiness,
   computeFlexibleStartReadiness,
@@ -332,6 +333,18 @@ router.post('/:id/games/:gameId/reset-to-planned', requireOrganizerAuth, async (
     return res.json({ success: true, game: await db.get<any>('SELECT * FROM tournament_games WHERE id = ?', [gameId]) });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Ошибка сброса игры' });
+  }
+});
+
+// Delete an erroneous / abandoned tournament without touching actual sporting or financial history.
+router.delete('/:id', requireOrganizerAuth, requireClubOwner, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await deleteUnplayedTournament(req.db as DatabaseWrapper, String(req.params.id), getAuthenticatedOrganizerActorId(req));
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('[TOURNAMENT] deletion failed:', error);
+    return res.status(500).json({ error: 'Не удалось удалить турнир' });
   }
 });
 

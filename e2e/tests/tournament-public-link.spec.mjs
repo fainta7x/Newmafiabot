@@ -17,7 +17,7 @@ for (const [width, height] of [[360,640],[390,844],[1366,768],[1440,900],[1920,1
   });
 }
 
-for (const [width, height] of [[360,640],[390,844]]) {
+for (const [width, height] of [[360,640],[390,844],[1366,768],[1440,900],[1920,1089]]) {
   test(`delete unplayed tournament with confirmation at ${width}x${height}`, async ({page},info) => {
     await page.setViewportSize({width,height});
     await page.goto('/e2e/player-tournament.html?mode=delete');

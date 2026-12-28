@@ -1,3 +1,4 @@
+import { appConfirm } from '../../../lib/appConfirm.ts';
 import { organizerHeaders } from '../../../lib/organizerAuth.ts';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Send } from 'lucide-react';
@@ -115,6 +116,8 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
   const [telegramBusy, setTelegramBusy] = useState(false);
   const [telegramMessage, setTelegramMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,6 +138,20 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
 
   const games = tournament?.games || [];
   const [error, setError] = useState<string | null>(null);
+
+  const handleDeleteTournament = async () => {
+    if (!tournament || deleteBusy) return;
+    const confirmed = await appConfirm(`Турнир «${tournament.title}», его записи участников и запланированные игры будут удалены без возможности восстановления.`, { title: 'Удалить турнир?', confirmLabel: 'Удалить турнир', danger: true });
+    if (!confirmed) return;
+    setDeleteBusy(true); setDeleteError(null);
+    try {
+      await api.deleteTournament(tournamentId);
+      onBack();
+    } catch (err: any) {
+      setDeleteError(err.message || 'Не удалось удалить турнир');
+    } finally { setDeleteBusy(false); }
+  };
+  const canDelete = tournament && ['draft', 'active', 'cancelled'].includes(String(tournament.status)) && !tournament.published_at && !tournament.results_published_at && games.every((game: any) => game.status === 'planned' && !game.started_at && !game.completed_at && !game.protocol_status);
 
   const publishTelegram = async () => {
     if (telegramBusy) return;
@@ -222,6 +239,8 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({ tour
             })}
           </nav>
           <PublicTableLink tournamentId={tournamentId} />
+          {canDelete && <button type="button" disabled={deleteBusy} onClick={() => void handleDeleteTournament()} className="mt-2 min-h-[44px] rounded-xl border border-danger/30 px-3 text-xs font-bold text-danger disabled:opacity-40">{deleteBusy ? 'Удаляем…' : 'Удалить турнир'}</button>}
+          {deleteError && <p role="alert" className="mt-2 rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger">{deleteError}</p>}
         </section>
 
         <AppConfirmHost />

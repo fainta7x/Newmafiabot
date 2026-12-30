@@ -1,3 +1,4 @@
+import { eveningJudgeIdentity } from './eveningStaffService.ts';
 import { isOpenEvening } from '../../lib/eveningStatus.ts';
 import crypto from 'crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
@@ -148,11 +149,7 @@ const loadEvening = async (db: DatabaseWrapper, eveningId: string): Promise<Even
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evening_staff_assignments'",
   );
   if (staffTable) {
-    const staff = await db.get<{ nickname: string }>(`
-      SELECT p.nickname FROM evening_staff_assignments s
-        JOIN players p ON p.id = s.judge_player_id
-       WHERE s.evening_id = ? LIMIT 1
-    `, [eveningId]);
+    const staff = await eveningJudgeIdentity(db, eveningId);
     evening.judge_nickname = staff?.nickname || null;
   }
   return evening;

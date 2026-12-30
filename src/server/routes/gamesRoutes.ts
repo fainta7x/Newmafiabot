@@ -7,7 +7,7 @@ import { getDb, type DatabaseWrapper } from '../../db/index.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { allowedTableSizes, isSupportedTableSize } from '../../lib/tableComposition.ts';
 import { reconcileNoviceEveningCharges } from '../services/eveningSlotPlanningService.ts';
-import { autoAssignEveningOrganizer, eveningJudgeId, eveningOrganizerAssigned } from '../services/eveningStaffService.ts';
+import { autoAssignEveningOrganizer, eveningJudgeIdentity, eveningOrganizerAssigned } from '../services/eveningStaffService.ts';
 import { requireOrganizerAuth, type AuthenticatedRequest } from '../auth.ts';
 import baseRouter from './gamesRoutesBase.ts';
 import virtualRoleDealRouter from './virtualRoleDealRoutes.ts';
@@ -156,15 +156,15 @@ router.post('/evening/:eveningId', requireOrganizerAuth, async (req: Authenticat
     if (tableId && !await db.get('SELECT id FROM evening_tables WHERE id = ? AND evening_id = ?', [tableId, eveningId])) return res.status(400).json({ error: 'Выбранный стол не относится к этому вечеру' });
     const delegatedJudgeId = req.delegatedPlayerId ? String(req.delegatedPlayerId) : null;
     // No judge chosen for this game: the «Судья вечера» runs it (owner decision 2026-09-30).
-    const fallbackJudgeId = !req.body?.judge_player_id && !req.body?.judge_guest && !req.body?.judge_name ? await eveningJudgeId(db, eveningId) : null;
-    const requestedJudgeId = delegatedJudgeId || (req.body?.judge_player_id ? String(req.body.judge_player_id) : fallbackJudgeId);
+    const fallbackJudge = !req.body?.judge_player_id && !req.body?.judge_guest && !req.body?.judge_name ? await eveningJudgeIdentity(db, eveningId) : null;
+    const requestedJudgeId = delegatedJudgeId || (req.body?.judge_player_id ? String(req.body.judge_player_id) : fallbackJudge?.id ?? null);
     const judge = await resolveJudgeAssignment(db, {
       judge_player_id: requestedJudgeId,
-      judge_name: delegatedJudgeId ? null : (req.body?.judge_name ?? null),
+      judge_name: delegatedJudgeId ? null : (req.body?.judge_name ?? fallbackJudge?.nickname ?? null),
       required_format: requestedJudgeId ? String(evening.format || 'CASUAL') : undefined,
     });
     // Every game has a judge (user-approved 2026-09-24): a club player, or a named guest marked as such.
-    if (!judge.judge_player_id && !(req.body?.judge_guest === true && judge.judge_name)) {
+    if (!judge.judge_player_id && !((req.body?.judge_guest === true || (fallbackJudge && fallbackJudge.id === null)) && judge.judge_name)) {
       return res.status(400).json({ error: 'Выберите судью игры из клуба (или укажите судью-гостя).', code: 'judge_required' });
     }
 

@@ -39,7 +39,7 @@ type Slot = {
 };
 
 type Plan = {
-  event: EventItem & { judge?: { id: string; nickname: string } | null; assembled: boolean; assembled_slots: number; max_evening_price?: number | null; price_per_game?: number; required_slots?: number; required_players_per_slot?: number };
+  event: EventItem & { judge?: { id: string | null; nickname: string } | null; assembled: boolean; assembled_slots: number; max_evening_price?: number | null; price_per_game?: number; required_slots?: number; required_players_per_slot?: number };
   pricing?: EveningPrices;
   personal_price?: PersonalPrice | null;
   first_application_required?: boolean;

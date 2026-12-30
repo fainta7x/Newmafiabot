@@ -426,7 +426,7 @@ async function fillUpcomingEveningStaffOnce(db: DatabaseWrapper) {
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(evening_id) DO UPDATE SET
            organizer_player_id = COALESCE(evening_staff_assignments.organizer_player_id, excluded.organizer_player_id),
-           judge_player_id = COALESCE(evening_staff_assignments.judge_player_id, excluded.judge_player_id)`,
+           judge_player_id = CASE WHEN evening_staff_assignments.judge_guest_name IS NOT NULL THEN NULL ELSE COALESCE(evening_staff_assignments.judge_player_id, excluded.judge_player_id) END`,
         [evening.id, owner.id, canHostEveningFormat(owner, format) ? owner.id : null, now, now],
       );
     }
@@ -458,6 +458,9 @@ export async function ensureClubOperationsSchema(db: DatabaseWrapper): Promise<v
   const staffColumns = await db.all<{ name: string }>('PRAGMA table_info(evening_staff_assignments)');
   if (!staffColumns.some((column) => column.name === 'judge_player_id')) {
     await db.run('ALTER TABLE evening_staff_assignments ADD COLUMN judge_player_id TEXT REFERENCES players(id) ON DELETE SET NULL');
+  }
+  if (!staffColumns.some((column) => column.name === 'judge_guest_name')) {
+    await db.run('ALTER TABLE evening_staff_assignments ADD COLUMN judge_guest_name TEXT');
   }
   await fillUpcomingEveningStaffOnce(db);
   await ensureEveningFeeEvidenceSchema(db);

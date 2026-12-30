@@ -22,7 +22,7 @@ async function loadStaff(db: DatabaseWrapper, eveningId: string) {
   if (!evening) return null;
 
   const assignment = await db.get<any>(`
-    SELECT s.evening_id, s.organizer_player_id, s.judge_player_id, s.assigned_at, s.updated_at,
+    SELECT s.evening_id, s.organizer_player_id, s.judge_player_id, s.judge_guest_name, s.assigned_at, s.updated_at,
            p.nickname AS organizer_nickname, j.nickname AS judge_nickname
       FROM evening_staff_assignments s
       LEFT JOIN players p ON p.id = s.organizer_player_id
@@ -81,7 +81,7 @@ async function loadStaff(db: DatabaseWrapper, eveningId: string) {
     judge: assignment?.judge_player_id ? {
       player_id: assignment.judge_player_id,
       nickname: assignment.judge_nickname || null,
-    } : null,
+    } : assignment?.judge_guest_name ? { player_id: null, nickname: assignment.judge_guest_name } : null,
     organizers,
     judges,
     game_judges: gameJudges.map((game: any) => ({
@@ -188,8 +188,12 @@ router.patch('/:id/staff', requireOrganizerAuth, async (req, res) => {
     if (!evening) return res.status(404).json({ error: 'Вечер не найден' });
 
     // «Судья вечера» (owner decision 2026-09-30): set or change at any time before a game; null clears it.
-    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'judge_player_id')) {
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'judge_player_id') || Object.prototype.hasOwnProperty.call(req.body || {}, 'judge_guest_name')) {
       const requestedJudge = req.body.judge_player_id === null ? '' : String(req.body.judge_player_id || '').trim();
+      const rawGuest = req.body?.judge_guest_name;
+      if (rawGuest != null && (typeof rawGuest !== 'string' || Array.from(rawGuest).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) || rawGuest.trim().length > 80 || !rawGuest.trim())) return res.status(400).json({ error: 'Введите имя внешнего судьи (1–80 символов)' });
+      const guestName = typeof rawGuest === 'string' ? rawGuest.trim() : null;
+      if (requestedJudge && guestName) return res.status(400).json({ error: 'Выберите судью из клуба или укажите внешнего судью' });
       let judgeId: string | null = null;
       if (requestedJudge) {
         try {
@@ -199,14 +203,14 @@ router.patch('/:id/staff', requireOrganizerAuth, async (req, res) => {
           throw error;
         }
       }
-      const oldJudge = await db.get<{ judge_player_id: string | null }>('SELECT judge_player_id FROM evening_staff_assignments WHERE evening_id = ?', [eveningId]);
+      const oldJudge = await db.get<{ judge_player_id: string | null; judge_guest_name: string | null }>('SELECT judge_player_id, judge_guest_name FROM evening_staff_assignments WHERE evening_id = ?', [eveningId]);
       const stamp = new Date().toISOString();
       await db.run(`
-        INSERT INTO evening_staff_assignments (evening_id, organizer_player_id, judge_player_id, assigned_at, updated_at)
-        VALUES (?, NULL, ?, ?, ?)
-        ON CONFLICT(evening_id) DO UPDATE SET judge_player_id = excluded.judge_player_id, updated_at = excluded.updated_at
-      `, [eveningId, judgeId, stamp, stamp]);
-      if (evening.status === 'published' && String(oldJudge?.judge_player_id || '') !== String(judgeId || '')) {
+        INSERT INTO evening_staff_assignments (evening_id, organizer_player_id, judge_player_id, judge_guest_name, assigned_at, updated_at)
+        VALUES (?, NULL, ?, ?, ?, ?)
+        ON CONFLICT(evening_id) DO UPDATE SET judge_player_id = excluded.judge_player_id, judge_guest_name = excluded.judge_guest_name, updated_at = excluded.updated_at
+      `, [eveningId, judgeId, guestName, stamp, stamp]);
+      if (evening.status === 'published' && (String(oldJudge?.judge_player_id || '') !== String(judgeId || '') || String(oldJudge?.judge_guest_name || '') !== String(guestName || ''))) {
         await enqueueTelegramEveningSync(db, eveningId).catch((error) => console.warn('[EVENING STAFF] Telegram sync failed:', error));
         kickVkLiveEveningSync(db);
       }

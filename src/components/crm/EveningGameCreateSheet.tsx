@@ -53,6 +53,7 @@ export const EveningGameCreateSheet: React.FC<EveningGameCreateSheetProps> = ({ 
   const [judgePlayerId, setJudgePlayerId] = useState('');
   const [judgeName, setJudgeName] = useState('');
   const [eveningJudgeId, setEveningJudgeId] = useState('');
+  const [eveningGuestJudgeName, setEveningGuestJudgeName] = useState('');
   const [judgePickerOpen, setJudgePickerOpen] = useState(false);
   const autoPlanned = useRef(false);
   const [crmPlayers, setCrmPlayers] = useState<Player[]>([]);
@@ -182,9 +183,16 @@ export const EveningGameCreateSheet: React.FC<EveningGameCreateSheetProps> = ({ 
       .then((response) => (response.ok ? response.json() : null))
       .then((staff) => {
         const judgeId = staff?.judge?.player_id ? String(staff.judge.player_id) : '';
-        if (!judgeId) return;
-        setEveningJudgeId(judgeId);
-        setJudgePlayerId((current) => current || judgeId);
+        if (judgeId) {
+          setEveningJudgeId(judgeId);
+          setJudgePlayerId((current) => current || judgeId);
+        } else if (staff?.judge?.nickname) {
+          const name = String(staff.judge.nickname);
+          setEveningGuestJudgeName(name);
+          setJudgeMode('external');
+          setJudgeName(name);
+          setJudgePlayerId('');
+        }
       })
       .catch(() => undefined);
     return () => { document.body.style.overflow = previousOverflow; };
@@ -213,6 +221,8 @@ export const EveningGameCreateSheet: React.FC<EveningGameCreateSheetProps> = ({ 
     if (tableJudgeId) {
       setJudgeMode('linked');
       changeJudgePlayer(tableJudgeId);
+    } else if ((!tableId || tableId === tables[0]?.id) && eveningGuestJudgeName) {
+      setJudgeMode('external'); setJudgeName(eveningGuestJudgeName); setJudgePlayerId('');
     }
   };
 

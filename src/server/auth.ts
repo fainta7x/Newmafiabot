@@ -421,7 +421,7 @@ export async function canUseEventHostRoute(req: AuthenticatedRequest): Promise<b
   if (method === 'DELETE' && target.rest === '') return false;
   // The host may set or change the «Судья вечера» of his own evening, never the organizer.
   const judgeOnly = method === 'PATCH' && target.rest === '/staff'
-    && Object.keys(req.body || {}).length > 0 && Object.keys(req.body || {}).every((key) => key === 'judge_player_id');
+    && Object.keys(req.body || {}).length > 0 && Object.keys(req.body || {}).every((key) => key === 'judge_player_id' || key === 'judge_guest_name');
   if (target.rest.startsWith('/staff') && !judgeOnly) return false;
   // An assigned organizer without marks does not change the evening itself (title, time, price, publication);
   // the only exception is starting it.

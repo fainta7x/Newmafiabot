@@ -11,7 +11,7 @@ import PriceDependsOnActivity, { type PersonalPrice } from '../player/PriceDepen
 
 interface PublicJoinViewProps { eveningId: string; }
 
-type SlotPerson = { id: string; nickname: string };
+type SlotPerson = { id: string | null; nickname: string };
 type GameSlot = { id: string; slot_number: number; starts_at: string; ends_at: string; price: number; target_players: number; registered_count: number; selected: boolean; participants: SlotPerson[] };
 type SlotPlan = { pricing?: EveningPrices; personal_price?: PersonalPrice | null; event: { judge?: { id: string; nickname: string } | null; format?: string; max_evening_price?: number | null; price_per_game: number; assembled: boolean; assembled_slots: number; required_slots: number; required_players_per_slot: number }; slots: GameSlot[]; selection: { slot_ids: string[]; games: number; total: number } };
 

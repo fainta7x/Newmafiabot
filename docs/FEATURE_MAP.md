@@ -563,3 +563,8 @@ Role metadata/types: `src/shared/gameRoles.ts`. Shared icon, card mark and inlin
 ### Личное раскрытие ролей первоубитому (2026-11-29)
 
 Общее сохранение `liveGameCheckpointService.saveLiveGameCheckpoint` после успешной проверки ревизии → `firstNightRoleMessageService.queueFirstNightRoleMessage` → существующий `personalNotificationRouterService`. Работает по общей «Игре» для club/tournament, момент определяется текущим session, адресат/ники — canonical seats. Доставка и checkpoint в одной транзакции, ключ `first-night-roles:<game.key>`. Никаких новых публичных полей/endpoint/UI. Тесты `firstNightRoleMessage.test.ts` + прежние checkpoint/router/outbox suites.
+
+
+## Поиск активности сегодня
+
+- Кабинет → Сообщество → Игроки (существующая вкладка), `PlayerLfgPanel.tsx`; API `/api/player/lfg` (`playerLfgRoutes.ts`, `playerSelfRoutes.ts`); общие типы `shared/lfg.ts`; `lfgService.ts` и `ensureLfgSchema.ts`. Статус добровольный, теги и формат, подбор совместимых игроков, явные приглашения в компанию, принять/отклонить/выйти/закрыть. Не событие или игра, без внешней доставки. Проверки `lfg.integration.test.ts`, `PlayerLfgPanel.test.tsx`.

@@ -10,6 +10,7 @@ import { parsePlayerRoute, playerPathForSection } from '../src/lib/appNavigation
 import PlayerCabinetShell from '../src/components/player/PlayerCabinetShell.tsx';
 import AppErrorBoundary from '../src/components/ui/AppErrorBoundary.tsx';
 import type { PlayerMeResponse } from '../src/types/player.ts';
+import type { LfgSnapshot } from '../src/shared/lfg.ts';
 import './appStyles.ts';
 import {wordFixture} from './daily-word-fixture.ts';
 
@@ -112,8 +113,16 @@ const syntheticMatches = [
   {game_key:'club:synthetic-match-missing'},
 ].map((game,index)=>({...game,source:'club',event_id:'synthetic-evening',title:index<2?'Игровой вечер — 4 декабря':index===2?'Тестовый старый матч с длинным названием для проверки переноса строки':'Тестовый старый матч без номера',played_at:'2026-12-05T00:00:00.000Z',winner_team:'black',players:syntheticMatchPlayers}));
 
+const lfgPreview = new URLSearchParams(location.search).has('lfgPreview');
+if(lfgPreview) data.player.nickname='Тестовый игрок';
+let lfgSnapshot:LfgSnapshot={day:'2026-12-30',self:{active:false,tags:[],format:'any',note:''},candidates:lfgPreview?[{player_id:'test-company-friend',nickname:'Учебный игрок',active:true,tags:['poker'],format:'online',note:'Свободен после восьми'}]:[],companies:[],invitations:[]};
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin);
+ if(url.pathname==='/api/player/lfg')return json(lfgSnapshot);
+ if(lfgPreview&&url.pathname==='/api/player/lfg/status'&&init?.method==='PUT'){lfgSnapshot={...lfgSnapshot,self:JSON.parse(String(init.body))};return json(lfgSnapshot);}
+ if(lfgPreview&&url.pathname==='/api/player/lfg/companies'&&init?.method==='POST'){const {tag,format}=JSON.parse(String(init.body));lfgSnapshot={...lfgSnapshot,companies:[{id:'test-company',owner_id:data.player.id,owner_nickname:data.player.nickname,tag,format,invites:[]}]};return json(lfgSnapshot);}
+ if(lfgPreview&&url.pathname==='/api/player/lfg/companies/test-company/invite'){lfgSnapshot={...lfgSnapshot,companies:[{...lfgSnapshot.companies[0],invites:[{player_id:'test-company-friend',nickname:'Учебный игрок',state:'pending'}]}]};return json(lfgSnapshot);}
+
  if(historyMatchFixture && url.pathname==='/api/player/stories') return json({viewer_id:data.player.id,evenings:[],recent_games:syntheticMatches,latest_evening:null});
  if(historyMatchFixture && url.pathname.startsWith('/api/player/games/')){
    const game=syntheticMatches.find(row=>row.game_key===decodeURIComponent(url.pathname.slice('/api/player/games/'.length)));

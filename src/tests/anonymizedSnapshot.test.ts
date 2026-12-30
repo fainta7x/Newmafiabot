@@ -7,6 +7,7 @@ import request from 'supertest';
 import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
+import { ensurePersonalClubPriceSchema } from '../db/ensurePersonalClubPriceSchema.ts';
 import { createApp } from '../app.ts';
 import { anonymizeSnapshotFile, buildAnonymizedSnapshot } from '../server/services/anonymizedSnapshotService.ts';
 import { createDeveloperSnapshotHandler } from '../server/routes/developerSnapshotRoute.ts';
@@ -18,12 +19,15 @@ const temp = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-copy
 const binary = (res: any, done: (error: Error | null, body: Buffer) => void) => { const chunks: Buffer[] = []; res.on('data', (chunk: Buffer) => chunks.push(chunk)); res.on('end', () => done(null, Buffer.concat(chunks))); };
 async function fixture(full = false) {
   const db = createDatabaseConnection(':memory:'); opened.push(db);
+  await ensurePersonalClubPriceSchema(db);
   const app = full ? await createApp(db) : null;
   const now = '2026-10-01T12:00:00Z';
   await db.run(`INSERT INTO players (id,nickname,full_name,phone,telegram_user_id,telegram_username,notes,tokens,lifecycle_status,source,created_at,updated_at) VALUES ('person-private-id','RealNickname','Private Name','+79990001122','555000111','private_username','Private note',42,'normal','telegram',?,?)`, [now, now]);
   if (full) await db.run("UPDATE players SET game_level='club',club_stage='CLUB_PLAYER'");
   await db.run(`INSERT INTO game_evenings (id,title,starts_at,format,status,default_price,created_at,updated_at) VALUES ('evening-private-id','Private party',?,'CASUAL','published',400,?,?)`, [now,now,now]);
   await db.run(`INSERT INTO evening_participants (id,evening_id,player_id,attendance_status,amount_due,amount_paid,created_at,updated_at) VALUES ('registration-private-id','evening-private-id','person-private-id','present',400,200,?,?)`, [now,now]);
+  await db.run("UPDATE players SET club_flat_fee=317 WHERE id='person-private-id'");
+  await db.run("UPDATE evening_participants SET club_flat_fee=219 WHERE id='registration-private-id'");
   await db.exec(`CREATE TABLE unknown_private_payload (id TEXT, payload TEXT DEFAULT 'DDL-secret-value'); INSERT INTO unknown_private_payload VALUES ('secret-session','nested-secret-value');`);
   await db.run(`INSERT INTO games (evening_id,global_game_number,game_date,winner_team,winner_label,slots_json,created_at) VALUES ('evening-private-id',1,?,'red','Private winner',?,?)`, [now,JSON.stringify([{slot_num:1,participant_id:'registration-private-id',player_id:'person-private-id',nickname:'RealNickname',role:'sheriff',team:'Красные',exit_reason:'alive',fouls:1,minor_technical_fouls:0,major_technical_fouls:0,extra_points:0.5,notes:'nested-note-value',payload:{token:'nested-token-value'}}]),now]);
   await db.run(`INSERT INTO tournaments (id,title,date,status,public_token,created_at,updated_at) VALUES ('t-private','Private tournament',?,'completed','public-secret-token',?,?)`,[now,now,now]);
@@ -45,10 +49,11 @@ describe('development snapshot export', () => {
     const copy = new Database(file, { readonly: true });
     try {
       const player = copy.prepare('SELECT * FROM players').get() as any;
-      expect(player).toMatchObject({ full_name:null, phone:null, telegram_user_id:null, telegram_username:null, notes:null, tokens:42 });
+      expect(player).toMatchObject({ full_name:null, phone:null, telegram_user_id:null, telegram_username:null, notes:null, tokens:42, club_flat_fee:null });
       expect(player.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/); expect(player.nickname).not.toBe('RealNickname');
       expect(copy.prepare('SELECT player_id FROM evening_participants').get()).toEqual({player_id:player.id});
       expect(copy.prepare('SELECT amount_due,amount_paid FROM evening_participants').get()).toEqual({amount_due:400,amount_paid:200});
+      expect(copy.prepare('SELECT club_flat_fee FROM evening_participants').get()).toEqual({club_flat_fee:null});
       const slot = JSON.parse((copy.prepare('SELECT slots_json FROM games').get() as any).slots_json)[0];
       expect(slot).toMatchObject({slot_num:1,participant_id:(copy.prepare('SELECT id FROM evening_participants').get() as any).id,player_id:player.id,role:'sheriff',team:'Красные',exit_reason:'alive',fouls:1,minor_technical_fouls:0,major_technical_fouls:0,extra_points:0.5}); expect(slot.payload).toBeUndefined();
       const protocol = JSON.parse((copy.prepare('SELECT protocol_text FROM games').get() as any).protocol_text);
@@ -61,6 +66,8 @@ describe('development snapshot export', () => {
     } finally { copy.close(); }
     for (const secret of ['person-private-id','RealNickname','Private Name','+79990001122','555000111','private_username','Private note','Private party','secret-session','nested-secret-value','nested-note-value','nested-token-value','DDL-secret-value','protocol-private-note','public-secret-token','Private tournament']) expect(raw.includes(Buffer.from(secret)),secret).toBe(false);
     expect(await db.get('SELECT phone FROM players')).toEqual({phone:'+79990001122'});
+    expect(await db.get('SELECT club_flat_fee FROM players')).toEqual({club_flat_fee:317});
+    expect(await db.get('SELECT club_flat_fee FROM evening_participants')).toEqual({club_flat_fee:219});
     const next = zlib.gunzipSync((await buildAnonymizedSnapshot(db)).gzip); expect(next.equals(raw)).toBe(false);
   });
   it('fails closed for newly added fields even if they are null', async () => {

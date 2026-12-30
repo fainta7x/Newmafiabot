@@ -265,13 +265,13 @@ describe('«Сегодня играем» post', () => {
     expect(await runTodayPostSchedule(db, Date.parse('2026-10-02T14:01:00Z'), fetchImpl)).toBe(0);
   });
 
-  it('at 17:00 Moscow cancels by itself when no game has a full table and skips a cancellation post if no announcement went out', async () => {
+  it('at 17:00 Moscow leaves a short club evening open for the organizer', async () => {
     const db = await setup();
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test-token');
     const calls: any[] = [];
     const fetchImpl = (async (_url: string, init: any) => { calls.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, result:{message_id:100} }), { status: 200 }); }) as any;
     expect(await runTodayPostSchedule(db, Date.parse('2026-10-02T14:00:00Z'), fetchImpl)).toBe(1);
-    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('cancelled');
+    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('published');
     expect(calls).toHaveLength(0);
     expect(await runTodayPostSchedule(db, Date.parse('2026-10-02T14:01:00Z'), fetchImpl)).toBe(0);
   });

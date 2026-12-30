@@ -28,7 +28,7 @@ import { queueEveningSeatingJudgeSummary, queueEveningSeatingNotifications } fro
  *
  * At 17:00 Moscow time on the evening day the post goes out by itself when the evening is gathered
  * (the slot plan's `assembled`: 4 games with a full table by default). With no full game at all and fewer
- * players than the minimum the evening is cancelled by itself. In between (e.g. 3 of 4) the organizer gets a
+ * players than the minimum other non-tournament formats are cancelled by themselves. Club evenings are never auto-cancelled; the shortfall worker sends the recruitment call at 17:00. In between (e.g. 3 of 4) the organizer gets a
  * Telegram message and a highlighted task «Играем сегодня?»: publish the post, decide not to, or cancel.
  */
 export const TODAY_POST_HOUR_MSK = 17;
@@ -340,7 +340,7 @@ export async function runTodayPostSchedule(db: DatabaseWrapper, now = Date.now()
   const clock = moscowParts(now);
   if (clock.hour < TODAY_POST_HOUR_MSK) return refreshed;
   const evenings = await db.all<any>(
-    `SELECT e.id, e.title, e.starts_at, p.telegram_status, p.vk_status, p.decision_prompt_at, p.skipped_at
+    `SELECT e.id, e.title, e.format, e.starts_at, p.telegram_status, p.vk_status, p.decision_prompt_at, p.skipped_at
        FROM game_evenings e LEFT JOIN evening_today_posts p ON p.evening_id = e.id
       WHERE e.status = 'published' AND e.settled_at IS NULL AND UPPER(COALESCE(e.format, '')) <> 'TOURNAMENT'
         AND datetime(e.starts_at) > datetime(?) AND datetime(e.starts_at) <= datetime(?)`,
@@ -360,7 +360,7 @@ export async function runTodayPostSchedule(db: DatabaseWrapper, now = Date.now()
     const plan = await loadEveningSlotPlan(db, id).catch(() => null);
     if (!plan?.slots.length) continue;
     // No game has a full table and the evening is under its player minimum: cancel by itself (owner, 2026-10-02).
-    if (plan.event.assembled_slots === 0 && (await loadEveningShortfall(db, id))?.short) {
+    if (normalizeEveningFormat(evening.format) !== 'CASUAL' && plan.event.assembled_slots === 0 && (await loadEveningShortfall(db, id))?.short) {
       try {
         const { cancelEveningByOrganizer } = await import('./eveningCancelService.ts');
         await cancelEveningByOrganizer(db, id, { reason: 'shortfall' }, fetchImpl);

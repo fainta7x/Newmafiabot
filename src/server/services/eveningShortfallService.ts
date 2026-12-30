@@ -11,7 +11,8 @@ import { ensureGuestPlayerPlaceholderSchema } from '../../db/ensureGuestPlayerPl
 
 /**
  * Shortfall (user-approved 2026-09-24):
- * - 3 hours before, if games are short of players, the app itself posts the call in the group of the
+ * - Club evenings (CASUAL): at 17:00 Moscow time, one group recruitment call if short; no automatic cancellation.
+ * - Other non-tournament evenings: 3 hours before, if games are short of players, the app itself posts the call in the group of the
  *   main announcement;
  * - 1 hour before, if the evening still has fewer than the table minimum (10 players, 8 on a novice
  *   evening), the organizer is asked «Недобор — отменить вечер?»; cancelling tells every registered player.
@@ -19,6 +20,10 @@ import { ensureGuestPlayerPlaceholderSchema } from '../../db/ensureGuestPlayerPl
 const HOUR = 3_600_000;
 export const CALL_HOURS = 3;
 export const CANCEL_PROMPT_HOURS = 1;
+export const CLUB_RECRUITMENT_HOUR_MSK = 17;
+const moscowDate = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const moscowHour = (ms: number) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Moscow', hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms)));
+const isClubEvening = (format: unknown) => normalizeEveningFormat(format) === 'CASUAL';
 
 export const eveningMinimumPlayers = (format: unknown) => (normalizeEveningFormat(format) === 'NOVICE' ? 8 : 10);
 
@@ -43,7 +48,7 @@ export async function cancelEveningForShortfall(db: DatabaseWrapper, eveningId: 
   await ensureGuestPlayerPlaceholderSchema(db);
   const evening = await db.get<any>('SELECT id, format, status, starts_at, settled_at FROM game_evenings WHERE id = ?', [eveningId]);
   if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
-  if (evening.status === 'cancelled') return false;
+  if (evening.status === 'cancelled' || (automatic && isClubEvening(evening.format))) return false;
   if (!isOpenEvening(evening) || normalizeEveningFormat(evening.format) === 'TOURNAMENT')
     throw Object.assign(new Error('Этот вечер нельзя отменить из-за недобора'), { statusCode: 409 });
   const games = await db.get<any>('SELECT 1 AS present FROM games WHERE evening_id = ? AND archived_at IS NULL LIMIT 1', [eveningId]);
@@ -97,17 +102,20 @@ export async function runEveningShortfallChecks(
        FROM game_evenings e LEFT JOIN evening_shortfall_actions a ON a.evening_id = e.id
       WHERE e.status = 'published' AND e.settled_at IS NULL AND UPPER(COALESCE(e.format, '')) <> 'TOURNAMENT'
         AND datetime(e.starts_at) > datetime(?) AND datetime(e.starts_at) <= datetime(?)`,
-    [new Date(now).toISOString(), new Date(now + CALL_HOURS * HOUR).toISOString()],
+    [new Date(now).toISOString(), new Date(now + 24 * HOUR).toISOString()],
   );
   let actions = 0;
   for (const evening of evenings) {
     const id = String(evening.id);
     const start = new Date(String(evening.starts_at)).getTime();
+    const club = isClubEvening(evening.format);
+    if (!club && start - now > CALL_HOURS * HOUR) continue;
+    const clubCallDue = club && moscowDate(start) === moscowDate(now) && moscowHour(now) >= CLUB_RECRUITMENT_HOUR_MSK;
     const shortfall = await loadEveningShortfall(db, id);
     if (!shortfall) continue;
 
     // The call goes out only for a real shortfall against the approved table size (10, novice 8).
-    if (!evening.call_sent_at && shortfall.short && start - now > CANCEL_PROMPT_HOURS * HOUR) {
+    if (!evening.call_sent_at && shortfall.short && (club ? clubCallDue : start - now > CANCEL_PROMPT_HOURS * HOUR)) {
       // The call is posted at most once. It is recorded before sending: a timeout or a
       // partial delivery may still have reached a group, and repeating it would spam it.
       const claimed = await db.run(
@@ -130,7 +138,7 @@ export async function runEveningShortfallChecks(
       }
     }
 
-    if (start - now <= CANCEL_PROMPT_HOURS * HOUR && shortfall.short) {
+    if (!club && start - now <= CANCEL_PROMPT_HOURS * HOUR && shortfall.short) {
       try {
         if (await cancelEveningForShortfall(db, id, now, true)) { actions += 1; continue; }
       } catch (error) {
@@ -160,6 +168,7 @@ export async function runEveningShortfallChecks(
        AND datetime(starts_at) > datetime(?)`,
     [new Date(now).toISOString(), new Date(now - 14 * 24 * HOUR).toISOString()],
   )) {
+    if (isClubEvening(evening.format)) continue;
     const id = String(evening.id);
     const attendance = await db.get<any>(`SELECT
       SUM(CASE WHEN attendance_status = 'attended' THEN 1 ELSE 0 END) AS attended,

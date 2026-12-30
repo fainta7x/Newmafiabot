@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
 import { ensureWeeklyEveningAutomationSchema } from '../db/ensureWeeklyEveningAutomationSchema.ts';
-import { runEveningShortfallChecks } from '../server/services/eveningShortfallService.ts';
+import { commitEveningCancellation, runEveningShortfallChecks } from '../server/services/eveningShortfallService.ts';
 import {
   ensureRollingFridayCalendar,
   reconcileWeeklyEveningAutomation,
@@ -30,6 +30,7 @@ const createDb = () => {
 };
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   if (previousNoviceFlag === undefined) delete process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED;
   else process.env.NOVICE_WEEKLY_AUTOMATION_ENABLED = previousNoviceFlag;
   if (previousAutomationFlag === undefined) delete process.env.WEEKLY_EVENING_AUTOMATION_ENABLED;
@@ -40,13 +41,22 @@ afterEach(() => {
 });
 
 describe('weekly Friday evening automation', () => {
-  it('cannot alternate creation and shortfall cancellation of the same Friday', async () => {
+  it('keeps the short Friday open and never recreates it after an explicit cancellation', async () => {
+    // This test must never deliver a real post or notification.
+    const network = vi.fn(async () => { throw new Error('unexpected network in isolated test'); });
+    vi.stubGlobal('fetch', network);
     const db = createDb();
     const now = new Date('2026-08-28T17:10:00.000Z'); // Friday, 20:10 Moscow — under an hour before the 21:00 start
     await ensureRollingFridayCalendar(db, now);
     const evening = await db.get<any>("SELECT id FROM game_evenings WHERE substr(starts_at,1,10)='2026-08-28'");
     expect(evening?.id).toBeTruthy();
-    await runEveningShortfallChecks(db, now.getTime(), async () => ({ success: true }));
+    let recruitmentCalls = 0;
+    const recruit = async () => { recruitmentCalls++; return { success: true }; };
+    await runEveningShortfallChecks(db, now.getTime(), recruit);
+    expect(await db.get<any>('SELECT status FROM game_evenings WHERE id=?', [evening.id])).toMatchObject({ status: 'published' });
+    await runEveningShortfallChecks(db, now.getTime(), recruit);
+    expect(recruitmentCalls).toBe(1);
+    expect(await commitEveningCancellation(db, evening.id, 'organizer_silent', 'published', now.toISOString())).toBe(true);
     expect(await db.get<any>('SELECT status FROM game_evenings WHERE id=?', [evening.id])).toMatchObject({ status: 'cancelled' });
     for (let i = 0; i < 5; i += 1) {
       const calendar = await ensureRollingFridayCalendar(db, now);
@@ -54,6 +64,7 @@ describe('weekly Friday evening automation', () => {
       await runEveningShortfallChecks(db, now.getTime(), async () => { throw new Error('unexpected recruitment'); });
     }
     expect(await db.get<any>("SELECT COUNT(*) AS count FROM game_evenings WHERE substr(starts_at,1,10)='2026-08-28'")).toMatchObject({ count: 1 });
+    expect(network).not.toHaveBeenCalled();
   });
   it('keeps the next 35 days of Fridays published in the app without prematurely posting to Telegram', async () => {
     const db = createDb();

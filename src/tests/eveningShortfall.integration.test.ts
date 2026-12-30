@@ -21,7 +21,7 @@ async function setup(going: number, format = 'CASUAL') {
   const db = createDatabaseConnection(':memory:'); opened.push(db);
   const app = await createApp(db);
   const stamp = new Date().toISOString();
-  const start = Date.now() + 2.5 * HOUR;
+  const start = Date.parse('2026-12-30T17:00:00Z');
   await db.run(`INSERT INTO game_evenings (id,title,starts_at,timezone,format,status,capacity,default_price,created_at,updated_at)
     VALUES ('ev','Пятница',?,'Europe/Moscow',?,'published',20,100,?,?)`, [new Date(start).toISOString(), format, stamp, stamp]);
   await ensureSlotsForEvening(db, 'ev');
@@ -48,22 +48,22 @@ describe('evening shortfall', () => {
     expect(eveningMinimumPlayers('NOVICE')).toBe(8);
   });
 
-  it('calls people in the group once at 3 hours and cancels automatically at 1 hour', async () => {
+  it('calls club players once from 17:00 Moscow and never cancels automatically', async () => {
     const { db, start } = await setup(6);
     const calls: string[] = [];
     const recruit = async (id: string) => { calls.push(id); return { success: true }; };
 
-    await runEveningShortfallChecks(db, start - 4 * HOUR, recruit);
+    await runEveningShortfallChecks(db, start - 3 * HOUR - 60_000, recruit);
     expect(calls).toEqual([]);
-    await runEveningShortfallChecks(db, start - 2.9 * HOUR, recruit);
+    await runEveningShortfallChecks(db, start - 3 * HOUR, recruit);
     await runEveningShortfallChecks(db, start - 2 * HOUR, recruit);
     expect(calls).toEqual(['ev']);
     expect((await loadClubOrder(db, start - 2 * HOUR)).items.map((item) => item.id)).not.toContain('shortfall:ev');
 
     await runEveningShortfallChecks(db, start - 0.9 * HOUR, recruit);
-    expect(await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).toMatchObject({ status: 'cancelled' });
+    expect(await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).toMatchObject({ status: 'published' });
     const order = await loadClubOrder(db, start - 0.9 * HOUR);
-    expect(order.items.map((item) => item.id)).not.toContain('shortfall:ev');
+    expect(order.items.map((item) => item.id)).toContain('shortfall:ev');
   });
 
   it('posts the group call at most once, even after a failed or uncertain delivery, and leaves a full evening alone', async () => {
@@ -73,9 +73,13 @@ describe('evening shortfall', () => {
     await runEveningShortfallChecks(db, start - 2 * HOUR, async () => { attempts += 1; return { success: false }; });
     await runEveningShortfallChecks(db, start - 1.9 * HOUR, async () => { attempts += 1; return { success: true }; });
     await runEveningShortfallChecks(db, start - 1.8 * HOUR, async () => { attempts += 1; return { success: true }; });
+    await runEveningShortfallChecks(db, start - 0.5 * HOUR, async () => { attempts += 1; return { success: true }; });
     expect(attempts).toBe(1);
+    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('published');
 
     const full = await setup(12);
+    await runEveningShortfallChecks(full.db, full.start - 3 * HOUR, async () => { attempts += 1; return { success: true }; });
+    expect(attempts).toBe(1);
     const order = await loadClubOrder(full.db, full.start - 0.5 * HOUR);
     expect(order.items.map((item) => item.id)).not.toContain('shortfall:ev');
   });
@@ -89,6 +93,28 @@ describe('evening shortfall', () => {
     });
     expect(calls).toEqual([]);
     expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('cancelled');
+  });
+
+  it('uses 17:00 Moscow regardless of the scheduled club start time', async () => {
+    const { db, start } = await setup(3);
+    await db.run("UPDATE game_evenings SET starts_at = ? WHERE id='ev'", [new Date(start + HOUR).toISOString()]);
+    const calls: string[] = [];
+    const recruit = async (id: string) => { calls.push(id); return { success: true }; };
+    await runEveningShortfallChecks(db, start - 3 * HOUR - 60_000, recruit);
+    expect(calls).toEqual([]);
+    await runEveningShortfallChecks(db, start - 3 * HOUR, recruit);
+    expect(calls).toEqual(['ev']);
+    await runEveningShortfallChecks(db, start - 2 * HOUR, recruit);
+    expect(calls).toEqual(['ev']);
+  });
+
+  it('never sends recruitment or cancels a tournament', async () => {
+    const { db, start } = await setup(3, 'TOURNAMENT');
+    const calls: string[] = [];
+    await runEveningShortfallChecks(db, start - 3 * HOUR, async id => { calls.push(id); return { success: true }; });
+    await runEveningShortfallChecks(db, start - 0.5 * HOUR, async id => { calls.push(id); return { success: true }; });
+    expect(calls).toEqual([]);
+    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('published');
   });
 
   it('tells every registered player when the organizer cancels the evening', async () => {
@@ -117,14 +143,14 @@ describe('evening shortfall', () => {
     expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('published');
   });
 
-  it('waits for attendance to be checked, then cancels when too few came', async () => {
+  it('keeps a club evening open even after attendance is fully checked and short', async () => {
     const { db, start } = await setup(10);
     await runEveningShortfallChecks(db, start + HOUR, async () => ({ success: true }));
     expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('published');
     await db.run("UPDATE evening_participants SET attendance_status = 'no_show' WHERE evening_id = 'ev'");
     await db.run("UPDATE evening_participants SET attendance_status = 'attended' WHERE evening_id = 'ev' AND player_id IN ('p0','p1','p2')");
     await runEveningShortfallChecks(db, start + HOUR, async () => ({ success: true }));
-    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('cancelled');
+    expect((await db.get<any>("SELECT status FROM game_evenings WHERE id = 'ev'")).status).toBe('published');
   });
 
   it('counts recorded guests, and sends no call for a full table even when slot targets are larger', async () => {

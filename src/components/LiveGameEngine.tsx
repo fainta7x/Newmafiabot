@@ -1078,7 +1078,6 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setVotesByPlayer(assignments);
     updateCurrentRoundVotes(assignments);
     setCurrentVotingNomineeIndex(current.nominated_seats.length - 1);
-    const [low, high] = [...pair].sort((x, y) => x - y);
     // Owner, 2026-11-15: no separate result step — the split players go straight to their 30-second speeches.
     const winners = current.nominated_seats.filter((seat) => pair.includes(seat));
     setVotingRounds((previous) => previous.map((round, index) => index === activeVotingRoundIndex
@@ -1087,7 +1086,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setVotingStage('revote_speeches');
     setRevoteSpeakerIndex(0);
     handleStartTimer(winners[0], 30);
-    showToast(`Попил #${low} и #${high}: голоса по схеме, речи по 30 секунд`, 'info');
+    // The revote speech and candidate cards already confirm the split; the redundant toast covered seat actions on phones.
   };
 
   /**

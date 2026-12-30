@@ -437,7 +437,7 @@ html body .live-judge-quick-split .live-judge-action {
   width: 100%;
 }
 
-.evening-live-engine-shell .live-judge-vote-actions > .live-judge-action[aria-label="Назад"] { order: 1; flex: 0 0 44px; padding-inline: 0; }
+.evening-live-engine-shell .live-judge-vote-actions > [data-testid="live-voting-prev-candidate"] { order: 1; flex: 0 0 44px; padding-inline: 0; }
 .evening-live-engine-shell .live-judge-vote-actions > [data-testid="live-quick-split"] { order: 2; }
 .evening-live-engine-shell .live-judge-vote-actions > [data-testid="live-voting-next"],
 .evening-live-engine-shell .live-judge-vote-actions > [data-testid="live-voting-finalize"] { order: 3; }

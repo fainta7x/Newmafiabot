@@ -440,10 +440,8 @@ export default function CenterPanel(props: CenterPanelProps) {
       // The candidate being counted is in the strip under it (owner, 2026-10-27); the pill says which voting it is.
       return currentRound?.is_revote ? `Переголосование ${activeVotingRoundIndex}` : 'Голосование';
     }
-    if (votingStage === 'revote_speeches') {
-      const speaker = currentVotingResult?.winners[revoteSpeakerIndex] ?? activeSpeakerSlot;
-      return speaker ? `Переголосование · речь #${speaker}` : 'Переголосование · речи';
-    }
+    // The timer already names the active speech. Keep the header focused on the stage so the Back/Exit controls fit.
+    if (votingStage === 'revote_speeches') return 'Переголосование';
     // The pill names the step like the stage strip does (owner, 2026-11-15): a revote's raise is not «голосование · итог».
     if (votingStage === 'round_result') return currentVotingResult?.outcome === 'requires_table_decision' ? 'Поднять / оставить' : currentRound?.is_revote ? 'Переголосование · итог' : 'Голосование · итог';
     if (votingStage === 'table_decision') return 'Голосование · решение стола';
@@ -689,7 +687,7 @@ export default function CenterPanel(props: CenterPanelProps) {
                 <button type="button" data-testid="live-vote-numbers-open"  onClick={() => setNumbersOpen(true)} className="live-judge-action">Цифрами</button>
               </div>
             ) : null}
-            <button type="button" disabled={currentVotingNomineeIndex === 0} onClick={() => selectVotingNomineeIndex(currentVotingNomineeIndex - 1)} className="live-judge-action" aria-label="Предыдущий кандидат">←</button>
+            <button type="button" data-testid="live-voting-prev-candidate" disabled={currentVotingNomineeIndex === 0} onClick={() => selectVotingNomineeIndex(currentVotingNomineeIndex - 1)} className="live-judge-action" aria-label="Предыдущий кандидат">←</button>
             {isLast ? (
               <button type="button" data-testid="live-voting-finalize"  onClick={finalizeVoting} className="live-judge-action live-judge-action--success">Подвести итог</button>
             ) : (

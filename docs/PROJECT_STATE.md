@@ -532,8 +532,6 @@ Open work, in order:
 
 8. **Club finances (owner, 2026-11-11) — agreed, to build right after the newcomer funnel:** every money received is income; expenses are the spending at «Суп с Котом», entered as plain amounts (with a date); «отложить на развитие» is a sum counter with a rule «after each evening set aside X % of the profit after expenses» (e.g. 20 %); the screen lives in «Ещё → Деньги».
 
-8b. **Newcomer funnel and welcome page (owner, 2026-11-11) — to agree the plan, then build first:** newcomers do not register through the app; the owner wants a separate page for newcomers where leads are registered and the funnel is tracked, on the fastest and clearest path for the owner, the lead and the assistant. Sources today: posts in VK/Telegram about evenings, and friends bringing friends. Page step for the lead: both ways (leave a contact without login, or sign in with Telegram/VK and pick an evening).
-
 9. **Open question (owner, 2026-11-11):** «Резерв клуба» on «Управление ставками» — per game it is the bank minus the payouts to winners (`bettingPoolService.ts`: `reserve = totalPool − totalPayout`), shown summed over all games; the owner does not know what it is for: keep, rename or remove.
 
 10. **Leads (owner, 2026-11-16): built** — the «Лиды» tab of «Игроки» (rules in `docs/BUSINESS_RULES.md`); refine after the owner uses it.

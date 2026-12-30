@@ -62,6 +62,7 @@ Current product is one connected system:
 - ratings/Elo, statistics, wallet/tokens/betting;
 - player personal music slots, staff/judge music library and in-game music controller;
 - Telegram/VK integrations.
+- Public club site at `2lamafia.ru` (`fainta7x/2la-noire-site`): schedule, published results and the club blog. See the [feature map](docs/FEATURE_MAP.md#public-site-and-live-screen) for app entry points.
 
 Do not treat Player↔CRM integration or the music subsystem as “not built” without first identifying a concrete missing behavior in current code.
 

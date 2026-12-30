@@ -63,6 +63,11 @@ This map reflects current `main`. Do not use old roadmap text to infer that a su
 - Telegram RSVP integration: `src/server/routes/botTelegramRoutes.ts` / related bot announcement handlers and Python bot bridge.
 - Current behavior: `going` selects all slots; `late`/`thinking` do not invent exact slots; `declined` clears slots; manual exact selection persists through the canonical PUT/save path.
 
+## Public site and live screen
+
+- Site: `blog/index.html`, `klubnye-igry/index.html` and `agenda.js` in `fainta7x/2la-noire-site`. Public results: `src/server/routes/welcomeRoutes.ts` → `src/server/services/siteClubService.ts` (`/api/public/welcome/history`, `/seasons`, `/tournaments` and their PNG routes).
+- App `/live`: `src/components/public/BigScreenLive.tsx` → `/api/public/live` (`src/server/routes/publicLiveRoutes.ts`). During play it shows the current seating, score and completed-game results. The detailed game and Replay require a player session.
+
 ## Games / replay (the player's statistics live in the one profile)
 
 - Result → Replay return context: `src/lib/gameProtocolView.ts` snapshots the protocol disclosures plus window/ancestor scrolling in the current game history entry; `PlayerGameDetail.tsx` restores it after loading. Game/result retry stays in `PlayerHistoryStatsView.tsx`; Replay and independent clip retries stay in `PlayerReplayScreen.tsx`.
@@ -286,7 +291,7 @@ Closed evenings must not have their old useful Telegram announcement replaced wh
 
 ## Live Game / voting / fouls / PPK
 
-- «Вскрытие» (a player openly claims to be the Sheriff + the checks he announced, judge's hand record): model `src/lib/liveReveals.ts`, judge panel `src/components/LiveGameEngine/RevealPanel.tsx` (button in `LiveGameJudgeToolbar.tsx`), state in `LiveSnapshot.reveals` (`engineStateModel.ts`, Undo and reload included), chronology events `reveal` / `reveal_removed` / `announced_check` / `announced_check_removed` (`liveGameEventLog.ts`, text in `liveGameEventText.ts`). Rules: `BUSINESS_RULES.md` «Night, agreement…». Broadcast: `LiveBroadcastState.reveals` (`liveBroadcast.ts`, sanitised in `liveBroadcastService.ts`) drawn by `LiveBroadcastOverlay.tsx` (banner + «Назвал»). Statistics and the game page for it are not built yet. Statistics: `src/lib/revealStats.ts` → profile block `PlayerReveals.tsx` (`premiumPlayerProfileService` `reveals`) and rating group «Вскрытия» in `metricRatingService.ts`; game page block via `revealsForGamePage` (`playerGameDetailRoutes.ts` → `PlayerGameDetail.tsx`), training review via `AnalysisCircle.reveals` (`liveGameAnalysis.ts` → `GameAnalysis.tsx`).
+- «Вскрытие» (a player openly claims to be the Sheriff + the checks he announced, judge's hand record): model `src/lib/liveReveals.ts`, judge panel `src/components/LiveGameEngine/RevealPanel.tsx` (button in `LiveGameJudgeToolbar.tsx`), state in `LiveSnapshot.reveals` (`engineStateModel.ts`, Undo and reload included), chronology events `reveal` / `reveal_removed` / `announced_check` / `announced_check_removed` (`liveGameEventLog.ts`, text in `liveGameEventText.ts`). Rules: `BUSINESS_RULES.md` «Night, agreement…». Broadcast: `LiveBroadcastState.reveals` (`liveBroadcast.ts`, sanitised in `liveBroadcastService.ts`) drawn by `LiveBroadcastOverlay.tsx` (banner + «Назвал»). Statistics: `src/lib/revealStats.ts` → profile block `PlayerReveals.tsx` (`premiumPlayerProfileService` `reveals`) and rating group «Вскрытия» in `metricRatingService.ts`; game page block via `revealsForGamePage` (`playerGameDetailRoutes.ts` → `PlayerGameDetail.tsx`), training review via `AnalysisCircle.reveals` (`liveGameAnalysis.ts` → `GameAnalysis.tsx`).
 - Main UI/state: `src/components/LiveGameEngine.tsx` plus `src/components/LiveGameEngine/`.
 - Setup: `setupMode.ts`, `setupRoles.ts`, `setupState.ts`.
 - Table size and role deck (10, or 8–9 at a novice table): `src/lib/tableComposition.ts`; the club game size comes from `getLiveGameTableSize` in `setupMode.ts`.

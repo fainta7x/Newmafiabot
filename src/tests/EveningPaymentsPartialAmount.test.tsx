@@ -29,6 +29,24 @@ describe('payments panel: a part of the sum by hand (owner, 2026-10-22)', () => 
     expect(await screen.findByText(/Оплачено 200 ₽ из 400 ₽ · долг 200 ₽/)).toBeTruthy();
   });
 
+  it('corrects the closed base charge separately from the received cash', async () => {
+    const calls: any[] = [];
+    vi.stubGlobal('fetch', vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        calls.push({url: String(url), body: JSON.parse(String(init.body))});
+        return json(payload({...row(200, 'paid'), amount_due: 200, club_flat_fee: 200}));
+      }
+      return json(payload(row(200, 'partial')));
+    }));
+    render(<EveningPaymentsPanel eveningId="e1" />);
+    fireEvent.click(await screen.findByTestId('payment-amount-a'));
+    fireEvent.click(screen.getByText('Исправить начисление за этот вечер'));
+    fireEvent.change(screen.getByLabelText('Индивидуальный тариф, ₽ за вечер'), {target:{value:'200'}});
+    fireEvent.click(screen.getByRole('button',{name:'Сохранить начисление'}));
+    await waitFor(() => expect(calls).toEqual([{url:'/api/evenings/e1/payments/a/club-flat-fee',body:{club_flat_fee:200}}]));
+    expect(await screen.findByText(/Оплачено · 200 ₽/)).toBeTruthy();
+  });
+
   it('does not allow more than the price', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json(payload(row(0, 'unpaid')))));
     render(<EveningPaymentsPanel eveningId="e1" />);

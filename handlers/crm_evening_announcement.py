@@ -74,7 +74,7 @@ async def _send_crm_evening_announcement(bot: Bot, evening_id: str) -> dict:
             continue
         try:
             # Each recipient reads his own price of a club evening («как ходит»): the server adds price_per_game and max_price.
-            personal = {k: recipient[k] for k in ("price_per_game", "max_price") if recipient.get(k) is not None}
+            personal = {k: recipient[k] for k in ("price_per_game", "max_price", "club_flat_fee") if recipient.get(k) is not None}
             text = private_event_text({**evening, **personal}) if personal else invitation_text
             message = await bot.send_message(int(telegram_user_id), text, parse_mode="HTML", reply_markup=response_keyboard, link_preview_options=invitation_cover)
         except Exception as exc:

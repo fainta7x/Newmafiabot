@@ -1,3 +1,4 @@
+import { ensurePersonalClubPriceSchema } from './ensurePersonalClubPriceSchema.ts';
 import type { DatabaseWrapper } from './index.ts';
 import { normalizeEveningFormat } from '../lib/eveningFormat.ts';
 import { canHostEveningFormat } from '../lib/hostFormats.ts';
@@ -437,6 +438,7 @@ export async function ensureClubOperationsSchema(db: DatabaseWrapper): Promise<v
   if (ensuredDatabases.has(db as object)) return;
 
   await ensurePlayerAccessColumns(db);
+  await ensurePersonalClubPriceSchema(db);
 
   // Keep every DDL statement separate. The Turso HTTP adapter cannot safely split
   // CREATE TRIGGER ... BEGIN ... END bodies when they are bundled into db.exec().

@@ -156,14 +156,14 @@ router.get('/evenings/:eveningId/announcement-recipients', async (req, res) => {
     let recipients: any[] = (result as any).recipients || [];
     if (normalizeEveningFormat(evening.format) === 'CASUAL' && recipients.length) {
       const policy = await loadEveningPrices(db, String(evening.id));
-      const people = await db.all<any>(`SELECT id, club_role, attends_sometimes, stopped_attending, from_other_city FROM players WHERE id IN (${recipients.map(() => '?').join(',')})`, recipients.map((row) => String(row.id))).catch(() => []);
+      const people = await db.all<any>(`SELECT id, club_role, attends_sometimes, stopped_attending, from_other_city, club_flat_fee FROM players WHERE id IN (${recipients.map(() => '?').join(',')})`, recipients.map((row) => String(row.id))).catch(() => []);
       const byId = new Map(people.map((row: any) => [String(row.id), row]));
       const tiers = await clubPriceTiers(db, people, String(evening.starts_at || new Date().toISOString()), String(evening.id));
       recipients = recipients.map((row) => {
         const person = byId.get(String(row.id));
         if (!person) return row;
         const price = clubTierPrice(policy, tiers.get(String(row.id)) ?? clubPriceTierOf(person));
-        return { ...row, price_per_game: price.game, max_price: price.cap };
+        return person.club_flat_fee == null ? { ...row, price_per_game: price.game, max_price: price.cap } : { ...row, price_per_game: person.club_flat_fee, max_price: person.club_flat_fee, club_flat_fee: person.club_flat_fee };
       });
     }
     res.json({ ...result, recipients, evening: { ...evening, cover_url: coverUrl } });

@@ -235,6 +235,8 @@ def _price_text(evening: dict, slots: list[dict] | None = None) -> str | None:
         # A rating evening is one entry fee for the whole evening (price settings), not a per-game price.
         return f"Взнос {amount} ₽ за вечер — до начала игр"
     if is_club:
+        if evening.get("club_flat_fee") is not None:
+            return f"{amount} ₽ за вечер"
         cap = evening.get("max_price")
         cap = _CLUB_EVENING_MAX_PRICE if cap is None else cap
         return f"{amount} ₽ за игру · максимум {cap} ₽ за вечер"

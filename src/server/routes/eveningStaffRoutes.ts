@@ -1,3 +1,4 @@
+import { validatedClubFlatFee } from '../../db/ensurePersonalClubPriceSchema.ts';
 import { Router } from 'express';
 import { getDb, type DatabaseWrapper } from '../../db/index.ts';
 import { ensureClubOperationsSchema } from '../../db/ensureClubOperationsSchema.ts';
@@ -102,7 +103,7 @@ async function loadPayments(db: DatabaseWrapper, eveningId: string) {
 
   const participants = await db.all<any>(`
     SELECT ep.id, ep.player_id, p.nickname, ep.attendance_status,
-           ep.payment_status, ep.amount_due, ep.extension_due, ep.amount_paid,
+           ep.payment_status, ep.amount_due, ep.extension_due, ep.amount_paid, ep.club_flat_fee,
            p.club_role, p.judge_level, p.game_level,
            CASE WHEN EXISTS (
              SELECT 1 FROM evening_fee_waivers w
@@ -339,6 +340,29 @@ router.post('/:id/payment-reminders', requireOrganizerAuth, async (req, res) => 
   } catch (error: any) {
     return res.status(500).json({ error: error?.message || 'Не удалось отправить напоминания' });
   }
+});
+
+// Explicit correction of the base charge on one closed club evening, never a new receipt.
+router.patch('/:id/payments/:participantId/club-flat-fee', requireOrganizerAuth, async (req, res) => {
+  try {
+    const db = req.db || (await getDb());
+    await ensureClubOperationsSchema(db);
+    const eveningId = String(req.params.id);
+    const participantId = String(req.params.participantId);
+    const fee = validatedClubFlatFee(req.body?.club_flat_fee);
+    await db.transaction(async tx => {
+      const evening = await tx.get<any>('SELECT format, status, settled_at FROM game_evenings WHERE id=?', [eveningId]);
+      if (!evening) throw Object.assign(new Error('Вечер не найден'), { statusCode: 404 });
+      if (normalizeEveningFormat(evening.format) !== 'CASUAL' || evening.status === 'cancelled' || !(evening.status === 'completed' || evening.settled_at))
+        throw Object.assign(new Error('Коррекция доступна только для закрытого клубного вечера'), { statusCode: 409 });
+      const participant = await tx.get<any>('SELECT id, attendance_status FROM evening_participants WHERE id=? AND evening_id=?', [participantId, eveningId]);
+      if (!participant) throw Object.assign(new Error('Игрок не найден в вечере'), { statusCode: 404 });
+      if (participant.attendance_status !== 'attended') throw Object.assign(new Error('Игрок не присутствовал'), { statusCode: 409 });
+      await tx.run('UPDATE evening_participants SET club_flat_fee=? WHERE id=? AND evening_id=?', [fee, participantId, eveningId]);
+      await reconcileRegularEveningPayments(tx, eveningId, participantId);
+    });
+    return res.json(await loadPayments(db, eveningId));
+  } catch (error: any) { return res.status(error?.statusCode || 500).json({ error: error?.message || 'Не удалось исправить начисление' }); }
 });
 
 router.patch('/:id/payments/:participantId', requireOrganizerAuth, async (req, res) => {

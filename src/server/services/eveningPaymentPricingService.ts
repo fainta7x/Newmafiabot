@@ -1,3 +1,4 @@
+import { ensurePersonalClubPriceSchema } from '../../db/ensurePersonalClubPriceSchema.ts';
 import crypto from 'crypto';
 import { loadEveningPrices } from './eveningPriceSettingsService.ts';
 import { clubPriceTiers } from './clubPriceTierService.ts';
@@ -294,13 +295,15 @@ export async function loadRolePurchases(db: DatabaseWrapper, eveningId: string):
 export async function reconcileRegularEveningPayments(
   db: DatabaseWrapper,
   eveningId: string,
+  onlyParticipantId?: string,
 ): Promise<{ applied: boolean; games_by_participant: Record<string, number> }> {
-  return db.transaction(tx => reconcileRegularEveningPaymentsInTransaction(tx, eveningId));
+  return db.transaction(tx => reconcileRegularEveningPaymentsInTransaction(tx, eveningId, onlyParticipantId));
 }
 
 async function reconcileRegularEveningPaymentsInTransaction(
   db: DatabaseWrapper,
   eveningId: string,
+  onlyParticipantId?: string,
 ): Promise<{ applied: boolean; games_by_participant: Record<string, number> }> {
   const evening = await db.get<any>(
     'SELECT id, title, format, status, settled_at, starts_at FROM game_evenings WHERE id = ? LIMIT 1',
@@ -315,6 +318,7 @@ async function reconcileRegularEveningPaymentsInTransaction(
   // Historical charging must depend only on facts attached to this evening.
   // Current global club_role/judge_level are permissions/qualifications and are
   // deliberately not selected here: changing them later must never rewrite history.
+  await ensurePersonalClubPriceSchema(db);
   const participants = await db.all<any>(`
     SELECT ep.*
       FROM evening_participants ep
@@ -327,13 +331,15 @@ async function reconcileRegularEveningPaymentsInTransaction(
   const playerColumns = new Set((await db.all<{ name: string }>('PRAGMA table_info(players)')).map((column) => column.name));
   const playerSelect = ['club_role', 'attends_sometimes', 'stopped_attending', 'from_other_city'].map((column) => (playerColumns.has(column) ? `p.${column}` : `NULL AS ${column}`)).join(', ');
   const playerRows = await db.all<any>(
-    `SELECT p.id, ${playerSelect}, ep.id AS participant_id, ep.price_tier
+    `SELECT p.id, ${playerSelect}, ep.id AS participant_id, ep.price_tier, p.club_flat_fee AS profile_flat_fee, ep.club_flat_fee AS saved_flat_fee
        FROM evening_participants ep JOIN players p ON p.id = ep.player_id WHERE ep.evening_id = ?`, [eveningId]);
   const tierByParticipant = new Map<string, ClubPriceTier>();
+  const flatFeeByParticipant = new Map<string, number | null>();
   const known = playerColumns.has('club_role');
   // While the evening is open the tier follows the last visit before it (owner, 2026-11-16); a closed evening keeps what it had.
   const openTiers = !closedNow && known ? await clubPriceTiers(db, playerRows, String(evening.starts_at || new Date().toISOString()), eveningId) : new Map<string, ClubPriceTier>();
   for (const row of playerRows) {
+    flatFeeByParticipant.set(String(row.participant_id), closedNow ? row.saved_flat_fee ?? null : row.profile_flat_fee ?? null);
     const stored = isClubPriceTier(row.price_tier) ? row.price_tier : null;
     tierByParticipant.set(String(row.participant_id), closedNow ? (stored ?? 'regular') : !known ? 'regular' : (openTiers.get(String(row.id)) ?? clubPriceTierOf(row)));
   }
@@ -378,6 +384,7 @@ async function reconcileRegularEveningPaymentsInTransaction(
   await db.transaction(async (tx: DatabaseWrapper) => {
     for (const participant of participants) {
       const participantId = String(participant.id);
+      if (onlyParticipantId && participantId !== onlyParticipantId) continue;
       const playerId = String(participant.player_id);
       const feeExempt = explicitWaiverIds.has(participantId)
         || reviewHoldIds.has(participantId)
@@ -385,8 +392,11 @@ async function reconcileRegularEveningPaymentsInTransaction(
       const gamesPlayed = playedCounts.get(participantId) || 0;
       const extensionDue = !feeExempt ? (extensionShares.get(participantId) || 0) : 0;
       // A bought role is a purchase, not a fee: it is charged even to a player who plays free.
-      const canonicalDue = (feeExempt ? 0 : calculateRegularEveningPlayedAmount(gamesPlayed, policy, tierByParticipant.get(participantId) ?? 'regular') + extensionDue) + (rolePurchases.get(playerId) || 0);
+      const flatFee = flatFeeByParticipant.get(participantId) ?? null;
+      const baseDue = flatFee === null ? calculateRegularEveningPlayedAmount(gamesPlayed, policy, tierByParticipant.get(participantId) ?? 'regular') : gamesPlayed > 0 ? flatFee : 0;
+      const canonicalDue = (feeExempt ? 0 : baseDue + extensionDue) + (rolePurchases.get(playerId) || 0);
       const recordedPaid = Math.max(0, Number(participant.amount_paid || 0));
+      if (!closed && flatFeeByParticipant.has(participantId) && participant.club_flat_fee !== flatFee) await tx.run('UPDATE evening_participants SET club_flat_fee = ? WHERE id = ?', [flatFee, participantId]);
       if (!closed && tierByParticipant.has(participantId)) await tx.run('UPDATE evening_participants SET price_tier = ? WHERE id = ? AND COALESCE(price_tier, \'\') <> ?', [tierByParticipant.get(participantId), participantId, tierByParticipant.get(participantId)]);
 
       if (closed) {

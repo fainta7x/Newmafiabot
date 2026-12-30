@@ -275,7 +275,7 @@ export async function loadEveningSlotPlan(
     : []);
   const exactResponseCondition = regularForecast ? "(ep.response_status IN ('going','late') OR ep.attendance_status='attended')" : "ep.response_status IN ('going','late')";
   const own = playerId
-    ? await db.get<any>('SELECT id FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1', [eveningId, playerId])
+    ? await db.get<any>('SELECT * FROM evening_participants WHERE evening_id = ? AND player_id = ? LIMIT 1', [eveningId, playerId])
     : null;
 
   const rows = await db.all<any>(
@@ -389,11 +389,11 @@ export async function loadEveningSlotPlan(
 
   const basePolicy = await loadEveningPrices(db, eveningId);
   // A club evening is priced by «как ходит» of the player who looks at it (owner, 2026-11-11): the plan carries his own price and cap.
-  let personalClub: { tier: string; game: number; cap: number } | null = null;
+  let personalClub: { tier: string; game: number; cap: number; flat?: number } | null = null;
   if (playerId && normalizeEveningFormat(evening.format) === 'CASUAL') {
     // A players table without the access columns (an old or minimal database) simply means the base price.
-    const person = await db.get<any>('SELECT id, club_role, attends_sometimes, stopped_attending, from_other_city FROM players WHERE id = ?', [playerId]).catch(() => null);
-    if (person) { const tier = (await clubPriceTiers(db, [person], String(evening.starts_at || new Date().toISOString()), String(evening.id))).get(String(person.id)) ?? clubPriceTierOf(person); personalClub = { tier, ...clubTierPrice(basePolicy, tier) }; }
+    const person = await db.get<any>('SELECT id, club_role, attends_sometimes, stopped_attending, from_other_city, club_flat_fee FROM players WHERE id = ?', [playerId]).catch(() => db.get<any>('SELECT id, club_role, attends_sometimes, stopped_attending, from_other_city FROM players WHERE id = ?', [playerId]).catch(() => null));
+    if (person) { const tier = (await clubPriceTiers(db, [person], String(evening.starts_at || new Date().toISOString()), String(evening.id))).get(String(person.id)) ?? clubPriceTierOf(person); const flat = evening.status === 'completed' || evening.settled_at ? own?.club_flat_fee : person.club_flat_fee; personalClub = flat == null ? { tier, ...clubTierPrice(basePolicy, tier) } : { tier, game: Number(flat), cap: Number(flat), flat: Number(flat) }; }
   }
   const policy = personalClub ? { ...basePolicy, casual_game: personalClub.game, casual_cap: personalClub.cap } : basePolicy;
   const personalNovicePrice = playerId && normalizeEveningFormat(evening.format) === 'NOVICE'
@@ -425,7 +425,7 @@ export async function loadEveningSlotPlan(
   return {
     pricing: policy,
     // For the hint at the price: the player's own tariff and the others, so he sees what the price depends on.
-    personal_price: personalClub ? { tier: personalClub.tier, game: personalClub.game, cap: personalClub.cap, regular_cap: basePolicy.casual_cap, sometimes_cap: basePolicy.sometimes_cap, stopped_game: basePolicy.stopped_game, stopped_cap: basePolicy.stopped_cap } : null,
+    personal_price: personalClub ? { flat: personalClub.flat, tier: personalClub.tier, game: personalClub.game, cap: personalClub.cap, regular_cap: basePolicy.casual_cap, sometimes_cap: basePolicy.sometimes_cap, stopped_game: basePolicy.stopped_game, stopped_cap: basePolicy.stopped_cap } : null,
     event: {
       id: evening.id,
       title: evening.title,

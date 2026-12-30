@@ -5,7 +5,7 @@ import type { ZeroRoundRule } from '../../shared/zeroRoundRule.ts';
 import { circleNameByTableSize } from '../../lib/circleNames';
 import React from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, LogOut, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, LogOut, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { ActivePlayerState, NightSubPhase, Phase } from "./types.js";
 import { VotingRound, determineVotingResult } from "../../shared/tournamentVoting.js";
 import { requestJudgeGameMusicStop, requestJudgeNightMusicStart } from "../JudgeGameMusicController.tsx";
@@ -51,7 +51,10 @@ interface CenterPanelProps {
   setTimeLeft: (time: number) => void;
   zeroNightSubPhase: string | null;
   zeroNightMusicState: ZeroNightMusicState;
-  setZeroNightMusicState: React.Dispatch<React.SetStateAction<ZeroNightMusicState>>;
+  setZeroNightMusicState: (state: ZeroNightMusicState) => void;
+  nightMusicState?: ZeroNightMusicState;
+  onNightMusicState?: (state: ZeroNightMusicState) => void;
+  undoRevision?: number;
   customTimerLabel: string | null;
   isTimerRunning: boolean;
   setIsTimerRunning: (isRunning: boolean) => void;
@@ -115,14 +118,13 @@ interface CenterPanelProps {
   onSetSplitBreakTag?: (slotNum: number | null) => void;
   handleGoToRevoteSpeeches?: (winners: number[]) => void;
   handleAdvanceRevoteSpeaker?: (slot: number, nextIndex: number) => void;
-  handleBackWithinRevoteSpeeches?: (previousSlot: number, previousIndex: number) => void;
-  handleBackFromRevoteSpeeches?: () => void;
   handleLaunchNextRevote?: (winners: number[]) => void;
   onStartVoting?: () => void;
   postNightStage?: 'none' | 'farewell' | 'death_protocol';
   onZeroRoundSingleToNight?: () => void;
   handleConfirmAutoNoElimination?: () => void;
   handleConfirmTableDecision?: (votesCount: number, winners: number[]) => void;
+  onToggleTableDecisionVoter?: (slot: number) => void;
   handleTransitionToVoting?: () => void;
   onBackToDaySpeeches?: () => void;
   markPlayerSpoken?: (slot: number) => void;
@@ -173,6 +175,9 @@ export default function CenterPanel(props: CenterPanelProps) {
     zeroNightSubPhase,
     zeroNightMusicState,
     setZeroNightMusicState,
+    nightMusicState,
+    onNightMusicState,
+    undoRevision = 0,
     customTimerLabel,
     isTimerRunning,
     setIsTimerRunning,
@@ -212,7 +217,6 @@ export default function CenterPanel(props: CenterPanelProps) {
     votingRounds = [],
     activeVotingRoundIndex = 0,
     votingStage = 'setup',
-    setVotingStage,
     revoteSpeakerIndex = 0,
     setRevoteSpeakerIndex,
     setTableLeaveVotesInput,
@@ -226,14 +230,13 @@ export default function CenterPanel(props: CenterPanelProps) {
     onSetSplitBreakTag,
     handleGoToRevoteSpeeches,
     handleAdvanceRevoteSpeaker,
-    handleBackWithinRevoteSpeeches,
-    handleBackFromRevoteSpeeches,
     handleLaunchNextRevote,
     onStartVoting,
     postNightStage = 'none',
     onZeroRoundSingleToNight,
     handleConfirmAutoNoElimination,
     handleConfirmTableDecision,
+    onToggleTableDecisionVoter,
     onBackToDaySpeeches,
   } = props;
 
@@ -265,7 +268,7 @@ export default function CenterPanel(props: CenterPanelProps) {
     setNumbersOpen(votingStage === 'collecting' && numbersAutoOpen);
   }, [votingStage, numbersAutoOpen]);
   const [bestMoveTimeLeft, setBestMoveTimeLeft] = React.useState<number | null>(null);
-  const [pendingVotingResolution, setPendingVotingResolution] = React.useState(false);
+
   // «Между кем попил?» is one choice for the panel, the numbers window and the key Й (owner, 2026-11-15).
   const splitPicking = useQuickSplitPick();
   const [breakerPicking, setBreakerPicking] = React.useState(false);
@@ -329,39 +332,31 @@ export default function CenterPanel(props: CenterPanelProps) {
   }, [tableDecisionSelection.active, tableDecisionSelection.selectedVoterSlots, setTableLeaveVotesInput]);
 
   React.useEffect(() => {
-    if (!pendingVotingResolution) return;
-    if (phase !== 'day_voting' || votingStage !== 'collecting' || !currentRound) {
-      setPendingVotingResolution(false);
-      return;
-    }
-    const eligibleVoterSeats = activePlayers.filter((player) => player.alive).map((player) => player.slot_num);
-    const collecting = buildCollectingVotingPresentation({
-      eligibleVoterSeats,
-      eligibleVoters: currentRound.eligible_voters,
-      nominatedSeats: currentRound.nominated_seats,
-      currentNomineeIndex: currentVotingNomineeIndex,
-      votesByPlayer,
-    });
-    if (collecting.remaining > 0) return;
-    setPendingVotingResolution(false);
-    handleResolveVoting();
-  }, [
-    pendingVotingResolution,
-    phase,
-    votingStage,
-    currentRound,
-    currentVotingNomineeIndex,
-    votesByPlayer,
-    activePlayers,
-    handleResolveVoting,
-  ]);
-
-  React.useEffect(() => {
     if (phase !== 'night') {
       setMusicStartedRound(null);
       setMusicStoppedRound(null);
     }
   }, [phase, roundNumber]);
+
+  const [undoAcknowledged, setUndoAcknowledged] = React.useState(false);
+  React.useEffect(() => {
+    if (!undoRevision) return;
+    setUndoAcknowledged(true);
+    const timer = window.setTimeout(() => setUndoAcknowledged(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [undoRevision]);
+  const UndoIcon = undoAcknowledged ? Check : ArrowLeft;
+  const previousUndoRevision = React.useRef(undoRevision);
+  React.useEffect(() => {
+    if (previousUndoRevision.current !== undoRevision) {
+      previousUndoRevision.current = undoRevision;
+      timerDeadlineRef.current = null;
+      timerIdentityRef.current = '';
+      // Do not immediately re-apply the last automatic transition to a just-restored expired speech.
+      setAutoCountdown(null);
+      autoChainRef.current = false;
+    }
+  }, [undoRevision]);
 
   React.useEffect(() => {
     if (!isDeathProtocolTimer) deathProtocolBufferedRef.current = false;
@@ -400,7 +395,7 @@ export default function CenterPanel(props: CenterPanelProps) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', syncFromDeadline);
     };
-  }, [isTimerRunning, phase, votingStage, activeSpeakerSlot, customTimerLabel, effectiveTimerMax, isDeathProtocolTimer, setIsTimerRunning, setTimeLeft, timeLeft]);
+  }, [isTimerRunning, phase, votingStage, activeSpeakerSlot, customTimerLabel, effectiveTimerMax, isDeathProtocolTimer, setIsTimerRunning, setTimeLeft, timeLeft, undoRevision]);
 
   React.useEffect(() => {
     if (!isFirstKilledBestMove) {
@@ -453,10 +448,8 @@ export default function CenterPanel(props: CenterPanelProps) {
       // The candidate being counted is in the strip under it (owner, 2026-10-27); the pill says which voting it is.
       return currentRound?.is_revote ? `Переголосование ${activeVotingRoundIndex}` : 'Голосование';
     }
-    if (votingStage === 'revote_speeches') {
-      const speaker = currentVotingResult?.winners[revoteSpeakerIndex] ?? activeSpeakerSlot;
-      return speaker ? `Переголосование · речь #${speaker}` : 'Переголосование · речи';
-    }
+    // The timer already names the active speech. Keep the header focused on the stage so the Back/Exit controls fit.
+    if (votingStage === 'revote_speeches') return 'Переголосование';
     // The pill names the step like the stage strip does (owner, 2026-11-15): a revote's raise is not «голосование · итог».
     if (votingStage === 'round_result') return currentVotingResult?.outcome === 'requires_table_decision' ? 'Поднять / оставить' : currentRound?.is_revote ? 'Переголосование · итог' : 'Голосование · итог';
     if (votingStage === 'table_decision') return 'Голосование · решение стола';
@@ -486,45 +479,9 @@ export default function CenterPanel(props: CenterPanelProps) {
   // a ribbon on its top edge and the status line in the stage's colour.
   const nightStage = stageView ?? null;
 
+  // The guided training alone has an explicit shortcut to the last day speech. For a live game, every stage shares
+  // the engine's exact previous snapshot, including quick splits and new revote announcements.
   const canReturnToSpeeches = phase === 'day_voting' && activeVotingRoundIndex === 0 && (votingStage === 'collecting' || votingStage === 'setup') && Boolean(onBackToDaySpeeches);
-  const canUseVotingBack = canReturnToSpeeches || (phase === 'day_voting' && (votingStage === 'round_result' || votingStage === 'revote_speeches'));
-
-  const handleVotingBack = () => {
-    if (canReturnToSpeeches) { onBackToDaySpeeches?.(); return; }
-    if (!currentRound || !currentVotingResult) return;
-
-    if (votingStage === 'round_result') {
-      setIsTimerRunning(false);
-      setActiveSpeakerSlot(null);
-      deactivateTableDecisionSelection();
-      setTableLeaveVotesInput?.(null);
-      setVotingStage?.('collecting');
-      return;
-    }
-
-    if (votingStage === 'revote_speeches') {
-      const participants = currentVotingResult.winners;
-      if (revoteSpeakerIndex > 0) {
-        setIsTimerRunning(false);
-        setActiveSpeakerSlot(null);
-        const previousIndex = revoteSpeakerIndex - 1;
-        const previousSpeaker = participants[previousIndex];
-        if (previousSpeaker) {
-          if (handleBackWithinRevoteSpeeches) handleBackWithinRevoteSpeeches(previousSpeaker, previousIndex);
-          else {
-            setRevoteSpeakerIndex?.(previousIndex);
-            handleStartTimer(previousSpeaker, 30);
-          }
-        }
-      } else if (handleBackFromRevoteSpeeches) {
-        handleBackFromRevoteSpeeches();
-      } else {
-        setIsTimerRunning(false);
-        setActiveSpeakerSlot(null);
-        setVotingStage?.('round_result');
-      }
-    }
-  };
 
   const renderNominationChips = () => (
     <div className="live-judge-hud__meta">
@@ -670,16 +627,14 @@ export default function CenterPanel(props: CenterPanelProps) {
       const tallyOf = (seat: number) => eligibleVoterSeats.filter((voter) => votesByPlayer[voter] === seat).length;
 
       const finalizeVoting = () => {
-        if (pendingVotingResolution) return;
         if (remaining > 0) {
-          setPendingVotingResolution(true);
           handleInteractiveAutoRemainder();
           return;
         }
         handleResolveVoting();
       };
 
-      const quickSplitButton = <button type="button" data-testid="live-quick-split" disabled={pendingVotingResolution} aria-label="Попил" onClick={toggleQuickSplitPick} className="live-judge-action">Попил <kbd className="ml-1 rounded border border-white/25 px-1 font-mono text-[11px]">Й</kbd></button>;
+      const quickSplitButton = <button type="button" data-testid="live-quick-split" aria-label="Попил" onClick={toggleQuickSplitPick} className="live-judge-action">Попил <kbd className="ml-1 rounded border border-white/25 px-1 font-mono text-[11px]">Й</kbd></button>;
 
       // «Между кем попил?» has the cell to itself (stress walk, 2026-11-02): next to the counters, «Цифрами» and the step buttons the
       // hint, the seat buttons and «Отмена» did not fit the centre cell on a phone and everything overlapped and was cut off.
@@ -703,7 +658,6 @@ export default function CenterPanel(props: CenterPanelProps) {
                 role="tab"
                 aria-selected={index === currentVotingNomineeIndex}
                 aria-label={`#${seat}: ${tallyOf(seat)} гол.`}
-                disabled={pendingVotingResolution}
                 onClick={() => selectVotingNomineeIndex(index)}
                 className="live-judge-vote-strip__seat"
                 data-seat={seat}
@@ -721,7 +675,7 @@ export default function CenterPanel(props: CenterPanelProps) {
               type="button"
               aria-label="Отменить последний голос"
               title="Отменить последний голос"
-              disabled={!canUndoLastVote || pendingVotingResolution}
+              disabled={!canUndoLastVote}
               onClick={() => handleUndoLastVote?.()}
               className="live-judge-stat live-judge-vote-undo"
             >
@@ -736,16 +690,16 @@ export default function CenterPanel(props: CenterPanelProps) {
                 {/* «Попил» shares the shortcut row: next to «←» and «Следующий →» it cut both off on a phone (2026-10-27). */}
                 {quickSplitAvailable && handleQuickSplit && !splitPicking ? quickSplitButton : null}
                 {sameSplitAvailable && handleSameSplit ? (
-                  <button type="button" data-testid="live-same-split" disabled={pendingVotingResolution} onClick={handleSameSplit} className="live-judge-action">Поделилось также</button>
+                  <button type="button" data-testid="live-same-split"  onClick={handleSameSplit} className="live-judge-action">Поделилось также</button>
                 ) : null}
-                <button type="button" data-testid="live-vote-numbers-open" disabled={pendingVotingResolution} onClick={() => setNumbersOpen(true)} className="live-judge-action">Цифрами</button>
+                <button type="button" data-testid="live-vote-numbers-open"  onClick={() => setNumbersOpen(true)} className="live-judge-action">Цифрами</button>
               </div>
             ) : null}
-            <button type="button" disabled={currentVotingNomineeIndex === 0 || pendingVotingResolution} onClick={() => selectVotingNomineeIndex(currentVotingNomineeIndex - 1)} className="live-judge-action" aria-label="Назад">←</button>
+            <button type="button" data-testid="live-voting-prev-candidate" disabled={currentVotingNomineeIndex === 0} onClick={() => selectVotingNomineeIndex(currentVotingNomineeIndex - 1)} className="live-judge-action" aria-label="Предыдущий кандидат">←</button>
             {isLast ? (
-              <button type="button" data-testid="live-voting-finalize" disabled={pendingVotingResolution} onClick={finalizeVoting} className="live-judge-action live-judge-action--success">{pendingVotingResolution ? 'Считаю…' : 'Подвести итог'}</button>
+              <button type="button" data-testid="live-voting-finalize"  onClick={finalizeVoting} className="live-judge-action live-judge-action--success">Подвести итог</button>
             ) : (
-              <button type="button" data-testid="live-voting-next" disabled={pendingVotingResolution} onClick={() => selectVotingNomineeIndex(currentVotingNomineeIndex + 1)} className="live-judge-action live-judge-action--primary">Следующий →</button>
+              <button type="button" data-testid="live-voting-next"  onClick={() => selectVotingNomineeIndex(currentVotingNomineeIndex + 1)} className="live-judge-action live-judge-action--primary">Следующий →</button>
             )}
           </div>
           {numbersOpen && handleVoteToggle ? (
@@ -757,11 +711,12 @@ export default function CenterPanel(props: CenterPanelProps) {
               tableSize={activePlayers.length}
               nicknameOf={(seat) => activePlayers.find((player) => player.slot_num === seat)?.nickname || ''}
               remaining={remaining}
-              busy={pendingVotingResolution}
               onToggle={handleVoteToggle}
               onSelectNominee={selectVotingNomineeIndex}
               onFinish={() => { setNumbersOpen(false); finalizeVoting(); }}
               onCollapse={() => setNumbersOpen(false)}
+              onUndo={getPrevStepAction()?.onClick}
+              undoAcknowledged={undoAcknowledged}
               onQuickSplit={quickSplitAvailable ? handleQuickSplit : undefined}
               onSameSplit={sameSplitAvailable ? handleSameSplit : undefined}
             />
@@ -924,6 +879,9 @@ export default function CenterPanel(props: CenterPanelProps) {
                 majority={majority}
                 onConfirm={() => { setRaiseOpenKey(null); confirmTableDecision(); }}
                 onCollapse={() => setRaiseOpenKey(null)}
+                onToggle={onToggleTableDecisionVoter}
+                onUndo={getPrevStepAction()?.onClick}
+                undoAcknowledged={undoAcknowledged}
               />
             ) : null}
           </div>
@@ -1021,23 +979,24 @@ export default function CenterPanel(props: CenterPanelProps) {
       };
     }
 
-    if (isRegularNightIntro && musicStartedRound !== roundNumber) {
+    if (isRegularNightIntro && (nightMusicState !== undefined ? nightMusicState === 'pending' : musicStartedRound !== roundNumber)) {
       return {
         label: '♫ Включите музыку',
         onClick: () => {
           const started = startNightMusic();
-          setMusicStartedRound(roundNumber);
-          if (!started) setMusicStoppedRound(roundNumber);
+          if (onNightMusicState) onNightMusicState(started ? 'playing' : 'stopped');
+          else { setMusicStartedRound(roundNumber); if (!started) setMusicStoppedRound(roundNumber); }
         },
       };
     }
 
-    if (phase === 'night' && nightSubPhase === 'sheriff' && musicStartedRound === roundNumber && musicStoppedRound !== roundNumber) {
+    if (phase === 'night' && nightSubPhase === 'sheriff' && (nightMusicState !== undefined ? nightMusicState === 'playing' : musicStartedRound === roundNumber && musicStoppedRound !== roundNumber)) {
       return {
         label: '♫ Выключите музыку',
         onClick: () => {
           stopGameMusic();
-          setMusicStoppedRound(roundNumber);
+          if (onNightMusicState) onNightMusicState('stopped');
+          else setMusicStoppedRound(roundNumber);
         },
       };
     }
@@ -1073,7 +1032,13 @@ export default function CenterPanel(props: CenterPanelProps) {
   autoStepRef.current = autoStep;
   const hasAutoStep = autoStep !== null;
   const autoContext = `${phase}|${votingStage}|${activeSpeakerSlot}|${zeroNightSubPhase}|${postNightStage}|${revoteSpeakerIndex}`;
+  const autoUndoRevisionRef = React.useRef(undoRevision);
   React.useEffect(() => {
+    if (autoUndoRevisionRef.current !== undoRevision) {
+      autoUndoRevisionRef.current = undoRevision;
+      setAutoCountdown(null);
+      return;
+    }
     if (!hasAutoStep) {
       setAutoCountdown(null);
       return;
@@ -1081,7 +1046,7 @@ export default function CenterPanel(props: CenterPanelProps) {
     setAutoCountdown(AUTO_COUNTDOWN_SECONDS);
     const id = window.setInterval(() => setAutoCountdown((value) => (value === null ? null : value - 1)), 1000);
     return () => window.clearInterval(id);
-  }, [hasAutoStep, autoContext]);
+  }, [hasAutoStep, autoContext, undoRevision]);
   React.useEffect(() => {
     if (autoCountdown === null || autoCountdown > 0) return;
     setAutoCountdown(null);
@@ -1101,6 +1066,7 @@ export default function CenterPanel(props: CenterPanelProps) {
   }, [phase, activeSpeakerSlot, autoAdvance, nextSpeaker]);
 
   const prevStep = getPrevStepAction();
+  const backInVotingHeader = phase === 'day_voting' && votingStage !== 'resolved' && Boolean(prevStep);
   const showFooterAction = phase !== 'day_voting' || votingStage === 'resolved';
   const showFooterSummary = phase !== 'day_voting';
   const showFooter = showFooterSummary || (showFooterAction && Boolean(prevStep || nextStep));
@@ -1125,9 +1091,11 @@ export default function CenterPanel(props: CenterPanelProps) {
           <div className="live-judge-hud__header-actions">
             {/* No timer runs while votes are counted: «Авто» steps aside so the pill can say «Переголосование 1» in full. */}
             {!topbarSlot && autoControl}
-            {canUseVotingBack && (
-              <button type="button" data-testid={canReturnToSpeeches ? "live-voting-back-to-speeches" : undefined} onClick={handleVotingBack} className="live-judge-hud__header-button"><ArrowLeft /><span>{canReturnToSpeeches ? "К речам" : "Назад"}</span></button>
-            )}
+            {canReturnToSpeeches ? (
+              <button type="button" data-testid="live-voting-back-to-speeches" onClick={onBackToDaySpeeches} className="live-judge-hud__header-button"><ArrowLeft /><span>К речам</span></button>
+            ) : backInVotingHeader && prevStep ? (
+              <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__header-button" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined}><UndoIcon className={undoAcknowledged ? "text-emerald-300" : undefined} /><span>Назад</span></button>
+            ) : null}
             {onCancel && (
               <button type="button" onClick={async () => { if (await appConfirm('Выйти из текущей игры?')) onCancel(); }} className="live-judge-hud__header-button"><LogOut /><span>Выйти</span></button>
             )}
@@ -1155,7 +1123,7 @@ export default function CenterPanel(props: CenterPanelProps) {
             )}
             {showFooterAction && (prevStep || nextStep) && (
               <div className={`live-judge-hud__footer-actions ${footerSingle ? 'live-judge-hud__footer-actions--single' : ''}`}>
-                {prevStep && <button type="button" onClick={prevStep.onClick} className="live-judge-hud__secondary"><ArrowLeft />Назад</button>}
+                {prevStep && <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__secondary" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined}><UndoIcon className={undoAcknowledged ? "text-emerald-300" : undefined} />Назад</button>}
                 {nextStep && <button type="button" aria-label={nextStep.label} onClick={nextStep.onClick} className="live-judge-hud__primary">{withSeatBadges(nextStep.label)}<ArrowRight /></button>}
               </div>
             )}

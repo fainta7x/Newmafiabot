@@ -12,6 +12,7 @@ import {
   type LiveProtocolMarkers,
 } from '../../lib/gameProtocolCore.js';
 import { normalizeReveals, type LiveReveal } from '../../lib/liveReveals.ts';
+import type { StoredDeathProtocols } from '../../lib/liveDeathProtocol';
 import { getTableDecisionSelectionSnapshot } from './tableDecisionSelectionStore.js';
 import type { ActivePlayerState, NightSubPhase, Phase } from './types.js';
 
@@ -60,6 +61,10 @@ export type LiveSnapshot = {
   isTimerRunning: boolean;
   zeroNightSubPhase: 'agreement' | 'sheriff' | 'seating' | null;
   zeroNightMusicState: ZeroNightMusicState;
+  /** Regular-night music is a separate judge step too, and Undo must restore it. */
+  nightMusicState?: ZeroNightMusicState;
+  /** The confirmed marks belong to the snapshot, not to an eliminated seat forever. */
+  deathProtocols?: StoredDeathProtocols;
   shotPlayerSlot: number | null;
   /** The judge's reading of a night nobody was shot in (owner, 2026-11-02): why the mafia missed and who is to blame. */
   nightMiss?: { reason: 'error' | 'intentional'; seats: number[] } | null;
@@ -168,6 +173,7 @@ export const cloneLiveSnapshot = (snapshot: LiveSnapshot): LiveSnapshot => {
     votingFarewellQueue: [...snapshot.votingFarewellQueue],
     discipline: jsonClone(snapshot.discipline),
   };
+  if (snapshot.deathProtocols !== undefined) cloned.deathProtocols = jsonClone(snapshot.deathProtocols);
   if (snapshot.previousRoundVotes !== undefined) cloned.previousRoundVotes = snapshot.previousRoundVotes ? jsonClone(snapshot.previousRoundVotes) : null;
 
   if (snapshot.reveals !== undefined) cloned.reveals = jsonClone(snapshot.reveals);

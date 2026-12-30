@@ -1,6 +1,6 @@
 import { appendLiveGameEvents } from '../lib/liveGameEventLog.ts';
 import { EveningDeathProtocolOverlay } from './crm/EveningDeathProtocolOverlay';
-import { emptyDeathProtocolSelection, normalizeDeathProtocolSelection, readStoredDeathProtocols, storeDeathProtocol, type DeathProtocolSelection } from '../lib/liveDeathProtocol';
+import { emptyDeathProtocolSelection, normalizeDeathProtocolSelection, readStoredDeathProtocols, restoreStoredDeathProtocols, storeDeathProtocol, type DeathProtocolSelection } from '../lib/liveDeathProtocol';
 import { circleNameByTableSize } from '../lib/circleNames.ts';
 import { initialLiveRosterEvents, liveRosterCorrectionEvents, restoreJournalRosterIdentity, type LiveRosterIdentity } from '../lib/liveRosterCorrections.ts';
 import { applyLiveRoleCorrectionEvents, liveRoleCorrectionEvents, projectLiveRoleSnapshot, type LiveRoleAssignments } from '../lib/liveRoleCorrections.ts';
@@ -182,6 +182,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   const [customTimerLabel, setCustomTimerLabel] = useState<string | null>(null);
   const [zeroNightSubPhase, setZeroNightSubPhase] = useState<"agreement" | "sheriff" | "seating" | null>(null);
   const [zeroNightMusicState, setZeroNightMusicState] = useState<ZeroNightMusicState>('pending');
+  const [nightMusicState, setNightMusicState] = useState<ZeroNightMusicState>('pending');
+  const [undoRevision, setUndoRevision] = useState(0);
   const gameFinishedRef = useRef(false);
   const journalRef = useRef<LiveEngineJournal | null>(null);
   const nativeJournalEnabledRef = useRef(false);
@@ -267,6 +269,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
       isTimerRunning,
       zeroNightSubPhase,
       zeroNightMusicState,
+      nightMusicState,
+      deathProtocols: readStoredDeathProtocols(),
       shotPlayerSlot,
       nightMiss,
       donCheckSlot,
@@ -283,7 +287,12 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     });
   };
 
-  const saveSnapshot = () => setHistoryStack((previous) => [...previous.slice(-59), takeSnapshot()]);
+  const saveSnapshot = () => {
+    // Capture before the action, not inside React's deferred state updater. External stores (raise/leave, protocol) may
+    // have changed by the time the history updater executes.
+    const snapshot = takeSnapshot();
+    setHistoryStack((previous) => [...previous.slice(-59), snapshot]);
+  };
 
   const restoreSnapshot = (snapshot: LiveSnapshot, keepRestoredRoles = false) => {
     const normalized = normalizeLiveSnapshotForRestore(snapshot);
@@ -323,6 +332,9 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setIsTimerRunning(restored.isTimerRunning);
     setZeroNightSubPhase(restored.zeroNightSubPhase);
     setZeroNightMusicState(restored.zeroNightMusicState);
+    setNightMusicState(restored.nightMusicState ?? (restored.phase === 'night' && restored.nightSubPhase !== 'intro'
+      ? (restored.nightSubPhase === 'morning' || restored.nightSubPhase === 'best_move' ? 'stopped' : 'playing') : 'pending'));
+    if (!keepRestoredRoles && restored.deathProtocols !== undefined) restoreStoredDeathProtocols(restored.deathProtocols);
     setShotPlayerSlot(restored.shotPlayerSlot);
     setNightMiss(restored.nightMiss ?? null);
     setNightPrompt(null);
@@ -341,11 +353,21 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   };
 
   const handleUndoAction = () => {
+    if (gameFinishedRef.current) return;
     const snapshot = historyStack[historyStack.length - 1];
+    // Starting a game can send the first-night role message; do not restart/deal again via Undo.
+    if (snapshot?.phase === 'setup') return;
     if (!snapshot) return showToast("История действий пуста", "warning");
+    setActionPlayerSlot(null);
+    setPendingDisciplineConfirmation(null);
+    setPendingWinner(null);
+    setEndRevealsWinner(null);
+    setVotingWill(null);
+    setUndoRevision((revision) => revision + 1);
     restoreSnapshot(snapshot);
     setHistoryStack((previous) => previous.slice(0, -1));
-    showToast("Последнее действие отменено", "info");
+    // The restored state is the visual confirmation. Do not cover player actions with an informational toast.
+    setToast(null);
   };
 
   const handleAdvanceRevoteSpeaker = (slot: number, nextIndex: number) => {
@@ -363,56 +385,6 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setTimerMax(30);
     setTimeLeft(30);
     setIsTimerRunning(true);
-  };
-
-  const handleBackWithinRevoteSpeeches = (previousSlot: number, previousIndex: number) => {
-    for (let index = historyStack.length - 1; index >= 0; index -= 1) {
-      const snapshot = normalizeLiveSnapshotForRestore(historyStack[index]);
-      if (
-        snapshot.phase === 'day_voting' &&
-        snapshot.votingStage === 'revote_speeches' &&
-        snapshot.activeVotingRoundIndex === activeVotingRoundIndex &&
-        snapshot.revoteSpeakerIndex === previousIndex &&
-        snapshot.activeSpeakerSlot === previousSlot
-      ) {
-        restoreSnapshot(snapshot);
-        setHistoryStack((previous) => previous.slice(0, index));
-        setTimerMax(30);
-        setTimeLeft(30);
-        setIsTimerRunning(true);
-        showToast(`Возврат к речи #${previousSlot}`, "info");
-        return;
-      }
-    }
-
-    setRevoteSpeakerIndex(previousIndex);
-    setActiveSpeakerSlot(previousSlot);
-    setCustomTimerLabel(null);
-    setTimerMax(30);
-    setTimeLeft(30);
-    setIsTimerRunning(true);
-    showToast(`Возврат к речи #${previousSlot} без истории действий`, "warning");
-  };
-
-  const handleBackFromRevoteSpeeches = () => {
-    for (let index = historyStack.length - 1; index >= 0; index -= 1) {
-      const snapshot = normalizeLiveSnapshotForRestore(historyStack[index]);
-      if (
-        snapshot.phase === 'day_voting' &&
-        snapshot.votingStage === 'round_result' &&
-        snapshot.activeVotingRoundIndex === activeVotingRoundIndex
-      ) {
-        restoreSnapshot(snapshot);
-        setHistoryStack((previous) => previous.slice(0, index));
-        showToast("Возврат к итогу голосования", "info");
-        return;
-      }
-    }
-
-    setIsTimerRunning(false);
-    setActiveSpeakerSlot(null);
-    setVotingStage('round_result');
-    showToast("Возврат к итогу голосования без истории действий", "warning");
   };
 
   useEffect(() => {
@@ -449,7 +421,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     votesByPlayer, votes, votingStage, revoteSpeakerIndex, speechExtendedSlot, tableLeaveVotesInput, currentVotingNomineeIndex, nightLogs,
     shotPlayerSlot, nightMiss, donCheckSlot, donCheckResult, sheriffCheckSlot, sheriffCheckResult,
     activeSpeakerSlot, customTimerLabel, timeLeft, timerMax, isTimerRunning, discipline,
-    zeroNightSubPhase, zeroNightMusicState, votingFarewellQueue, votingFarewellIndex, zeroRoundRule, breakSpeechSlot, previousRoundVotes, historyStack,
+    zeroNightSubPhase, zeroNightMusicState, nightMusicState, votingFarewellQueue, votingFarewellIndex, zeroRoundRule, breakSpeechSlot, previousRoundVotes, historyStack,
     rosterJournalRevision,
   ]);
 
@@ -732,8 +704,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   const handleNominateCandidate = (slot: number) => {
     const player = activePlayers.find((p) => p.slot_num === slot);
     if (!player?.alive || phase !== 'day_speeches') return;
-    saveSnapshot();
     if (nominations.includes(slot)) {
+      saveSnapshot();
       setNominations((previous) => previous.filter((value) => value !== slot));
       setNominationsMap((previous) => { const next = { ...previous }; delete next[slot]; return next; });
       return;
@@ -744,6 +716,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
       // Owner, 2026-11-02: a short hint that is gone after one second, so it never covers the buttons on a short phone.
       return showToast(`Игрок #${nominator} уже выставлял кандидата в эту речь`, "warning", 1000);
     }
+    saveSnapshot();
     setNominations((previous) => [...previous, slot]);
     setNominationsMap((previous) => ({ ...previous, [slot]: nominator }));
     showToast(`#${slot} выставлен ${nominations.length + 1}-м на речи #${nominator}`, "success");
@@ -1035,28 +1008,23 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
 
   const handleFinalizeVote = () => {
     const current = votingRounds[activeVotingRoundIndex];
-    if (!current) return;
+    if (phase !== 'day_voting' || votingStage !== 'collecting' || !current) return;
     const lastNominee = current.nominated_seats[current.nominated_seats.length - 1];
     if (!lastNominee) return;
-    saveSnapshot();
     const eligibleSeats = activePlayers.filter((p) => p.alive).map((p) => p.slot_num);
-    setVotesByPlayer((previous) => {
-      const next = { ...previous };
-      eligibleSeats.forEach((slot) => {
-        if (next[slot] === undefined) next[slot] = lastNominee;
-      });
-      const explicitCounts = getExplicitVoteCounts(current.nominated_seats, next, eligibleSeats);
-      const finalCounts = calculateVoteRemainder(
-        current.nominated_seats,
-        current.eligible_voters ?? eligibleSeats.length,
-        explicitCounts,
-      );
-      setVotes(finalCounts);
-      setVotingRounds((rounds) => rounds.map((round, index) => index === activeVotingRoundIndex
-        ? { ...round, vote_counts: finalCounts }
-        : round));
-      return next;
-    });
+    const next = { ...votesByPlayer };
+    eligibleSeats.forEach((slot) => { if (next[slot] === undefined) next[slot] = lastNominee; });
+    const finalCounts = calculateVoteRemainder(current.nominated_seats, current.eligible_voters ?? eligibleSeats.length,
+      getExplicitVoteCounts(current.nominated_seats, next, eligibleSeats));
+    const result = determineVotingResult({ ...current, vote_counts: finalCounts });
+    if (result.outcome === 'pending') return showToast(result.description, 'warning');
+    saveSnapshot();
+    setVotesByPlayer(next);
+    setVotes(finalCounts);
+    setVotingRounds((rounds) => rounds.map((round, index) => index === activeVotingRoundIndex
+      ? { ...round, vote_counts: finalCounts }
+      : round));
+    setVotingStage('round_result');
   };
 
   const selectVotingNomineeIndex = (index: number) => {
@@ -1088,8 +1056,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
 
   /** Backspace in a voting (owner, 2026-10-31): takes back the last vote. Returns false when there is nothing to erase. */
   const eraseLastVote = (): boolean => {
-    if (phase !== 'day_voting' || votingStage !== 'collecting' || !Object.keys(votesByPlayer).length || historyStack.length === 0) return false;
-    handleUndoAction();
+    if (!canUndoLastVote) return false;
+    handleUndoLastVote();
     return true;
   };
 
@@ -1108,11 +1076,10 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     }
     const assignments = quickSplitAssignments(pair, activePlayers.filter((p) => p.alive).map((p) => p.slot_num));
     if (!assignments) return;
-    saveSnapshot();
+    setToast(null);
     setVotesByPlayer(assignments);
     updateCurrentRoundVotes(assignments);
     setCurrentVotingNomineeIndex(current.nominated_seats.length - 1);
-    const [low, high] = [...pair].sort((x, y) => x - y);
     // Owner, 2026-11-15: no separate result step — the split players go straight to their 30-second speeches.
     const winners = current.nominated_seats.filter((seat) => pair.includes(seat));
     setVotingRounds((previous) => previous.map((round, index) => index === activeVotingRoundIndex
@@ -1121,7 +1088,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setVotingStage('revote_speeches');
     setRevoteSpeakerIndex(0);
     handleStartTimer(winners[0], 30);
-    showToast(`Попил #${low} и #${high}: голоса по схеме, речи по 30 секунд`, 'info');
+    // The revote speech and candidate cards already confirm the split; the redundant toast covered seat actions on phones.
   };
 
   /**
@@ -1354,11 +1321,15 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   };
 
   const handleSetZeroRoundBreaker = (slot: number | null) => {
+    if ((protocolMarkers.zeroRoundBreakerSlot ?? null) === slot) return;
+    saveSnapshot();
     setProtocolMarkers((previous) => setZeroRoundBreaker(previous, slot));
   };
 
   // «Сломал попил красным» (owner, 2026-11-01): a tag for a red who broke a split on this circle; −20 Elo in the club blank.
   const handleSetSplitBreakTag = (slot: number | null) => {
+    if ((protocolMarkers.splitBreakTags?.[String(roundNumber)] ?? null) === slot) return;
+    saveSnapshot();
     setProtocolMarkers((previous) => setSplitBreakTag(previous, roundNumber, slot));
   };
 
@@ -1452,6 +1423,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setIsTimerRunning(false);
     setActivePlayers((previous) => previous.map((p) => ({ ...p, nominated_this_round: false, has_spoken_this_round: false, mute_this_round: false })));
     setPhase('night');
+    setNightMusicState('pending');
     setNightSubPhase('intro');
     setPostNightStage('none');
     setBestMoveDeadlineMs(null);
@@ -1608,7 +1580,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     }
     // «Поднять / оставить»: a tap — or its digit on the keyboard — marks the player voting «поднять» (owner, 2026-11-15).
     if (phase === 'day_voting' && getTableDecisionSelectionSnapshot().key !== null && tableDecisionSelectionLive.active) {
-      if (player.alive) toggleTableDecisionVoter(slot);
+      if (player.alive) { saveSnapshot(); toggleTableDecisionVoter(slot); }
       return;
     }
     if (phase === 'night') {
@@ -1735,7 +1707,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   };
 
   const getPrevStepAction = () => {
-    if (!historyStack.length) return null;
+    if (gameFinishedRef.current || !historyStack.length || historyStack[historyStack.length - 1].phase === 'setup') return null;
     return { label: 'Назад', onClick: handleUndoAction };
   };
 
@@ -1828,6 +1800,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   };
 
   const handleEditPlayerNote = (player: ActivePlayerState, note: string) => {
+    if ((player.note || '') === note.trim()) return;
+    saveSnapshot();
     setActivePlayers((previous) => previous.map((item) => item.slot_num === player.slot_num ? { ...item, note: note.trim() } : item));
   };
 
@@ -1931,7 +1905,10 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
       setTimeLeft,
       zeroNightSubPhase,
       zeroNightMusicState,
-      setZeroNightMusicState,
+      setZeroNightMusicState: (state: ZeroNightMusicState) => { if (state !== zeroNightMusicState) { saveSnapshot(); setZeroNightMusicState(state); } },
+      nightMusicState,
+      onNightMusicState: (state: ZeroNightMusicState) => { if (state !== nightMusicState) { saveSnapshot(); setNightMusicState(state); } },
+      undoRevision,
       customTimerLabel,
       isTimerRunning,
       setIsTimerRunning,
@@ -1986,15 +1963,14 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
       onSetSplitBreakTag: handleSetSplitBreakTag,
       handleGoToRevoteSpeeches,
       handleAdvanceRevoteSpeaker,
-      handleBackWithinRevoteSpeeches,
-      handleBackFromRevoteSpeeches,
-      onBackToDaySpeeches: handleBackToDaySpeeches,
+      onBackToDaySpeeches: trainingRoles ? handleBackToDaySpeeches : undefined,
       onStartVoting: handleStartVoting,
       postNightStage,
       onZeroRoundSingleToNight: handleZeroRoundSingleToNight,
       handleLaunchNextRevote,
       handleConfirmAutoNoElimination,
       handleConfirmTableDecision,
+      onToggleTableDecisionVoter: handleSeatClick,
       handleStartNextSpeaker,
     };
   }
@@ -2042,6 +2018,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     : activePlayers.find((player) => player.slot_num === activeBestMoveSlot)?.nickname || 'Игрок';
   return (
     <div data-phase={phase} className="space-y-4 sm:space-y-6 max-w-7xl mx-auto px-2 sm:px-4 pb-32 sm:pb-24 select-none">
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{undoRevision > 0 ? <span key={undoRevision}>Последнее действие отменено</span> : null}</span>
       <LiveGameHotkeyLayer
         cursor={hotkeys.cursor}
         cursorName={hotkeys.cursor === null ? '' : activePlayers.find((player) => player.slot_num === hotkeys.cursor)?.nickname || ''}
@@ -2094,7 +2071,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
           kind={nightPrompt}
           blacks={blacksAtTable(activePlayers)}
           onChoose={() => setNightPrompt(null)}
-          onMiss={(reason, seats) => { saveSnapshot(); setNightMiss({ reason, seats }); setNightPrompt(null); handleAdvanceNightSubPhase('don'); }}
+          onMiss={(reason, seats) => { setNightMiss({ reason, seats }); setNightPrompt(null); handleAdvanceNightSubPhase('don'); }}
           onContinue={() => {
             const next = nightPrompt;
             setNightPrompt(null);
@@ -2124,7 +2101,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
         reveal={actionPlayerSlot === null ? null : reveals.find((item) => item.seat === actionPlayerSlot) ?? null}
         seats={activePlayers.map((player) => player.slot_num)}
         eloTags={actionPlayerSlot === null ? [] : (protocolMarkers.eloTags || []).filter((item) => item.seat === actionPlayerSlot && (item.tag === 'killed_sheriff_zero' ? item.round === 1 : item.round === roundNumber)).map((item) => item.tag)}
-        onToggleEloTag={(slot, tag) => setProtocolMarkers((previous) => toggleEloTag(previous, tag, tag === 'killed_sheriff_zero' ? 1 : roundNumber, slot))}
+        onToggleEloTag={(slot, tag) => { saveSnapshot(); setProtocolMarkers((previous) => toggleEloTag(previous, tag, tag === 'killed_sheriff_zero' ? 1 : roundNumber, slot)); }}
         onReveal={handleAddReveal}
         onRemoveReveal={handleRemoveReveal}
         onSetAnnouncedCheck={handleSetAnnouncedCheck}

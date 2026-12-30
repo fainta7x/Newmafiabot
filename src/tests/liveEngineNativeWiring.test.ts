@@ -54,7 +54,7 @@ describe('live engine native wiring', () => {
 
   it('consumes a pending third-foul penalty when each revote speech starts, not whenever fouls change', () => {
     const engine = read('src/components/LiveGameEngine.tsx');
-    const advance = engine.slice(engine.indexOf('const handleAdvanceRevoteSpeaker ='), engine.indexOf('const handleBackWithinRevoteSpeeches'));
+    const advance = engine.slice(engine.indexOf('const handleAdvanceRevoteSpeaker ='), engine.indexOf('  useEffect(() => {', engine.indexOf('const handleAdvanceRevoteSpeaker =')));
     expect(advance).toContain('const consumed = consumeNextSpeech(discipline, String(slot));');
     expect(advance).toContain('syncDisciplinePlayer(consumed.newState, slot);');
     // A foul given during the speech must not be cleared at once by an effect watching `discipline`.

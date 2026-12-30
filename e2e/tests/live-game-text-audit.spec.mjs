@@ -115,6 +115,12 @@ for (const [width, height, wideFont] of VIEWPORTS) {
       await page.getByRole('button', { name: 'Начать голосование', exact: true }).click();
       // «Цифрами» opens by itself, and it can be folded to reach the seat cards (owner, 2026-11-02).
       await check('vote-numbers-auto');
+      // Real on-screen Back from the automatic numbers overlay: undo one selected hand, not the whole voting.
+      await page.getByRole('button', { name: 'Голос #1', exact: true }).click();
+      await check('vote-numbers-before-undo');
+      await page.getByTestId('live-vote-overlay-back').click();
+      await expect(page.getByRole('button', { name: 'Голос #1', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await check('vote-numbers-after-undo');
       await page.getByRole('button', { name: 'Свернуть', exact: true }).click();
       for (const voter of [1, 2, 3, 4, 5, 6]) await seatCard(page, voter).click();
       await check('vote-count');
@@ -129,7 +135,15 @@ for (const [width, height, wideFont] of VIEWPORTS) {
       const numbersSheet = page.getByTestId('live-vote-numbers-sheet');
       await numbersSheet.getByRole('button', { name: 'Попил', exact: true }).click();
       await check('vote-numbers-split-picker');
-      await page.getByTestId('live-quick-split-cancel').click();
+      const splitSeats = page.getByTestId('live-quick-split-picker').locator('button[data-testid^="live-quick-split-seat-"]');
+      await splitSeats.nth(0).click();
+      await splitSeats.nth(1).click();
+      await check('quick-split-first-speech');
+      await page.getByTestId('live-game-step-back').click();
+      await expect(numbersSheet.getByRole('button', { name: 'Голос #1', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(numbersSheet.getByRole('button', { name: 'Голос #6', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(numbersSheet.getByRole('button', { name: 'Голос #7', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await check('quick-split-back-to-actual-hands');
       await page.getByRole('button', { name: 'Свернуть', exact: true }).click();
       await page.getByRole('button', { name: /Следующий/ }).click();
       await check('vote-count-last');

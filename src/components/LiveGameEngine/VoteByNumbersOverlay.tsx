@@ -20,6 +20,8 @@ interface VoteByNumbersOverlayProps {
   onFinish: () => void;
   /** Folds the window away: the table with its seat cards (fouls, actions) is free again; «Цифрами» in the panel opens it back. */
   onCollapse: () => void;
+  onUndo?: () => void;
+  undoAcknowledged?: boolean;
   onQuickSplit?: (pair: [number, number]) => void;
   onSameSplit?: () => void;
 }
@@ -31,7 +33,7 @@ interface VoteByNumbersOverlayProps {
  */
 export function VoteByNumbersOverlay({
   nominees, nomineeIndex, votesByPlayer, voterSeats, tableSize, nicknameOf, remaining, busy = false,
-  onToggle, onSelectNominee, onFinish, onCollapse, onQuickSplit, onSameSplit,
+  onToggle, onSelectNominee, onFinish, onCollapse, onUndo, undoAcknowledged = false, onQuickSplit, onSameSplit,
 }: VoteByNumbersOverlayProps) {
   const splitPicking = useQuickSplitPick();
   const nominee = nominees[nomineeIndex];
@@ -120,13 +122,14 @@ export function VoteByNumbersOverlay({
           </div>
         ) : null}
         {splitPicking ? null : <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={nomineeIndex === 0 || busy} onClick={() => onSelectNominee(nomineeIndex - 1)} className="min-h-11 rounded-2xl border border-white/[0.10] bg-black/30 px-3 text-xs font-semibold text-white/72 disabled:opacity-35">← Назад</button>
+          <button type="button" disabled={nomineeIndex === 0 || busy} onClick={() => onSelectNominee(nomineeIndex - 1)} className="min-h-11 rounded-2xl border border-white/[0.10] bg-black/30 px-3 text-xs font-semibold text-white/72 disabled:opacity-35">← К кандидату</button>
           {isLast ? (
             <button type="button" data-testid="live-vote-numbers-finish" disabled={busy} onClick={onFinish} className="min-h-11 rounded-2xl bg-white px-3 text-xs font-semibold text-[#090a0d] disabled:opacity-35">Подвести итог</button>
           ) : (
             <button type="button" data-testid="live-vote-numbers-next" disabled={busy} onClick={() => onSelectNominee(nomineeIndex + 1)} className="min-h-11 rounded-2xl bg-white px-3 text-xs font-semibold text-[#090a0d] disabled:opacity-35">Далее →</button>
           )}
-          <button type="button" data-testid="live-vote-numbers-collapse" onClick={onCollapse} className="col-span-2 min-h-10 rounded-2xl border border-white/[0.07] bg-black/20 px-3 text-xs font-semibold text-white/60">Свернуть</button>
+          <button type="button" data-testid="live-vote-numbers-collapse" onClick={onCollapse} className={`min-h-10 rounded-2xl border border-white/[0.07] bg-black/20 px-3 text-xs font-semibold text-white/60 ${onUndo ? '' : 'col-span-2'}`}>Свернуть</button>
+          {onUndo && <button type="button" data-testid="live-vote-overlay-back" onClick={onUndo} aria-label="Назад" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined} className="min-h-10 rounded-2xl border border-white/[0.07] bg-black/20 px-3 text-xs font-semibold text-white/60">{undoAcknowledged ? '✓' : '←'} Назад</button>}
         </div>}
       </div>
     </div>,

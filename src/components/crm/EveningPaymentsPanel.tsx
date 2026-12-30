@@ -17,6 +17,7 @@ type PaymentParticipant = {
   amount_due: number;
   /** The part of `amount_due` that is the share of an evening extension. */
   extension_due?: number;
+  club_flat_fee?: number | null;
   amount_paid: number;
   club_role?: string | null;
   judge_level?: string | null;
@@ -55,6 +56,8 @@ export default function EveningPaymentsPanel({ eveningId, initialFilter = 'all' 
   // «Сумма»: a part of the price received by hand (owner, 2026-10-22).
   const [amountTarget, setAmountTarget] = useState<PaymentParticipant | null>(null);
   const [amountText, setAmountText] = useState('');
+  const [feeText, setFeeText] = useState('');
+  const [feeError, setFeeError] = useState('');
 
   const load = async () => {
     setError(null);
@@ -126,6 +129,7 @@ export default function EveningPaymentsPanel({ eveningId, initialFilter = 'all' 
 
   const openAmount = (participant: PaymentParticipant) => {
     setAmountText(String(Math.max(0, Number(participant.amount_paid || 0))));
+    setFeeText(String(participant.club_flat_fee ?? '')); setFeeError('');
     setAmountTarget(participant);
   };
 
@@ -154,6 +158,20 @@ export default function EveningPaymentsPanel({ eveningId, initialFilter = 'all' 
     } finally {
       setBusyIds((current) => { const next = new Set(current); next.delete(participant.id); return next; });
     }
+  };
+
+  const saveFeeCorrection = async () => {
+    const participant = amountTarget;
+    if (!participant || busyIds.has(participant.id)) return;
+    const value = feeText.trim() === '' ? null : Number(feeText);
+    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 100000)) { setFeeError('Укажите целую сумму от 1 до 100000 ₽.'); return; }
+    setBusyIds(current => new Set(current).add(participant.id)); setFeeError('');
+    try {
+      const body = await sendJson(`/api/evenings/${encodeURIComponent(eveningId)}/payments/${encodeURIComponent(participant.id)}/club-flat-fee`, 'PATCH', { club_flat_fee: value }, 'Не удалось исправить начисление');
+      applyPaymentRow(participant.id, body as PaymentPayload);
+      setAmountTarget(null);
+    } catch (error: any) { setFeeError(error.message); }
+    finally { setBusyIds(current => { const next = new Set(current); next.delete(participant.id); return next; }); }
   };
 
   // «Подарить вечер» (owner, 2026-10-05): the player owes nothing for this evening; it is the ordinary waiver, and it can be taken back.
@@ -383,6 +401,15 @@ export default function EveningPaymentsPanel({ eveningId, initialFilter = 'all' 
                 <DialogDescription className="mt-1">К оплате {money(due)}. Впиши, сколько уже получено, — остаток останется долгом.</DialogDescription>
                 <input type="number" inputMode="decimal" min={0} max={due} step="any" autoFocus aria-label="Сколько получено, ₽" value={amountText} onChange={(event) => setAmountText(event.target.value)} className="mt-3 min-h-[44px] w-full rounded-[11px] border border-border-soft bg-surface-2 px-3 text-[15px] text-text-primary" />
                 <div className="mt-2 text-[12px] text-text-muted">{valid ? (typed >= due ? 'Оплачено полностью' : `Останется долг: ${money(due - typed)}`) : `Сумма от 0 до ${money(due)}`}</div>
+                {data?.evening.closed && data.evening.format === 'CASUAL' ? <details className="mt-4 rounded-lg border border-border-soft p-2">
+                  <summary className="cursor-pointer text-xs font-bold">Исправить начисление за этот вечер</summary>
+                  <label className="mt-2 block text-xs">Индивидуальный тариф, ₽ за вечер
+                    <input type="number" min={1} max={100000} step={1} value={feeText} onChange={event => setFeeText(event.target.value)} placeholder="Обычный тариф" className="mt-2 min-h-[44px] w-full rounded-lg bg-surface-2 px-3" />
+                  </label>
+                  <p className="mt-2 text-xs text-text-muted">Полученные деньги, продление и покупки не изменятся. Пустое поле возвращает обычный тариф. Только этот вечер.</p>
+                  <button type="button" disabled={busyIds.has(amountTarget.id)} onClick={() => void saveFeeCorrection()} className="mt-2 min-h-[44px] w-full rounded-lg bg-surface-2 text-xs font-bold">Сохранить начисление</button>
+                  {feeError ? <p role="alert" className="text-xs text-danger">{feeError}</p> : null}
+                </details> : null}
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => setAmountTarget(null)} disabled={busyIds.has(amountTarget.id)} className="min-h-[44px] rounded-[11px] bg-surface-2 text-[12px] font-bold text-text-secondary disabled:opacity-40">Отмена</button>
                   <button type="button" onClick={() => void saveAmount()} disabled={!valid || busyIds.has(amountTarget.id)} className="min-h-[44px] rounded-[11px] bg-success-soft text-[12px] font-black text-success disabled:opacity-40">Сохранить</button>

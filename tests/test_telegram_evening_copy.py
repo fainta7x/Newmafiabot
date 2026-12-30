@@ -229,3 +229,9 @@ def test_club_announcement_keeps_empty_response_counts_visible():
     text = thematic_event_text(evening, participants=people)
     assert "Пока думают (1)</b>: Дина" in text
     assert "Не смогут (1)</b>: Насон" in text
+
+def test_personal_fixed_club_fee_is_not_shown_as_price_per_game():
+    text = event_base_text({"format":"CASUAL","title":"Вечер","starts_at":"2026-12-30T17:00:00Z",
+                           "price_per_game":200,"max_price":200,"club_flat_fee":200})
+    assert "200 ₽ за вечер" in text
+    assert "200 ₽ за игру" not in text

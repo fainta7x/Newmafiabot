@@ -267,7 +267,7 @@ export default function PlayerEventSlotDetail({
                 <div>
                   <div className="text-sm font-semibold">{plan.event.assembled ? 'Стол собран' : 'Стол собирается'}</div>
                   <div className="mt-1 text-[11px] text-white/30">
-                    {price > 0 ? `${formatRubles(price)} ${ratingEvening ? 'за вечер' : 'за игру'}` : 'Бесплатно'}{maxEveningPrice > 0 ? ` · максимум ${formatRubles(maxEveningPrice)} за вечер` : ''}{requiredSlots ? ` · нужно ${countGames(requiredSlots)}` : ''}
+                    {price > 0 ? `${formatRubles(price)} ${ratingEvening || plan.personal_price?.flat != null ? 'за вечер' : 'за игру'}` : 'Бесплатно'}{maxEveningPrice > 0 && plan.personal_price?.flat == null ? ` · максимум ${formatRubles(maxEveningPrice)} за вечер` : ''}{requiredSlots ? ` · нужно ${countGames(requiredSlots)}` : ''}
                   </div>
                 </div>
                 <div className="rounded-xl bg-black/20 px-3 py-2 text-center"><div className="text-base font-black">{plan.event.assembled_slots}{requiredSlots ? `/${requiredSlots}` : ''}</div><div className="text-[11px] text-white/25">игр</div></div>
@@ -280,7 +280,7 @@ export default function PlayerEventSlotDetail({
                 <div className="shrink-0"><div className="text-[11px] text-white/55">{countGames(draft.length)}</div><div className="text-lg font-semibold">{formatRubles(total)}</div></div>
                 <button disabled={busy || responseBusy || !changed || registrationLocked} type="button" onClick={() => { if (hasBooking && draft.length === 0) { setSaveError(null); setCancelOpen(true); } else void save(); }} className="min-h-12 flex-1 rounded-xl bg-white px-3 text-xs font-semibold text-black disabled:bg-white/[0.07] disabled:text-white/50">{registrationLocked ? 'Запись закрыта' : busy ? 'Сохраняю…' : changed ? draft.length ? 'Сохранить мой план' : 'Отменить запись' : 'Изменений нет'}</button>
               </div>
-              {maxEveningPrice > 0 && plan.slots.filter((slot) => draft.includes(slot.id)).reduce((sum, slot) => sum + slot.price, 0) > total && (
+              {plan.personal_price?.flat == null && maxEveningPrice > 0 && plan.slots.filter((slot) => draft.includes(slot.id)).reduce((sum, slot) => sum + slot.price, 0) > total && (
                 <div className="mt-2 text-right text-[11px] text-emerald-200/60">Лимит клубного вечера применён: не больше {formatRubles(maxEveningPrice)}</div>
               )}
               {changed && <p role="status" className="mt-2 text-xs text-amber-100">Выбор изменён, но ещё не сохранён.</p>}

@@ -1,3 +1,6 @@
+import { ensurePersonalClubPriceSchema, validatedClubFlatFee } from '../../db/ensurePersonalClubPriceSchema.ts';
+import { reconcileRegularEveningPayments } from '../services/eveningPaymentPricingService.ts';
+import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { isNoviceLevel } from '../../lib/noviceRule.ts';
 import { loadBotBlockedPlayers } from '../services/botBlockedService.ts';
 import { syncPlayersWithOrganizerLevel } from '../services/noviceService.ts';
@@ -900,6 +903,24 @@ router.delete('/:id/historical-awards/:awardId', requireOrganizerAuth, async (re
 });
 
 // PATCH /api/players/:id - Update player (Auth required)
+// Organizer-only standing price. Closed evenings retain their frozen participant snapshot.
+router.patch('/:id/club-flat-fee', requireOrganizerAuth, async (req, res) => {
+  try {
+    const db = req.db || (await getDb());
+    await ensurePersonalClubPriceSchema(db);
+    const fee = validatedClubFlatFee(req.body?.club_flat_fee);
+    const id = String(req.params.id);
+    await db.transaction(async tx => {
+      const updated = await tx.run('UPDATE players SET club_flat_fee = ?, updated_at = ? WHERE id = ?', [fee, new Date().toISOString(), id]);
+      if (!updated.changes) throw Object.assign(new Error('Игрок не найден'), { statusCode: 404 });
+      const open = await tx.all<any>(`SELECT e.id, e.format, ep.id AS participant_id FROM game_evenings e JOIN evening_participants ep ON ep.evening_id=e.id
+        WHERE ep.player_id=? AND e.settled_at IS NULL AND e.status IN ('draft','published','active')`, [id]);
+      for (const evening of open) if (normalizeEveningFormat(evening.format) === 'CASUAL') await reconcileRegularEveningPayments(tx, evening.id, evening.participant_id);
+    });
+    return res.json({ club_flat_fee: fee });
+  } catch (error: any) { return res.status(error?.statusCode || 500).json({ error: error?.message || 'Не удалось сохранить тариф' }); }
+});
+
 router.patch('/:id', requireOrganizerAuth, async (req, res) => {
   try {
     const data = updatePlayerSchema.parse(req.body);

@@ -1,3 +1,4 @@
+import { eveningJudgeIdentity } from '../services/eveningStaffService.ts';
 import { isOpenEvening, openEveningSql } from '../../lib/eveningStatus.ts';
 import { Router } from 'express';
 import { isTelegramDestinationId } from '../../db/ensureTelegramPublishingSchema.ts';
@@ -48,13 +49,13 @@ router.get('/evenings/:eveningId/telegram-plan', async (req, res) => {
               capacity, default_price, notes, settled_at, updated_at,
               (SELECT s.judge_player_id FROM evening_staff_assignments s
                 WHERE s.evening_id = game_evenings.id LIMIT 1) AS judge_player_id,
-              (SELECT p.nickname FROM evening_staff_assignments s JOIN players p ON p.id = s.judge_player_id
-                WHERE s.evening_id = game_evenings.id LIMIT 1) AS judge_nickname
+              NULL AS judge_nickname
          FROM game_evenings WHERE id = ?`,
       [req.params.eveningId],
     );
     if (!evening) return res.status(404).json({ error: 'Вечер не найден' });
 
+    evening.judge_nickname = (await eveningJudgeIdentity(req.db, String(req.params.eveningId)))?.nickname ?? null;
     const readExisting = req.query.edit_existing_only === 'true';
     const slotPlan = await loadEveningSlotPlan(db, req.params.eveningId, null, { readExisting });
     const canonicalFormat = normalizeEveningFormat(evening.format);

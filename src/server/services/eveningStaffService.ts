@@ -58,12 +58,22 @@ export async function assignDefaultEveningStaff(db: DatabaseWrapper, eveningId: 
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(evening_id) DO UPDATE SET
        organizer_player_id = COALESCE(evening_staff_assignments.organizer_player_id, excluded.organizer_player_id),
-       judge_player_id = COALESCE(evening_staff_assignments.judge_player_id, excluded.judge_player_id)`,
+       judge_player_id = CASE WHEN evening_staff_assignments.judge_guest_name IS NOT NULL THEN NULL ELSE COALESCE(evening_staff_assignments.judge_player_id, excluded.judge_player_id) END`,
     [eveningId, owner.id, judgeId, now, now],
   );
 }
 
-/** The evening judge, or null. */
+/** A named external judge is display-only, never an identity or access grant. */
+export async function eveningJudgeIdentity(db: DatabaseWrapper, eveningId: string): Promise<{ id: string | null; nickname: string } | null> {
+  const columns = await db.all<{name: string}>('PRAGMA table_info(evening_staff_assignments)').catch(() => []);
+  if (!columns.some(c => c.name === 'judge_player_id')) return null;
+  const guest = columns.some(c => c.name === 'judge_guest_name') ? 's.judge_guest_name' : 'NULL';
+  const row = await db.get<any>(`SELECT s.judge_player_id, p.nickname, ${guest} AS guest_name FROM evening_staff_assignments s LEFT JOIN players p ON p.id=s.judge_player_id WHERE s.evening_id=?`, [eveningId]);
+  if (row?.judge_player_id && row.nickname) return { id: String(row.judge_player_id), nickname: String(row.nickname) };
+  return row?.guest_name ? { id: null, nickname: String(row.guest_name) } : null;
+}
+
+/** The evening judge's linked player ID, or null for a named guest. */
 export async function eveningJudgeId(db: DatabaseWrapper, eveningId: string): Promise<string | null> {
   if (!(await staffJudgeColumnReady(db))) return null;
   const row = await db.get<any>('SELECT judge_player_id FROM evening_staff_assignments WHERE evening_id = ? LIMIT 1', [eveningId]);
@@ -80,7 +90,7 @@ export async function eveningPublishProblem(db: DatabaseWrapper, eveningId: stri
   const row = await db.get<any>(`
     SELECT e.format,
            o.id AS organizer_id, o.nickname AS organizer_nickname, o.club_role AS organizer_role, o.organize_formats,
-           j.id AS judge_id, j.nickname AS judge_nickname, j.host_formats, j.judge_level
+           j.id AS judge_id, j.nickname AS judge_nickname, j.host_formats, j.judge_level, s.judge_guest_name
       FROM game_evenings e
       LEFT JOIN evening_staff_assignments s ON s.evening_id = e.id
       LEFT JOIN players o ON o.id = s.organizer_player_id AND COALESCE(o.contact_status, 'normal') != 'blocked'
@@ -95,6 +105,7 @@ export async function eveningPublishProblem(db: DatabaseWrapper, eveningId: stri
   if (!organizerFits) {
     return `${row.organizer_nickname} не может проводить: ${hostLabel(row.format)}. Выберите организатора клуба или игрока с отметкой «Может проводить».`;
   }
+  if (row.judge_guest_name && !row.judge_id) return null;
   if (!row.judge_id) return 'Выберите судью вечера в «Команде вечера» — без него вечер не опубликовать.';
   if (!canHostEveningFormat({ host_formats: row.host_formats, judge_level: row.judge_level }, row.format)) {
     return `${row.judge_nickname} не может вести: ${hostLabel(row.format)}. Выберите судью с отметкой «Может вести».`;

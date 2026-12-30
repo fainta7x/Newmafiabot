@@ -1,5 +1,5 @@
 import { loadEveningPeople } from './eveningPeopleService.ts';
-import { eveningJudgeId } from './eveningStaffService.ts';
+import { eveningJudgeId, eveningJudgeIdentity } from './eveningStaffService.ts';
 import { eveningGatheringSize } from '../../lib/eveningGathering.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
@@ -365,7 +365,7 @@ export async function loadEveningSlotPlan(
   // the one assigned to the evening (owner, 2026-11-16: every registration shows «1 ведущий» and his nickname), not
   // only one who also answered «Иду» — that made the needed number jump between 10 and 11.
   const judgeId = (await eveningJudgeId(db, eveningId).catch(() => null)) ?? eveningPeople.find((person) => person.is_assigned_judge)?.player_id ?? null;
-  const judge = judgeId ? await db.get<{ id: string; nickname: string }>('SELECT id, nickname FROM players WHERE id = ?', [judgeId]).catch(() => null) : null;
+  const judge = await eveningJudgeIdentity(db, eveningId).catch(() => null) ?? (judgeId ? await db.get<{ id: string; nickname: string }>('SELECT id, nickname FROM players WHERE id = ?', [judgeId]).catch(() => null) : null);
   if (judgeId) {
     for (const slot of rows) {
       const slotId = String(slot.id);
@@ -444,7 +444,7 @@ export async function loadEveningSlotPlan(
       required_slots: requiredSlots,
       required_players_per_slot: requiredPlayers,
       // «1 ведущий»: who judges the evening, shown in every registration (owner, 2026-11-16).
-      judge: judge ? { id: String(judge.id), nickname: String(judge.nickname || 'Ведущий') } : null,
+      judge: judge ? { id: judge.id == null ? null : String(judge.id), nickname: String(judge.nickname || 'Ведущий') } : null,
       assembled: ready >= requiredSlots,
     },
     slots,

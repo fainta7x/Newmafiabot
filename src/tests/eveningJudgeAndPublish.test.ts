@@ -4,6 +4,9 @@ import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
 import { PRIMARY_ORGANIZER_PLAYER_ID } from '../db/ensureOrganizerPlayerAccessSchema.ts';
 import { generateOrganizerToken, generatePlayerSessionToken } from '../server/auth.ts';
+import { loadEveningSlotPlan } from '../server/services/eveningSlotPlanningService.ts';
+import { replaceOrganizerPlayerSlotSelection } from '../server/services/organizerEveningSlotSelectionService.ts';
+import { assignDefaultEveningStaff } from '../server/services/eveningStaffService.ts';
 
 // Owner decision 2026-09-30: «Судья вечера»; novice and club evenings start with the owner as
 // organizer and judge; publishing needs an organizer and a judge who may run that kind of evening.
@@ -76,6 +79,42 @@ describe('«Судья вечера» and publishing', () => {
     // Removing the organizer keeps the evening judge.
     await request(app).patch(`/api/evenings/${id}/staff`).set('Cookie', organizer()).send({ organizer_player_id: null }).expect(200);
     expect(await staff(db, id)).toEqual({ organizer_player_id: null, judge_player_id: 'rating-judge' });
+  });
+
+  it('assigns a named external judge without creating a player and allows the former judge to book playing seats', async () => {
+    const { db, app } = await setup();
+    const created = await request(app).post('/api/evenings').set('Cookie', organizer())
+      .send({ title: 'Вечер с гостем', starts_at: later(), format: 'CASUAL', status: 'draft' }).expect(201);
+    const id = String(created.body.id);
+    const before = await db.get<any>('SELECT COUNT(*) AS count FROM players');
+    const external = await request(app).patch(`/api/evenings/${id}/staff`).set('Cookie', organizer())
+      .send({ judge_player_id: null, judge_guest_name: 'Лёша' }).expect(200);
+    expect(external.body.judge).toEqual({ player_id: null, nickname: 'Лёша' });
+    await assignDefaultEveningStaff(db, id);
+    expect(await staff(db,id)).toEqual({ organizer_player_id: PRIMARY_ORGANIZER_PLAYER_ID, judge_player_id: null });
+    expect(await db.get<any>('SELECT COUNT(*) AS count FROM players')).toEqual(before);
+    await request(app).patch(`/api/evenings/${id}`).set('Cookie', organizer()).send({ status: 'published' }).expect(200);
+    const initial = await loadEveningSlotPlan(db, id);
+    expect(initial.event.judge).toEqual({ id: null, nickname: 'Лёша' });
+    const ids = initial.slots.map(slot => slot.id);
+    expect(ids.length).toBeGreaterThan(0);
+    const selected = await replaceOrganizerPlayerSlotSelection(db, id, PRIMARY_ORGANIZER_PLAYER_ID, ids);
+    expect(selected.selection.games).toBe(ids.length);
+    const plan = await loadEveningSlotPlan(db, id, PRIMARY_ORGANIZER_PLAYER_ID);
+    expect(plan.selection.slot_ids).toEqual(ids);
+    expect(plan.slots.every(slot => slot.registered_count === 1)).toBe(true);
+    const listed = await request(app).get('/api/evenings').set('Cookie', organizer()).expect(200);
+    expect(listed.body.find((evening: any) => evening.id === id)).toMatchObject({ registered_count: 1, gathering_count: 2, assigned_judge_extra_count: 1 });
+    // The guest is the default judge of a game; insufficient lineup may still be rejected.
+    const game = await request(app).post(`/api/games/evening/${id}`).set('Cookie', organizer()).send({ seats: [] });
+    expect(game.body.code).not.toBe('judge_required');
+    // No access is given to a name; a different normal player cannot change this evening.
+    await request(app).patch(`/api/evenings/${id}/staff`).set('Cookie', `player_token=${generatePlayerSessionToken('club-judge')}`).send({judge_guest_name:'Чужой'}).expect(401);
+    await request(app).patch(`/api/evenings/${id}/staff`).set('Cookie', organizer()).send({judge_player_id:'club-judge',judge_guest_name:'Два судьи'}).expect(400);
+    await request(app).patch(`/api/evenings/${id}/staff`).set('Cookie', organizer()).send({judge_guest_name:'  '}).expect(400);
+    const linked = await request(app).patch(`/api/evenings/${id}/staff`).set('Cookie', organizer()).send({judge_player_id:'club-judge'}).expect(200);
+    expect(linked.body.judge).toEqual({player_id:'club-judge',nickname:'Клубный судья'});
+    expect(await db.get<any>('SELECT judge_guest_name FROM evening_staff_assignments WHERE evening_id=?',[id])).toEqual({judge_guest_name:null});
   });
 
   it('a qualified judge sees all published evenings but may create only in assigned evenings', async () => {

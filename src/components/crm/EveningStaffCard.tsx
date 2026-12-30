@@ -21,6 +21,8 @@ interface StaffResponse {
 export function EveningStaffCard({ eveningId }: { eveningId: string }) {
   const [data, setData] = useState<StaffResponse | null>(null);
   const [saving, setSaving] = useState(false);
+  const [external, setExternal] = useState(false);
+  const [guestName, setGuestName] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -28,6 +30,8 @@ export function EveningStaffCard({ eveningId }: { eveningId: string }) {
     try {
       const body = await getJson(`/api/evenings/${encodeURIComponent(eveningId)}/staff`, 'Не удалось загрузить команду вечера');
       setData(body as StaffResponse);
+      setExternal(Boolean(body.judge && !body.judge.player_id));
+      setGuestName(body.judge && !body.judge.player_id ? body.judge.nickname || '' : '');
     } catch (loadError: any) {
       setError(loadError?.message || 'Не удалось загрузить команду вечера');
     }
@@ -35,7 +39,7 @@ export function EveningStaffCard({ eveningId }: { eveningId: string }) {
 
   useEffect(() => { void load(); }, [eveningId]);
 
-  const save = async (patch: { organizer_player_id?: string; judge_player_id?: string }, fallback: string) => {
+  const save = async (patch: { organizer_player_id?: string; judge_player_id?: string | null; judge_guest_name?: string }, fallback: string) => {
     if (saving) return;
     setSaving(true);
     setError(null);
@@ -49,6 +53,8 @@ export function EveningStaffCard({ eveningId }: { eveningId: string }) {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body?.error || fallback);
       setData(body as StaffResponse);
+      setExternal(Boolean(body.judge && !body.judge.player_id));
+      setGuestName(body.judge && !body.judge.player_id ? body.judge.nickname || '' : '');
     } catch (saveError: any) {
       setError(saveError?.message || fallback);
     } finally {
@@ -56,7 +62,7 @@ export function EveningStaffCard({ eveningId }: { eveningId: string }) {
     }
   };
   const assignOrganizer = (playerId: string) => { if (playerId) void save({ organizer_player_id: playerId }, 'Не удалось назначить организатора'); };
-  const assignJudge = (playerId: string) => { if (playerId) void save({ judge_player_id: playerId }, 'Не удалось назначить судью вечера'); };
+  const assignJudge = (playerId: string) => { if (playerId === '__external__') { setExternal(true); return; } if (playerId) void save({ judge_player_id: playerId }, 'Не удалось назначить судью вечера'); };
 
   return (
     <section className="rounded-[16px] border border-border-soft bg-surface-1 p-3">
@@ -95,7 +101,7 @@ export function EveningStaffCard({ eveningId }: { eveningId: string }) {
       <label className="mt-3 block">
         <span className="mb-1.5 block text-[10px] font-semibold text-text-secondary">Судья вечера</span>
         <select
-          value={data?.judge?.player_id || ''}
+          value={external ? '__external__' : data?.judge?.player_id || ''}
           disabled={!data || saving}
           onChange={(event) => assignJudge(event.target.value)}
           className="mobile-field min-h-[44px]"
@@ -103,11 +109,13 @@ export function EveningStaffCard({ eveningId }: { eveningId: string }) {
         >
           {!data?.judge?.player_id ? <option value="">Не назначен</option> : null}
           {(data?.judges || []).map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}
+          <option value="__external__">Внешний судья</option>
         </select>
       </label>
 
+      {external ? <div className="mt-2 space-y-2"><label className="block text-[12px]">Имя внешнего судьи<input className="mobile-field mt-1 min-h-[44px]" value={guestName} maxLength={80} onChange={event => setGuestName(event.target.value)} placeholder="Имя или никнейм" /></label><button type="button" disabled={saving || !guestName.trim()} onClick={() => void save({ judge_player_id: null, judge_guest_name: guestName.trim() }, 'Не удалось назначить внешнего судью')} className="min-h-[44px] w-full rounded-xl bg-accent px-3 text-white font-bold text-xs disabled:opacity-40">Сохранить судью</button><p className="text-xs text-text-muted">Имя только для этого вечера, без профиля и доступа.</p></div> : null}
       <div className="mt-2.5 rounded-[11px] bg-surface-2 px-3 py-2 text-[10px] leading-4 text-text-muted">
-        Черновик можно сохранить без них, но для публикации нужны оба. Организатор — организатор клуба или игрок с отметкой «Может проводить» для такого вечера; на клубном вечере он не платит за игры. Судья вечера — игрок с отметкой «Может вести» для такого вечера. Каждая новая игра сначала предлагает судью вечера — перед игрой его можно поменять. Вечера для новичков и клубные сразу получают владельца клуба организатором и судьёй.
+        Черновик можно сохранить без них, но для публикации нужны оба. Организатор — организатор клуба или игрок с отметкой «Может проводить» для такого вечера; на клубном вечере он не платит за игры. Судья вечера — игрок с отметкой «Может вести» или внешний судья, введённый вручную. Каждая новая игра сначала предлагает судью вечера — перед игрой его можно поменять. Вечера для новичков и клубные сразу получают владельца клуба организатором и судьёй.
       </div>
 
       {data?.game_judges?.length ? (

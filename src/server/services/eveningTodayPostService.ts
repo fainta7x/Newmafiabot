@@ -17,6 +17,7 @@ import { enqueueOrganizerNotification } from './organizerNotificationService.ts'
 import { loadEveningShortfall } from './eveningShortfallService.ts';
 import { isEveningPublishingPaused } from './eveningPublishingPause.ts';
 import { russianPlural } from '../../lib/russianPlural.ts';
+import { eveningJudgeIdentity } from './eveningStaffService.ts';
 import { generateEveningSeatingPlan } from './eveningSeatingGenerationService.ts';
 import { queueEveningSeatingJudgeSummary, queueEveningSeatingNotifications } from './eveningSeatingNotificationsService.ts';
 
@@ -104,10 +105,7 @@ export async function buildTodayPostDraft(db: DatabaseWrapper, eveningId: string
   const lines: string[] = ['🎭 Всем привет! Сегодня играем в мафию!', ''];
   if (chosen) lines.push(`🕘 Ждём всех к ${chosen.slot_number}-й игре — в ${time(chosen.starts_at)}`);
   if (evening.venue) lines.push(`📍 ${String(evening.venue)}`);
-  const judge = await db.get<{ nickname: string }>(
-    'SELECT p.nickname FROM evening_staff_assignments s JOIN players p ON p.id = s.judge_player_id WHERE s.evening_id = ? LIMIT 1',
-    [eveningId],
-  );
+  const judge = await eveningJudgeIdentity(db, eveningId);
   if (judge?.nickname) lines.push(`🎙 Ведущий вечера: ${judge.nickname}`);
   const fullRoster = [...roster, ...guestLines.map((line, index) => `${roster.length + index + 1}. ${line}`)];
   lines.push('', `👥 Состав (${comingTotal}):`, ...(fullRoster.length ? fullRoster : ['Пока пусто — стань первым!']));

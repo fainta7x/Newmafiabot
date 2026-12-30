@@ -43,38 +43,18 @@ describe('live-game undo boundaries', () => {
     expect(block).toContain('saveSnapshot();');
   });
 
-  it('restores the revote-entry boundary even after newer history actions', () => {
-    const restoreBlock = sliceFunction(
-      'const handleBackFromRevoteSpeeches = () => {',
-      '  useEffect(() => {'
-    );
-    expect(restoreBlock).toContain("snapshot.votingStage === 'round_result'");
-    expect(restoreBlock).toContain('snapshot.activeVotingRoundIndex === activeVotingRoundIndex');
-    expect(restoreBlock).toContain('restoreSnapshot(snapshot);');
-    expect(restoreBlock).toContain('previous.slice(0, index)');
-    expect(restoreBlock).toContain('setIsTimerRunning(false);');
-    expect(restoreBlock).toContain('setActiveSpeakerSlot(null);');
-  });
-
-  it('uses the targeted revote restore from the first split speech', () => {
-    const start = centerSource.indexOf('const handleVotingBack = () => {');
-    const end = centerSource.indexOf('const renderNominationChips', start);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(end).toBeGreaterThan(start);
-    const block = centerSource.slice(start, end);
-
-    expect(block).toContain("if (votingStage === 'revote_speeches')");
-    expect(block).toContain('handleBackFromRevoteSpeeches();');
-    expect(block).toContain('setIsTimerRunning(false);');
-    expect(block).toContain('setActiveSpeakerSlot(null);');
+  it('uses only the most recent snapshot; no search across newer real actions', () => {
+    const block = sliceFunction('const handleUndoAction = () => {', 'const handleAdvanceRevoteSpeaker =');
+    expect(block).toContain('historyStack[historyStack.length - 1]');
+    expect(block).toContain('restoreSnapshot(snapshot);');
+    expect(block).toContain('previous.slice(0, -1)');
+    expect(block).not.toContain('for (');
+    expect(block).toContain('if (gameFinishedRef.current) return;');
+    expect(block).toContain("if (snapshot?.phase === 'setup') return;");
   });
 
   it('creates a dedicated history boundary before advancing to each later revote speaker', () => {
-    const block = sliceFunction(
-      'const handleAdvanceRevoteSpeaker = (slot: number, nextIndex: number) => {',
-      'const handleBackWithinRevoteSpeeches = (previousSlot: number, previousIndex: number) => {'
-    );
-
+    const block = sliceFunction('const handleAdvanceRevoteSpeaker =', '  useEffect(() => {');
     expect(block).toContain('saveSnapshot();');
     expect(block).toContain('setRevoteSpeakerIndex(nextIndex);');
     expect(block).toContain('setActiveSpeakerSlot(slot);');
@@ -83,35 +63,13 @@ describe('live-game undo boundaries', () => {
     expect(block).toContain('setIsTimerRunning(true);');
   });
 
-  it('restores the exact previous revote speaker boundary after later speaker actions', () => {
-    const block = sliceFunction(
-      'const handleBackWithinRevoteSpeeches = (previousSlot: number, previousIndex: number) => {',
-      'const handleBackFromRevoteSpeeches = () => {'
-    );
-
-    expect(block).toContain("snapshot.votingStage === 'revote_speeches'");
-    expect(block).toContain('snapshot.activeVotingRoundIndex === activeVotingRoundIndex');
-    expect(block).toContain('snapshot.revoteSpeakerIndex === previousIndex');
-    expect(block).toContain('snapshot.activeSpeakerSlot === previousSlot');
-    expect(block).toContain('restoreSnapshot(snapshot);');
-    expect(block).toContain('previous.slice(0, index)');
-    expect(block).toContain('setTimerMax(30);');
-    expect(block).toContain('setTimeLeft(30);');
-    expect(block).toContain('setIsTimerRunning(true);');
-  });
-
-  it('delegates later revote next/back transitions to engine-owned snapshot handlers', () => {
-    const start = centerSource.indexOf('const handleVotingBack = () => {');
-    const end = centerSource.indexOf('const renderNominationChips', start);
-    const backBlock = centerSource.slice(start, end);
-    // The revote speech «next» handler is shared with auto mode, so it lives in one hoisted function.
-    const votingStart = centerSource.indexOf('const advanceRevoteSpeech = () => {', end);
-    const votingEnd = centerSource.indexOf('const renderVoting = () => {', votingStart);
-    const revoteBlock = centerSource.slice(votingStart, votingEnd);
-
-    expect(backBlock).toContain('handleBackWithinRevoteSpeeches(previousSpeaker, previousIndex);');
-    expect(revoteBlock).toContain('handleAdvanceRevoteSpeaker(next, revoteSpeakerIndex + 1);');
-    expect(revoteBlock).not.toContain('setRevoteSpeakerIndex?.((index) => index + 1);');
+  it('connects each voting stage and overlay to the same actual snapshot handler', () => {
+    expect(centerSource).toContain("const backInVotingHeader = phase === 'day_voting' && votingStage !== 'resolved' && Boolean(prevStep)");
+    expect(centerSource).toContain('data-testid="live-game-step-back" onClick={prevStep.onClick}');
+    expect(centerSource).toContain('onUndo={getPrevStepAction()?.onClick}');
+    expect(centerSource).not.toContain('const handleVotingBack =');
+    expect(centerSource).toContain('handleAdvanceRevoteSpeaker(next, revoteSpeakerIndex + 1);');
+    expect(centerSource).toContain('aria-label="Предыдущий кандидат"');
   });
 
   it('uses a single undo boundary when a missed night goes straight to the next day', () => {
@@ -145,7 +103,8 @@ describe('live-game undo boundaries', () => {
     const shootingStart = block.indexOf("if (nightSubPhase === 'shooting') {");
 
     expect(shootingStart).toBeGreaterThanOrEqual(0);
-    expect(block.slice(0, shootingStart)).not.toContain('saveSnapshot();');
+    const nightStart = block.indexOf("if (phase === 'night') {");
+    expect(block.slice(nightStart, shootingStart)).not.toContain('saveSnapshot();');
     // The shot refuses a player who has left before the undo step is saved (checks may target him, owner 2026-11-07).
     expect(block).toContain("if (nightSubPhase === 'shooting') {\n        if (!player.alive) return;\n        saveSnapshot();");
     expect(block).toContain("if (nightSubPhase === 'don') {\n        if (!donAtTable(activePlayers) || donCheckSlot === slot) return;\n        saveSnapshot();");

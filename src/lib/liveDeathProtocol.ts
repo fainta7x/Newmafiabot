@@ -53,6 +53,16 @@ export const readStoredDeathProtocols = (): StoredDeathProtocols => {
   }
 };
 
+/** Restore only the current game's recorded marks, on an engine Undo with explicit snapshot data. */
+export const restoreStoredDeathProtocols = (value: StoredDeathProtocols) => {
+  const restored: StoredDeathProtocols = {};
+  Object.entries(value).forEach(([key, marks]) => {
+    const slot = Number(key);
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 10) restored[slot] = normalizeDeathProtocolSelection(marks);
+  });
+  try { setItemFreeingSpace(STORAGE_KEY, JSON.stringify(restored), getActiveClubLiveGameId()); } catch {}
+};
+
 export const storeDeathProtocol = (slot: number, value: DeathProtocolSelection) => {
   if (!Number.isInteger(slot) || slot < 1 || slot > 10) return;
   const current = readStoredDeathProtocols();

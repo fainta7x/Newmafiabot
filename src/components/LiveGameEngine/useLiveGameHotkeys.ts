@@ -51,7 +51,7 @@ const click = (selector: string): boolean => {
 
 const HUD = '[data-testid="live-judge-hud"]';
 const PRIMARY = `${HUD} .live-judge-hud__primary:not(:disabled), ${HUD} .live-judge-action--primary:not(:disabled), ${HUD} .live-judge-action--success:not(:disabled)`;
-const BACK = `${HUD} [aria-label="Назад"]:not(:disabled), ${HUD} .live-judge-hud__secondary:not(:disabled), ${HUD} [data-testid="live-voting-back-to-speeches"]`;
+const BACK = `${HUD} [data-testid="live-game-step-back"]:not(:disabled), ${HUD} [data-testid="live-voting-back-to-speeches"]`;
 const TIMER_TOGGLE = `${HUD} .live-judge-timer__button--pause, ${HUD} .live-judge-timer__button--primary`;
 
 const readSeatRects = (seats: number[]): SeatRect[] => {

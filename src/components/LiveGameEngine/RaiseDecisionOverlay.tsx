@@ -6,7 +6,7 @@ import { toggleTableDecisionVoter } from './tableDecisionSelectionStore.ts';
  * «Поднять / оставить» in the same window as the rest of the voting (owner, 2026-11-15): seat numbers, a tap or a digit marks
  * the player voting «поднять», the counter shows the majority needed. The board stays reachable with «Свернуть».
  */
-export function RaiseDecisionOverlay({ winners, tableSize, aliveSeats, selected, entered, eligible, majority, onConfirm, onCollapse }: {
+export function RaiseDecisionOverlay({ winners, tableSize, aliveSeats, selected, entered, eligible, majority, onConfirm, onCollapse, onToggle, onUndo }: {
   winners: number[];
   tableSize: number;
   aliveSeats: number[];
@@ -16,6 +16,8 @@ export function RaiseDecisionOverlay({ winners, tableSize, aliveSeats, selected,
   majority: number;
   onConfirm: () => void;
   onCollapse: () => void;
+  onToggle?: (slot: number) => void;
+  onUndo?: () => void;
 }) {
   if (typeof document === 'undefined') return null;
   const alive = new Set(aliveSeats);
@@ -39,7 +41,7 @@ export function RaiseDecisionOverlay({ winners, tableSize, aliveSeats, selected,
                 aria-label={`За поднять #${seat}`}
                 aria-pressed={on}
                 disabled={!atTable}
-                onClick={() => toggleTableDecisionVoter(seat)}
+                onClick={() => (onToggle ?? toggleTableDecisionVoter)(seat)}
                 className={`h-14 rounded-xl border font-mono text-lg font-bold ${on ? 'border-amber-400 bg-amber-400 text-[#111]' : 'border-white/15 bg-white/[0.06] text-white/85'} disabled:opacity-15`}
               >{seat}</button>
             );
@@ -52,6 +54,7 @@ export function RaiseDecisionOverlay({ winners, tableSize, aliveSeats, selected,
         <div className="grid grid-cols-2 gap-2">
           <button type="button" data-testid="live-raise-collapse" onClick={onCollapse} className="min-h-11 rounded-2xl border border-white/[0.10] bg-black/30 px-3 text-xs font-semibold text-white/72">Свернуть</button>
           <button type="button" data-testid="live-raise-confirm" onClick={onConfirm} className="min-h-11 rounded-2xl bg-white px-3 text-xs font-semibold text-[#090a0d]">Зафиксировать решение</button>
+          {onUndo && <button type="button" data-testid="live-raise-overlay-back" onClick={onUndo} className="col-span-2 min-h-10 rounded-2xl border border-white/[0.10] bg-black/30 px-3 text-xs font-semibold text-white/72">← Назад</button>}
         </div>
       </div>
     </div>,

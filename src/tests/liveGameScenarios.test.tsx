@@ -97,6 +97,9 @@ describe('judge engine: whole-game scenarios', () => {
     expect(result?.winning_team).toBe('Чёрные');
     expect(exitOf(result, 7)).toBe('killed');
     expect(result.end_reason).toBe('normal');
+    fireEvent.keyDown(document.body, { code: 'KeyZ', ctrlKey: true });
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('mafia_live_session')).toBeNull();
     if (native) {
       const events = result.protocol_evidence.events;
       expect(events.filter((e: any) => e.kind === 'shot_target' && e.target === 7)).toHaveLength(1);
@@ -254,6 +257,111 @@ describe('judge engine: whole-game scenarios', () => {
     votingStage: 'collecting',
     ...extra,
   });
+  const savedState = () => JSON.parse(localStorage.getItem('mafia_live_session') || '{}');
+  const back = async () => fireEvent.click(await screen.findByTestId('live-game-step-back'));
+  it('one Back from quick split restores the actual pre-split count and one more reaches the prior vote', async () => {
+    await play(zeroRoundVote());
+    fireEvent.click(seat(1));
+    const before = savedState();
+    fireEvent.keyDown(window, { code: 'KeyQ' });
+    fireEvent.keyDown(window, { code: 'Digit2' });
+    fireEvent.keyDown(window, { code: 'Digit5' });
+    expect(savedState().votingStage).toBe('revote_speeches');
+    await back();
+    expect(savedState().votingStage).toBe('collecting');
+    expect(savedState().votesByPlayer).toEqual(before.votesByPlayer);
+    expect(savedState().votingRounds).toEqual(before.votingRounds);
+    expect(savedState().historyStack).toHaveLength(before.historyStack.length);
+    await back();
+    expect(savedState().votesByPlayer).toEqual({});
+  });
+  it('one Back after automatic vote remainder restores editable pre-finish votes, then the prior recorded hand', async () => {
+    await play(zeroRoundVote());
+    for (const slot of [1, 2, 3, 4, 5]) fireEvent.click(seat(slot));
+    await press(/Следующий/);
+    const before = savedState();
+    await press('Подвести итог');
+    expect(savedState().votingStage).toBe('round_result');
+    await back();
+    expect(savedState().votingStage).toBe('collecting');
+    expect(savedState().votesByPlayer).toEqual(before.votesByPlayer);
+    expect(savedState().historyStack).toHaveLength(before.historyStack.length);
+  });
+  it('Back from a new revote announcement restores the previous speech, including its timer and parent round', async () => {
+    await play(zeroRoundVote());
+    for (const slot of [1, 2, 3, 4, 5]) fireEvent.click(seat(slot));
+    await press(/Следующий/);
+    await press('Подвести итог');
+    await press('Речи по 30 секунд');
+    await press(/Следующий игрок/);
+    const before = savedState();
+    await press(/К переголосованию/);
+    expect(savedState().votingStage).toBe('setup');
+    expect(savedState().activeVotingRoundIndex).toBe(1);
+    await back();
+    const restored = savedState();
+    expect(restored.votingStage).toBe('revote_speeches');
+    for (const field of ['activeVotingRoundIndex','activeSpeakerSlot','revoteSpeakerIndex','timeLeft','timerMax','isTimerRunning','votingRounds','votesByPlayer']) expect(restored[field]).toEqual(before[field]);
+  });
+
+  it('undoes each raise/leave selection, then confirmation with both players restored, without altering the prior ballot', async () => {
+    await play(zeroRoundVote());
+    for (const slot of [1, 2, 3, 4, 5]) fireEvent.click(seat(slot));
+    await press(/Следующий/);
+    await press('Подвести итог');
+    await press('Речи по 30 секунд');
+    await press(/Следующий игрок/);
+    await press(/К переголосованию/);
+    await press('Начать голосование');
+    for (const slot of [1, 2, 3, 4, 5]) fireEvent.click(seat(slot));
+    await press(/Следующий/);
+    await press('Подвести итог');
+    const ballot = savedState().votingRounds;
+    await screen.findByTestId('live-raise-sheet');
+    for (const slot of [1, 2, 3, 4, 5, 6]) fireEvent.click(screen.getByRole('button', { name: `За поднять #${slot}` }));
+    expect(savedState().tableDecisionSelectedVoterSlots).toEqual([1, 2, 3, 4, 5, 6]);
+    fireEvent.click(screen.getByTestId('live-raise-overlay-back'));
+    expect(savedState().tableDecisionSelectedVoterSlots).toEqual([1, 2, 3, 4, 5]);
+    fireEvent.click(screen.getByRole('button', { name: 'За поднять #6' }));
+    fireEvent.click(screen.getByTestId('live-raise-confirm'));
+    expect(savedState().activePlayers.filter((p: any) => !p.alive).map((p: any) => p.slot_num)).toEqual([2, 5]);
+    await back();
+    expect(savedState().activePlayers.every((p: any) => p.alive)).toBe(true);
+    expect(savedState().tableDecisionSelectedVoterSlots).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(savedState().votingRounds).toEqual(ballot);
+  });
+  it('night music and the recorded miss are distinct undo boundaries, with no second no-op', async () => {
+    await play(position('night', []));
+    await press(/Включите музыку/);
+    expect(savedState().nightMusicState).toBe('playing');
+    await back();
+    expect(savedState().nightMusicState).toBe('pending');
+    await press(/Включите музыку/);
+    await press(/^Отстрел$/);
+    const before = savedState();
+    await pressPast(/Проверка Дона/);
+    expect(savedState().nightMiss).not.toBeNull();
+    expect(savedState().nightSubPhase).toBe('don');
+    await back();
+    expect(savedState().nightSubPhase).toBe('shooting');
+    expect(savedState().nightMiss).toBeNull();
+    expect(savedState().historyStack.length).toBe(before.historyStack.length);
+  });
+
+  it('cannot undo back through starting a game and can undo the first real zero-night step', async () => {
+    const setup = position('setup', [], { roundNumber: 1 });
+    const done = await play(position('zero_night', [], { roundNumber: 1, historyStack: [setup] }));
+    expect(screen.queryByTestId('live-game-step-back')).toBeNull();
+    fireEvent.keyDown(document.body, { code: 'KeyZ', ctrlKey: true });
+    expect(savedState().phase).toBe('zero_night');
+    await press(/Включите музыку/);
+    expect(savedState().zeroNightMusicState).toBe('playing');
+    await back();
+    expect(savedState().phase).toBe('zero_night');
+    expect(savedState().zeroNightMusicState).toBe('pending');
+    expect(done).not.toHaveBeenCalled();
+  });
+
   // The split is broken: six vote against #2, four against #5.
   const breakSplit = async () => {
     for (const slot of [1, 3, 4, 6, 7, 8]) fireEvent.click(seat(slot));

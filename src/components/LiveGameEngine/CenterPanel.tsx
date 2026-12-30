@@ -5,7 +5,7 @@ import type { ZeroRoundRule } from '../../shared/zeroRoundRule.ts';
 import { circleNameByTableSize } from '../../lib/circleNames';
 import React from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, LogOut, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, LogOut, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { ActivePlayerState, NightSubPhase, Phase } from "./types.js";
 import { VotingRound, determineVotingResult } from "../../shared/tournamentVoting.js";
 import { requestJudgeGameMusicStop, requestJudgeNightMusicStart } from "../JudgeGameMusicController.tsx";
@@ -338,6 +338,14 @@ export default function CenterPanel(props: CenterPanelProps) {
     }
   }, [phase, roundNumber]);
 
+  const [undoAcknowledged, setUndoAcknowledged] = React.useState(false);
+  React.useEffect(() => {
+    if (!undoRevision) return;
+    setUndoAcknowledged(true);
+    const timer = window.setTimeout(() => setUndoAcknowledged(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [undoRevision]);
+  const UndoIcon = undoAcknowledged ? Check : ArrowLeft;
   const previousUndoRevision = React.useRef(undoRevision);
   React.useEffect(() => {
     if (previousUndoRevision.current !== undoRevision) {
@@ -708,6 +716,7 @@ export default function CenterPanel(props: CenterPanelProps) {
               onFinish={() => { setNumbersOpen(false); finalizeVoting(); }}
               onCollapse={() => setNumbersOpen(false)}
               onUndo={getPrevStepAction()?.onClick}
+              undoAcknowledged={undoAcknowledged}
               onQuickSplit={quickSplitAvailable ? handleQuickSplit : undefined}
               onSameSplit={sameSplitAvailable ? handleSameSplit : undefined}
             />
@@ -872,6 +881,7 @@ export default function CenterPanel(props: CenterPanelProps) {
                 onCollapse={() => setRaiseOpenKey(null)}
                 onToggle={onToggleTableDecisionVoter}
                 onUndo={getPrevStepAction()?.onClick}
+                undoAcknowledged={undoAcknowledged}
               />
             ) : null}
           </div>
@@ -1084,7 +1094,7 @@ export default function CenterPanel(props: CenterPanelProps) {
             {canReturnToSpeeches ? (
               <button type="button" data-testid="live-voting-back-to-speeches" onClick={onBackToDaySpeeches} className="live-judge-hud__header-button"><ArrowLeft /><span>К речам</span></button>
             ) : backInVotingHeader && prevStep ? (
-              <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__header-button"><ArrowLeft /><span>Назад</span></button>
+              <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__header-button" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined}><UndoIcon className={undoAcknowledged ? "text-emerald-300" : undefined} /><span>Назад</span></button>
             ) : null}
             {onCancel && (
               <button type="button" onClick={async () => { if (await appConfirm('Выйти из текущей игры?')) onCancel(); }} className="live-judge-hud__header-button"><LogOut /><span>Выйти</span></button>
@@ -1113,7 +1123,7 @@ export default function CenterPanel(props: CenterPanelProps) {
             )}
             {showFooterAction && (prevStep || nextStep) && (
               <div className={`live-judge-hud__footer-actions ${footerSingle ? 'live-judge-hud__footer-actions--single' : ''}`}>
-                {prevStep && <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__secondary"><ArrowLeft />Назад</button>}
+                {prevStep && <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__secondary" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined}><UndoIcon className={undoAcknowledged ? "text-emerald-300" : undefined} />Назад</button>}
                 {nextStep && <button type="button" aria-label={nextStep.label} onClick={nextStep.onClick} className="live-judge-hud__primary">{withSeatBadges(nextStep.label)}<ArrowRight /></button>}
               </div>
             )}

@@ -272,6 +272,9 @@ describe('judge engine: whole-game scenarios', () => {
     expect(savedState().votesByPlayer).toEqual(before.votesByPlayer);
     expect(savedState().votingRounds).toEqual(before.votingRounds);
     expect(savedState().historyStack).toHaveLength(before.historyStack.length);
+    expect(screen.queryByTestId('live-game-floating-toast')).toBeNull();
+    expect(screen.getByText('Последнее действие отменено')).toBeTruthy();
+    expect(screen.getByTestId('live-game-step-back').getAttribute('data-undo-confirmed')).toBe('true');
     await back();
     expect(savedState().votesByPlayer).toEqual({});
   });
@@ -360,6 +363,13 @@ describe('judge engine: whole-game scenarios', () => {
     expect(savedState().phase).toBe('zero_night');
     expect(savedState().zeroNightMusicState).toBe('pending');
     expect(done).not.toHaveBeenCalled();
+  });
+
+  it('still tells the judge when no saved action can be undone', async () => {
+    await play(zeroRoundVote());
+    fireEvent.keyDown(document.body, { code: 'KeyZ', ctrlKey: true });
+    expect(await screen.findByText('История действий пуста')).toBeTruthy();
+    expect(savedState().votingStage).toBe('collecting');
   });
 
   // The split is broken: six vote against #2, four against #5.

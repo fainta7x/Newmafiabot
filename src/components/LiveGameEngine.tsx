@@ -366,7 +366,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setUndoRevision((revision) => revision + 1);
     restoreSnapshot(snapshot);
     setHistoryStack((previous) => previous.slice(0, -1));
-    showToast("Последнее действие отменено", "info");
+    // The restored state is the visual confirmation. Do not cover player actions with an informational toast.
+    setToast(null);
   };
 
   const handleAdvanceRevoteSpeaker = (slot: number, nextIndex: number) => {
@@ -1075,6 +1076,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     }
     const assignments = quickSplitAssignments(pair, activePlayers.filter((p) => p.alive).map((p) => p.slot_num));
     if (!assignments) return;
+    setToast(null);
     setVotesByPlayer(assignments);
     updateCurrentRoundVotes(assignments);
     setCurrentVotingNomineeIndex(current.nominated_seats.length - 1);
@@ -2016,6 +2018,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     : activePlayers.find((player) => player.slot_num === activeBestMoveSlot)?.nickname || 'Игрок';
   return (
     <div data-phase={phase} className="space-y-4 sm:space-y-6 max-w-7xl mx-auto px-2 sm:px-4 pb-32 sm:pb-24 select-none">
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{undoRevision > 0 ? <span key={undoRevision}>Последнее действие отменено</span> : null}</span>
       <LiveGameHotkeyLayer
         cursor={hotkeys.cursor}
         cursorName={hotkeys.cursor === null ? '' : activePlayers.find((player) => player.slot_num === hotkeys.cursor)?.nickname || ''}

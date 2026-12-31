@@ -121,3 +121,37 @@ test.describe('CRM player classification persistence', () => {
     }
   });
 });
+
+// Regression: the real player sheet used to cover the global confirmation host.
+for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  test(`tariff confirmation stays above the player sheet at ${viewport.width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openKinder(page);
+    const card = page.getByTestId('crm-player-work-card');
+    await card.getByText('Финансы и служебные настройки', { exact: true }).click();
+    const input = card.getByPlaceholder('Обычный тариф');
+    const save = card.getByRole('button', { name: 'Сохранить тариф' });
+    await input.fill('250');
+    await save.click();
+    const confirm = page.getByTestId('app-confirm');
+    const yes = confirm.getByTestId('app-confirm-ok');
+    await expect(confirm).toBeVisible();
+    await shot(page, testInfo, `tariff-confirm-${viewport.width}.png`);
+    await expect.poll(() => yes.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+    await confirm.getByRole('button', { name: 'Отмена' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(card).toBeVisible();
+    await expect(input).toHaveValue('250');
+    expect(await page.locator('body').getAttribute('data-flat-fee-writes')).toBeNull();
+    await save.click();
+    await yes.click();
+    await expect(confirm).toHaveCount(0);
+    await expect(card).toBeVisible();
+    await expect(card.getByText('Тариф сохранён. Закрытые вечера не изменены.')).toBeVisible();
+    await expect(page.locator('body')).toHaveAttribute('data-saved-flat-fee', '250');
+    await expect(page.locator('body')).toHaveAttribute('data-flat-fee-writes', '1');
+  });
+}

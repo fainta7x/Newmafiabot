@@ -1,6 +1,7 @@
 import ReactDOM from 'react-dom/client';
 import { Calendar, Menu, RefreshCw, Users } from 'lucide-react';
 import { api } from '../src/lib/api.ts';
+import { AppConfirmHost } from '../src/components/ui/AppConfirmHost.tsx';
 import PlayersHubCRM from '../src/components/crm/PlayersHubCRM.tsx';
 import './appStyles.ts';
 
@@ -175,6 +176,13 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return new Response(JSON.stringify(detailsById[playerId] || { ...baseDetails, ...players.find((player) => player.id === playerId) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
 
+  if (method === 'PATCH' && url.pathname === '/api/players/kinder/club-flat-fee') {
+    const patch = JSON.parse(String(init?.body || '{}'));
+    document.body.dataset.savedFlatFee = String(patch.club_flat_fee);
+    document.body.dataset.flatFeeWrites = String(Number(document.body.dataset.flatFeeWrites || '0') + 1);
+    return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+
   if (method === 'PATCH' && playerMatch) {
     const playerId = decodeURIComponent(playerMatch[1]);
     if (document.body.dataset.failNextPlayerPatch === '1') {
@@ -233,4 +241,4 @@ function Harness() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(<Harness />);
+ReactDOM.createRoot(document.getElementById('root')!).render(<><Harness /><AppConfirmHost /></>);

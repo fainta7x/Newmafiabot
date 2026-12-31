@@ -85,3 +85,74 @@
     min-height: 44px !important;
   }
 }
+
+/* A real Telegram WebView can be shorter than its browser window, including
+   when it is collapsed or returning from the background. The outer work
+   surface scrolls instead of cropping the table; the center scrolls only
+   when its natural content does not fit. Never vertically center overflow
+   (the upper portion then has negative scroll coordinates). Keep training's
+   independently tested layout and desktop unchanged. */
+@media (max-width: 767px) {
+  .live-game-viewport-frame:not(.evening-live-training-modal) {
+    --live-topbar-height: 34px;
+    --live-safe-height: max(0px, calc(min(100dvh, var(--tg-viewport-height, 100dvh)) - var(--tg-content-safe-area-top, 0px) - var(--tg-content-safe-area-bottom, 0px)));
+    /* Let all ten seats fit when a normal 390px Telegram phone contracts.
+       A 470px floor keeps the smallest phone usable via scrolling rather
+       than shrinking touch targets indefinitely. Give the HUD the extra
+       row height, not the avatar rows. */
+    --live-board-height: clamp(470px, calc(var(--live-safe-height) - 60px), 610px);
+    --live-center-extra: clamp(0px, calc(580px - var(--live-safe-height)), 25px);
+    --live-board-center-row: calc((var(--live-board-height) - 8px) / 3 + var(--live-center-extra));
+    height: min(100dvh, var(--tg-viewport-height, 100dvh));
+    box-sizing: border-box;
+    padding: var(--tg-content-safe-area-top, 0px) var(--tg-content-safe-area-right, 0px) var(--tg-content-safe-area-bottom, 0px) var(--tg-content-safe-area-left, 0px);
+    bottom: auto;
+  }
+  .live-game-viewport-frame--tournament:not(.evening-live-training-modal) { --live-topbar-height: 38px; }
+
+  html body .live-game-viewport-frame:not(.evening-live-training-modal) .evening-live-engine-shell {
+    height: max(0px, calc(var(--live-safe-height) - var(--live-topbar-height))) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+    scroll-padding-block: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  html body .live-game-viewport-frame:not(.evening-live-training-modal) .evening-live-engine-shell > div[data-phase] {
+    height: auto !important;
+    min-height: 100% !important;
+    overflow: visible !important;
+  }
+
+  html body .live-game-viewport-frame:not(.evening-live-training-modal) .evening-live-engine-shell :is(div[class*="grid-cols-2"][class*="md:grid-cols-5"]:has(> .live-seat-card), .evening-live-identity-layer) {
+    grid-template-rows: minmax(0, 1fr) minmax(0, var(--live-board-center-row)) minmax(0, 1fr) !important;
+  }
+
+  /* One scroll owner for *every* protocol state, not just vote summaries.
+     Auto margins keep the short content centered, but resolve to zero when
+     a longer timer/decision needs room. Header and footer remain pinned in
+     their own grid rows. */
+  html body .live-game-viewport-frame:not(.evening-live-training-modal) .evening-live-engine-shell .live-judge-hud .live-judge-hud__body {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+  }
+  html body .live-game-viewport-frame:not(.evening-live-training-modal) .evening-live-engine-shell .live-judge-hud .live-judge-hud__body > :is(.live-judge-hud__stack, .live-judge-timer) {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: max-content !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin-block: auto !important;
+  }
+  html body .live-game-viewport-frame:not(.evening-live-training-modal) .evening-live-engine-shell .live-judge-hud .live-judge-hud__body .live-judge-vote-actions {
+    position: static !important;
+    flex-shrink: 0 !important;
+  }
+}

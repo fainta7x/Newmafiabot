@@ -7,7 +7,7 @@ import { applyLiveRoleCorrectionEvents, liveRoleCorrectionEvents, projectLiveRol
 import { advanceLiveEngineJournal, restoreLiveEngineJournal, type LiveEngineJournal } from '../lib/liveEngineJournal.ts';
 import { GAME_ROLES, ENGINE_TEAM_NAMES } from '../shared/gameRoles.ts';
 import { consumeAutoRestore } from "../lib/liveGameResume.ts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GameSlot } from "../types.js";
 import {
   VotingRound,
@@ -228,6 +228,35 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
   const rolesAreVisible = rolesHidden === undefined ? false : !rolesHidden;
 
   useEffect(() => { onPhaseChange?.(phase); }, [phase, onPhaseChange]);
+
+  // In a real mobile judge modal the scroll position of a previous phase
+  // (or a taller Telegram host) must not carry over to a newly displayed table.
+  // Leave the journal scroll alone while a phase is in progress. Training and
+  // desktop use their own layout and are deliberately untouched.
+  const liveWorkSurfaceRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = liveWorkSurfaceRef.current;
+    const shell = root?.closest<HTMLElement>('.evening-live-engine-shell');
+    if (!root || !shell || !shell.closest('.live-game-viewport-frame:not(.evening-live-training-modal)')) return;
+    if (!window.matchMedia('(max-width: 767px)').matches) return;
+    shell.scrollTop = 0;
+    const body = root.querySelector<HTMLElement>('.live-judge-hud__body');
+    if (body) body.scrollTop = 0;
+    if (typeof ResizeObserver === 'undefined') return;
+    let lastHeight = shell.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const nextHeight = shell.clientHeight;
+      if (nextHeight === lastHeight) return;
+      lastHeight = nextHeight;
+      const table = root.querySelector<HTMLElement>('.live-seat-card')?.parentElement;
+      // A host resize can leave the first row underneath the top bar. If
+      // the new board fits, bring the whole board back into view.
+      if (table && table.offsetHeight <= nextHeight) shell.scrollTop = 0;
+    });
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [phase]);
+
 
   const showToast = (message: string, type: "error" | "warning" | "success" | "info" = "info", durationMs = 3200) => {
     setToast({ message, type });
@@ -2017,7 +2046,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     ? ''
     : activePlayers.find((player) => player.slot_num === activeBestMoveSlot)?.nickname || 'Игрок';
   return (
-    <div data-phase={phase} className="space-y-4 sm:space-y-6 max-w-7xl mx-auto px-2 sm:px-4 pb-32 sm:pb-24 select-none">
+    <div ref={liveWorkSurfaceRef} data-phase={phase} className="space-y-4 sm:space-y-6 max-w-7xl mx-auto px-2 sm:px-4 pb-32 sm:pb-24 select-none">
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{undoRevision > 0 ? <span key={undoRevision}>Последнее действие отменено</span> : null}</span>
       <LiveGameHotkeyLayer
         cursor={hotkeys.cursor}

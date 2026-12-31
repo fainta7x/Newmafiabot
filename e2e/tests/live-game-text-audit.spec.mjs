@@ -13,21 +13,74 @@ test.describe.configure({ mode: 'parallel' });
 const ROLE_SEQUENCE = ['Мирный', 'Мафия', 'Мирный', 'Шериф', 'Мирный', 'Мафия', 'Мирный', 'Дон', 'Мирный', 'Мирный'];
 // Phones run twice: in the app's font and in a wider one (DejaVu Sans with a little letter spacing), so a label that only
 // just fits does not pass — fonts differ between phones, and CI's Chrome renders wider than a local Chromium.
-const VIEWPORTS = [[360, 640, false], [390, 844, false], [1366, 768, false], [1440, 900, false], [1920, 1089, false], [360, 640, true], [390, 844, true]];
+// Actual club Telegram evidence (DESIGN_SYSTEM.md): 390 × 713 CSS px.
+// This case exercises the whole game with a reduced host area and live host resize,
+// rather than assuming a browser of the same dimensions has the same usable area.
+const TELEGRAM = { height: 669, compact: 612, top: 51, bottom: 34 };
+const VIEWPORTS = [[360, 640, false], [390, 844, false], [1366, 768, false], [1440, 900, false], [1920, 1089, false], [360, 640, true], [390, 844, true], [390, 713, false, TELEGRAM]];
 
 const tableGrid = (page) => page.locator('.evening-live-engine-shell div[class*="grid-cols-2"][class*="md:grid-cols-5"]').first();
 const seatCard = (page, slot) => tableGrid(page).locator(':scope > div').nth(slot - 1);
 const clickOptional = async (locator) => { if (await locator.isVisible().catch(() => false)) await locator.click(); };
 
-for (const [width, height, wideFont] of VIEWPORTS) {
-  test(`live game text audit at ${width}x${height}${wideFont ? ' in a wide font' : ''}`, async ({ page }, info) => {
+for (const [width, height, wideFont, telegram] of VIEWPORTS) {
+  test(`live game text audit at ${width}x${height}${wideFont ? ' in a wide font' : ''}${telegram ? ' Telegram compact' : ''}`, async ({ page }, info) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width, height });
+    if (telegram) await page.addInitScript(({ height, top, bottom }) => {
+      const handlers = new Map();
+      const insets = { top, bottom, left: 0, right: 0 };
+      window.Telegram = { WebApp: {
+        viewportHeight: height, viewportStableHeight: height,
+        safeAreaInset: insets, contentSafeAreaInset: insets,
+        ready() {}, expand() {}, disableVerticalSwipes() {},
+        onEvent(name, fn) { const list = handlers.get(name) || []; list.push(fn); handlers.set(name, list); },
+        offEvent() {},
+      } };
+      window.__resizeLiveTelegram = height => {
+        window.Telegram.WebApp.viewportHeight = height;
+        for (const fn of handlers.get('viewportChanged') || []) fn();
+      };
+    }, telegram);
     const report = [];
     let shot = 0;
     let layerBaseline = null;
     const check = async (screen) => {
       await page.waitForTimeout(250);
+      if (telegram) {
+        // Unlike toBeVisible(), these checks prove the host work surface fits
+        // the safe rectangle and that the first text in the center has no
+        // unreachable negative overflow. Later actions remain scrollable.
+        const geometry = await page.evaluate(() => {
+          const frame = document.querySelector('.live-game-viewport-frame');
+          const shell = frame?.querySelector('.evening-live-engine-shell');
+          const body = shell?.querySelector('.live-judge-hud__body');
+          const child = body?.querySelector(':scope > :not(.sr-only)');
+          const y = body?.scrollTop;
+          if (body) body.scrollTop = 0;
+          const result = {
+            shellTop: shell?.getBoundingClientRect().top,
+            shellBottom: shell?.getBoundingClientRect().bottom,
+            viewport: window.Telegram.WebApp.viewportHeight,
+            top: window.Telegram.WebApp.contentSafeAreaInset.top,
+            bottom: window.Telegram.WebApp.contentSafeAreaInset.bottom,
+            bodyTop: body?.getBoundingClientRect().top,
+            childTop: child?.getBoundingClientRect().top,
+            bodyOverflow: body ? getComputedStyle(body).overflowY : null,
+          };
+          if (body) body.scrollTop = y;
+          return result;
+        });
+        // Roster selection is outside the actual live modal; audit it normally.
+        if (geometry.shellTop != null) {
+          expect(geometry.shellTop, screen).toBeGreaterThanOrEqual(geometry.top - 1);
+          expect(geometry.shellBottom, screen).toBeLessThanOrEqual(geometry.viewport - geometry.bottom + 1);
+        }
+        if (geometry.bodyTop != null && geometry.childTop != null) {
+          expect(geometry.childTop, screen).toBeGreaterThanOrEqual(geometry.bodyTop - 1);
+          expect(geometry.bodyOverflow, screen).toBe('auto');
+        }
+      }
       const found = await page.evaluate(auditScreen);
       shot += 1;
       await page.screenshot({ path: info.outputPath(`${String(shot).padStart(2, '0')}-${screen}.png`) });
@@ -78,6 +131,25 @@ for (const [width, height, wideFont] of VIEWPORTS) {
       await check('role-deal-done');
       await page.getByRole('button', { name: /Роли зафиксированы/ }).click();
       await check('zero-night');
+      if (telegram) {
+        await page.evaluate(height => window.__resizeLiveTelegram(height), telegram.compact);
+        await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tg-viewport-height').trim())).toBe(`${telegram.compact}px`);
+        // A 390px club phone should show all seats at once at the top of
+        // the work surface. Event history may scroll below the table.
+        await expect.poll(() => page.locator('.live-game-viewport-frame .evening-live-engine-shell').evaluate(el => el.scrollTop)).toBe(0);
+        const fit = await page.evaluate(() => {
+          const shell = document.querySelector('.live-game-viewport-frame .evening-live-engine-shell');
+          const { top, bottom } = shell.getBoundingClientRect();
+          const cards = [...shell.querySelectorAll('.live-seat-card')];
+          const bounds = cards.map(card => card.getBoundingClientRect());
+          const result = { count: cards.length, top: Math.min(...bounds.map(r => r.top)), bottom: Math.max(...bounds.map(r => r.bottom)), shellTop: top, shellBottom: bottom };
+          return result;
+        });
+        expect(fit.count).toBe(10);
+        expect(fit.top).toBeGreaterThanOrEqual(fit.shellTop - 1);
+        expect(fit.bottom).toBeLessThanOrEqual(fit.shellBottom + 1);
+        await check('zero-night-compact-host');
+      }
       await page.getByRole('button', { name: /Включите музыку/ }).click();
       await check('zero-night-music');
       await page.getByRole('button', { name: /Договорка · 75с/ }).click();
@@ -240,7 +312,7 @@ for (const [width, height, wideFont] of VIEWPORTS) {
 }
 
 // The approved alternative deal must pass the same four-size gate as physical dealing.
-for (const [width,height,wideFont] of VIEWPORTS) {
+for (const [width,height,wideFont] of VIEWPORTS.filter(([, , , telegram]) => !telegram)) {
   test(`virtual role deal text audit at ${width}x${height}${wideFont?' wide':''}`,async({page},info)=>{
     test.setTimeout(240_000); // Ten reveals (each waits the 6 s card timer: with 1–3 s the program opened a random card before «Отменить последнюю карту»)/confirmations, manual seat choice, screenshots and the music notice, like the physical audit's bounded budget.
     await page.addInitScript(()=>sessionStorage.setItem('role_deal_card_seconds','6'));

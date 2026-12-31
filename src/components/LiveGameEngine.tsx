@@ -1,3 +1,5 @@
+import { useTableDisplay } from './game/TableDisplayContext.tsx';
+import { NIGHT_PHASE_SECONDS } from '../shared/gameTimings.ts';
 import { appendLiveGameEvents } from '../lib/liveGameEventLog.ts';
 import { EveningDeathProtocolOverlay } from './crm/EveningDeathProtocolOverlay';
 import { emptyDeathProtocolSelection, normalizeDeathProtocolSelection, readStoredDeathProtocols, restoreStoredDeathProtocols, storeDeathProtocol, type DeathProtocolSelection } from '../lib/liveDeathProtocol';
@@ -128,6 +130,8 @@ import { teamOfPlayer } from '../shared/gameRoles.ts';
 import { CLUB_ZERO_ROUND_BREAK_SPEECH_SECONDS, isZeroRoundRule, type ZeroRoundRule } from '../shared/zeroRoundRule.ts';
 
 export default function LiveGameEngine({ players, initialJudgeId, onGameFinished, onCancel, onPhaseChange, rolesHidden, sessionKey, trainingRoles, roleAssignments, autoStartWithAssignedRoles = false, rosterIdentity, readProtocolEvidence, zeroRoundRule: initialZeroRoundRule = 'tournament' }: LiveGameEngineProps) {
+  const tableDisplay = useTableDisplay();
+  const tableTransition=useRef(false);
   // The «поднять / оставить» selection: seat taps and seat digits mark voters while it is active.
   const tableDecisionSelectionLive = useTableDecisionSelection();
   const [judgeId, setJudgeId] = useState(initialJudgeId);
@@ -1463,8 +1467,8 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setSheriffCheckSlot(null);
     setSheriffCheckResult(null);
     setCustomTimerLabel('Запуск ночи');
-    setTimerMax(15);
-    setTimeLeft(15);
+    setTimerMax(NIGHT_PHASE_SECONDS);
+    setTimeLeft(NIGHT_PHASE_SECONDS);
   };
 
   const getNightTarget = () => findNightTarget(activePlayers, shotPlayerSlot);
@@ -1475,7 +1479,12 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     roundNumber,
   );
 
-  const handleStartFirstKilledBestMove = () => {
+  const withPrivateScreenCleared=(action:()=>void)=>{
+    if(!tableDisplay?.paired||phase!=='night'||(nightSubPhase!=='don'&&nightSubPhase!=='sheriff')){action();return;}
+    if(tableTransition.current)return;tableTransition.current=true;
+    void tableDisplay.ensureBlank().then(action).finally(()=>{tableTransition.current=false;});
+  };
+  const handleStartFirstKilledBestMove = () => withPrivateScreenCleared(() => {
     const target = getNightTarget();
     if (!target || !targetCanGiveFirstKilledBestMove()) {
       setBestMoveDeadlineMs(null);
@@ -1499,9 +1508,9 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setIsTimerRunning(false);
     const savedSeats = savedBestMoveSeats(nextMarkers, 'first_killed', target.slot_num);
     openBestMoveProtocol('first_killed', target.slot_num, savedSeats);
-  };
+  });
 
-  const handleAdvanceNightSubPhase = (sub: NightSubPhase) => {
+  const handleAdvanceNightSubPhase = (sub: NightSubPhase) => withPrivateScreenCleared(() => {
     saveSnapshot();
     setNightSubPhase(sub);
     if (sub !== 'best_move') setBestMoveDeadlineMs(null);
@@ -1514,10 +1523,10 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
       return;
     }
     setCustomTimerLabel(labels[sub] || null);
-    setTimerMax(15);
-    setTimeLeft(15);
+    setTimerMax(NIGHT_PHASE_SECONDS);
+    setTimeLeft(NIGHT_PHASE_SECONDS);
     setIsTimerRunning(true);
-  };
+  });
 
   const applyNightToDayTransition = () => {
     const nextStarter = getNextDayStarterSlot(activePlayers, dayStarterSlot);
@@ -1589,9 +1598,11 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     setNightLogs((previous) => [...previous, { round: roundNumber, log: logs.join(' ') }]);
 
     if (killedSlot !== null) {
+      if(tableDisplay?.paired)void tableDisplay.send({kind:'cue',cue:'killed',seat:killedSlot});
       startFarewellSpeech(killedSlot);
       return;
     }
+    if(tableDisplay?.paired)void tableDisplay.send({kind:'cue',cue:'miss'});
     applyNightToDayTransition();
   };
 
@@ -1626,14 +1637,16 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
         if (!donAtTable(activePlayers) || donCheckSlot === slot) return;
         saveSnapshot();
         setDonCheckSlot(slot);
-        setDonCheckResult(getDonCheckResult(player));
+        const result=getDonCheckResult(player);setDonCheckResult(result);
+        if(tableDisplay?.paired&&timeLeft>0)void tableDisplay.send({kind:'check',checker:'don',seat:slot,positive:result,seconds:Math.min(NIGHT_PHASE_SECONDS,timeLeft)});
         return;
       }
       if (nightSubPhase === 'sheriff') {
         if (!sheriffAtTable(activePlayers) || sheriffCheckSlot === slot) return;
         saveSnapshot();
         setSheriffCheckSlot(slot);
-        setSheriffCheckResult(getSheriffCheckResult(player));
+        const result=getSheriffCheckResult(player);setSheriffCheckResult(result);
+        if(tableDisplay?.paired&&timeLeft>0)void tableDisplay.send({kind:'check',checker:'sheriff',seat:slot,positive:result==='ЧЁРНЫЙ!',seconds:Math.min(NIGHT_PHASE_SECONDS,timeLeft)});
         return;
       }
       return;
@@ -1651,7 +1664,7 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
       if (!zeroNightSubPhase) return { label: 'Договорка · 75с', onClick: () => handleStartZeroNightTimer('agreement') };
       if (zeroNightSubPhase === 'agreement') return { label: 'Вызов шерифа · 10с', onClick: () => handleStartZeroNightTimer('sheriff') };
       if (zeroNightSubPhase === 'sheriff') return { label: 'Посадка · 40с', onClick: () => handleStartZeroNightTimer('seating') };
-      return { label: 'Разбудить город', onClick: () => { saveSnapshot(); setZeroNightMusicState('pending'); setPhase('day_speeches'); setCustomTimerLabel(null); setIsTimerRunning(false); } };
+      return { label: 'Разбудить город', onClick: () => { if(tableDisplay?.paired)void tableDisplay.send({kind:'cue',cue:'morning'}); saveSnapshot(); setZeroNightMusicState('pending'); setPhase('day_speeches'); setCustomTimerLabel(null); setIsTimerRunning(false); } };
     }
     if (phase === 'day_speeches') {
       if (activeSpeakerSlot) return { label: `Завершить речь #${activeSpeakerSlot}`, onClick: () => markPlayerSpoken(activeSpeakerSlot) };

@@ -14,6 +14,7 @@ const pages = [
   'e2e/colour-reading.html',
   'e2e/live-checkpoint-offer.html',
   'e2e/live-game.html',
+  'e2e/table-display.html',
   'e2e/tournament-live-game.html',
   'e2e/live-game-overlay.html',
   'e2e/player-shell.html',

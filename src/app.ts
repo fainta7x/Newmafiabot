@@ -127,6 +127,7 @@ import siteContentRoutes from './server/routes/siteContentRoutes.ts';
 import gameScheduleRoutes from './server/routes/gameScheduleRoutes.ts';
 import publicLiveRoutes from './server/routes/publicLiveRoutes.ts';
 import { liveBroadcastGameRoutes, liveBroadcastPublicRoutes } from './server/routes/liveBroadcastRoutes.ts';
+import { tableDisplayGameRoutes, tableDisplayPublicRoutes } from './server/routes/tableDisplayRoutes.ts';
 import liveGameCheckpointRoutes from './server/routes/liveGameCheckpointRoutes.ts';
 import { obsRemoteBridgeRoutes, obsRemoteOrganizerRoutes } from './server/routes/obsRemoteRoutes.ts';
 import flexibleTournamentResultsRoutes from './server/routes/flexibleTournamentResultsRoutes.ts';
@@ -433,6 +434,7 @@ export async function createApp(customDb?: DatabaseWrapper) {
   app.use('/api/public', vkJoinRespondRouter);
   app.use('/api/public', vkJoinStateRouter);
   app.use('/api/public', liveBroadcastPublicRoutes);
+  app.use('/api/public', tableDisplayPublicRoutes);
   app.use('/api/public', tournamentSeatingPublicRoutes);
   app.use('/api/public/obs-bridge', obsRemoteBridgeRoutes);
   app.use('/api/public', publicLiveRoutes);
@@ -457,6 +459,7 @@ export async function createApp(customDb?: DatabaseWrapper) {
   });
   app.use('/api/games', organizerBettingRoutes);
   app.use('/api/games', liveBroadcastGameRoutes);
+  app.use('/api/games', tableDisplayGameRoutes);
   app.use('/api/live-checkpoints', liveGameCheckpointRoutes);
   app.use('/api/games', gamesRoutes);
   app.use('/api/tournaments', tournamentSeatingShareRoutes);

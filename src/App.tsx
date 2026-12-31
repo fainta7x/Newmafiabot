@@ -3,6 +3,7 @@ import { confirmPageLeave } from './lib/pageLeave.ts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BettingLiveBridge from "./components/BettingLiveBridge.tsx";
 const OrganizerCRM = lazy(() => import("./components/OrganizerCRM.tsx"));
+const TableDisplayScreen = lazy(() => import("./components/public/TableDisplayScreen.tsx"));
 const BigScreenLive = lazy(() => import("./components/public/BigScreenLive.tsx"));
 const LiveBroadcastOverlay = lazy(() => import("./components/public/LiveBroadcastOverlay.tsx"));
 const BroadcastCommentatorFrame = lazy(() => import("./components/public/BroadcastCommentatorFrame.tsx"));
@@ -223,12 +224,13 @@ function AppContent() {
   const isJoinRoute = isRoutePrefix(pathname, '/join');
   const isTournamentResultsRoute = isRoutePrefix(pathname, '/tournaments/results');
   const isLiveRoute = isRoutePrefix(pathname, '/live');
+  const isTableDisplayRoute = isRoutePrefix(pathname, '/table-display');
   const isBroadcastRoute = isRoutePrefix(pathname, '/broadcast');
   const isGuideRoute = isRoutePrefix(pathname, '/guide');
   const isObsBridgeRoute = isRoutePrefix(pathname, '/obs-bridge');
   const isOfferRoute = isRoutePrefix(pathname, '/offer');
   const isWelcomeRoute = isRoutePrefix(pathname, '/welcome');
-  const isPublicRoute = isWelcomeRoute || isOfferRoute || isJoinRoute || isTournamentResultsRoute || isLiveRoute || isBroadcastRoute || isGuideRoute || isObsBridgeRoute;
+  const isPublicRoute = isWelcomeRoute || isOfferRoute || isJoinRoute || isTournamentResultsRoute || isLiveRoute || isTableDisplayRoute || isBroadcastRoute || isGuideRoute || isObsBridgeRoute;
   const isAdminRoute = isRoutePrefix(pathname, '/admin');
   const telegramInitData = getTelegramInitData();
   const isPlayerContext = isRoutePrefix(pathname, '/player') || (pathname === '/' && Boolean(telegramInitData));
@@ -333,6 +335,8 @@ function AppContent() {
   }
 
   if (isOfferRoute) return <PublicOffer />;
+
+  if (isTableDisplayRoute) return <TableDisplayScreen />;
 
   if (isLiveRoute) return <BigScreenLive />;
 

@@ -1,3 +1,5 @@
+import { TableDisplayProvider } from '../src/components/game/TableDisplayContext.tsx';
+import { TableDisplayControls } from '../src/components/game/TableDisplayControls.tsx';
 import { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import JudgeGameMusicController from '../src/components/JudgeGameMusicController.tsx';
@@ -14,6 +16,7 @@ import { createEmptyLiveProtocolMarkers } from '../src/lib/gameProtocolCore.ts';
 import './appStyles.ts';
 
 const AUDIT_MODE = new URLSearchParams(window.location.search).get('mode') === 'audit';
+const REMOTE_NIGHT_MODE = new URLSearchParams(window.location.search).get('mode') === 'remote-night';
 const RECOVERY_MODE = new URLSearchParams(window.location.search).get('mode') === 'recovery';
 /** «Игра без вечера» in the CRM (owner, 2026-11-18). */
 const FREE_MODE = new URLSearchParams(window.location.search).get('mode') === 'free';
@@ -74,9 +77,9 @@ const seedRecoverySession = () => {
     activePlayers,
     nominations: AUDIT_MODE ? [3, 4] : [],
     nominationsMap: AUDIT_MODE ? { 1: 3, 2: 4 } : {},
-    phase: 'day_speeches',
+    phase: REMOTE_NIGHT_MODE?'night':'day_speeches',
     roundNumber: 2,
-    nightSubPhase: 'intro',
+    nightSubPhase: REMOTE_NIGHT_MODE?'don':'intro',
     postNightStage: 'none',
     protocolMarkers: createEmptyLiveProtocolMarkers(),
     activeBestMoveSource: null,
@@ -91,9 +94,9 @@ const seedRecoverySession = () => {
     tableLeaveVotesInput: null,
     currentVotingNomineeIndex: 0,
     activeSpeakerSlot: null,
-    customTimerLabel: null,
-    timeLeft: 60,
-    timerMax: 60,
+    customTimerLabel: REMOTE_NIGHT_MODE?'Проверка Дона':null,
+    timeLeft: REMOTE_NIGHT_MODE?15:60,
+    timerMax: REMOTE_NIGHT_MODE?15:60,
     isTimerRunning: false,
     zeroNightSubPhase: null,
     shotPlayerSlot: null,
@@ -109,7 +112,7 @@ const seedRecoverySession = () => {
   }));
 };
 
-if (RECOVERY_MODE || AUDIT_MODE) seedRecoverySession();
+if (RECOVERY_MODE || AUDIT_MODE || REMOTE_NIGHT_MODE) seedRecoverySession();
 
 const seedZeroRoundBreak = () => {
   const activePlayers = buildRecoveryPlayers().map((p) => ({ ...p, has_spoken_this_round: true }));
@@ -142,11 +145,15 @@ const seedZeroRoundBreak = () => {
 if (ZERO_ROUND_RULE) seedZeroRoundBreak();
 
 function RecoveryShell({ onResult }: { onResult: (result: 'completed' | 'cancelled') => void }) {
-  return (
+  const [controls,setControls]=useState(false);
+  const body=(
+
     <div className="fixed inset-0 z-[95] flex flex-col overflow-hidden bg-[#090a0d] text-white">
       <div className="flex h-[34px] shrink-0 items-center border-b border-white/[0.07] bg-[#0b0c10]/95 px-2 text-[10px] font-semibold text-white/55">
         Восстановленная игра
+        {REMOTE_NIGHT_MODE&&<button type="button" className="ml-4" onClick={()=>setControls(v=>!v)}>Экран стола · тест</button>}
       </div>
+      {REMOTE_NIGHT_MODE&&controls&&<div className="absolute top-10 left-4 z-[130] w-96 bg-black p-3"><TableDisplayControls/><button type="button" onClick={()=>setControls(false)}>Закрыть панель</button></div>}
       <div className="evening-live-engine-shell min-h-0 flex-1">
         <LiveGameEngine
           players={[]}
@@ -157,6 +164,7 @@ function RecoveryShell({ onResult }: { onResult: (result: 'completed' | 'cancell
       </div>
     </div>
   );
+  return REMOTE_NIGHT_MODE?<TableDisplayProvider gameId={TEST_GAME_ID}>{body}</TableDisplayProvider>:body;
 }
 
 /** A real saved synthetic winner state, used only by browser regression tests.
@@ -229,7 +237,7 @@ function Harness() {
           <div className="min-h-screen bg-[#090a0d] p-4"><FreeGameCRM /></div>
         ) : TRAINING_FINISH_MODE ? (
           <TrainingFinishShell onResult={setResult} />
-        ) : RECOVERY_MODE || AUDIT_MODE || ZERO_ROUND_RULE ? (
+        ) : RECOVERY_MODE || AUDIT_MODE || REMOTE_NIGHT_MODE || ZERO_ROUND_RULE ? (
           <RecoveryShell onResult={setResult} />
         ) : (
           <JudgeTestGameModal

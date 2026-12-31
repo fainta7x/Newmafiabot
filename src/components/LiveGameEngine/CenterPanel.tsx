@@ -1,3 +1,7 @@
+import { NIGHT_PHASE_SECONDS } from '../../shared/gameTimings.ts';
+import { useTableDisplay } from '../game/TableDisplayContext.tsx';
+import {initialTimerVoice,updateTimerVoice} from '../../shared/tableTimerVoice.ts';
+import type { TableSignal } from '../../shared/tableDisplay.ts';
 import { QuickSplitPicker } from './QuickSplitPicker.tsx';
 import { RaiseDecisionOverlay } from './RaiseDecisionOverlay.tsx';
 import { toggleQuickSplitPick, useQuickSplitPick } from './quickSplitPickStore.ts';
@@ -164,6 +168,8 @@ const normalizeJudgeCopy = (value: string): string => value
   .replace(/^К дневным речам$/, 'Открыть день');
 
 export default function CenterPanel(props: CenterPanelProps) {
+  const tableDisplay=useTableDisplay();
+  const tablePaired=Boolean(tableDisplay?.paired),tableSend=tableDisplay?.send;
   const {
     activePlayers,
     activeSpeakerSlot,
@@ -457,6 +463,52 @@ export default function CenterPanel(props: CenterPanelProps) {
     if (votingStage === 'resolved' && activeSpeakerSlot !== null) return `Последняя речь · #${activeSpeakerSlot}`;
     return 'Голосование · завершено';
   })();
+
+  // Announce only public protocol stages. Private answers are never sent by
+  // an effect: the remote judge must explicitly show the confirmed result.
+  const publicCue: Extract<TableSignal,{kind:'cue'}>|null = (()=>{
+    if(phase==='zero_night')return {kind:'cue',cue:zeroNightSubPhase==='agreement'?'agreement':zeroNightSubPhase==='sheriff'?'sheriff-sign':zeroNightSubPhase==='seating'?'free-seating':'night'};
+    if(bestMoveTimeLeft!==null)return {kind:'cue',cue:'best-move'};
+    if(phase==='night'&&postNightStage==='farewell'&&activeSpeakerSlot!==null)return {kind:'cue',cue:'farewell',seat:activeSpeakerSlot,seconds:effectiveTimerMax};
+    if(phase==='night'&&postNightStage==='death_protocol')return {kind:'cue',cue:'death-protocol'};
+    if(phase==='night'&&postNightStage==='none'){
+      if(nightSubPhase==='intro')return {kind:'cue',cue:'night'};
+      if(nightSubPhase==='shooting'||nightSubPhase==='don'||nightSubPhase==='sheriff')return {kind:'cue',cue:nightSubPhase};
+      // Do not announce a kill before the judge has confirmed it.
+    }
+    if((phase==='day_speeches'||phase==='day_voting'&&votingStage==='revote_speeches')&&activeSpeakerSlot!==null)return {kind:'cue',cue:'speech',seat:activeSpeakerSlot,seconds:effectiveTimerMax};
+    if(phase==='day_voting'&&votingStage==='setup')return {kind:'cue',cue:currentRound?.is_revote?'revote':'voting'};
+    if(phase==='day_voting'&&votingStage==='resolved'&&activeSpeakerSlot!==null)return {kind:'cue',cue:breakSpeechSlot!==null?'speech':'farewell',seat:activeSpeakerSlot,seconds:effectiveTimerMax};
+    if(phase==='day_voting'&&votingStage==='collecting'&&nominations[currentVotingNomineeIndex]!==undefined)return {kind:'cue',cue:'vote',seat:nominations[currentVotingNomineeIndex]};
+    if(phase==='day_voting'&&votingStage==='table_decision')return {kind:'cue',cue:'raise'};
+    return null;
+  })();
+  const cueKey=publicCue?JSON.stringify(publicCue):'';
+  const lastCueRef=React.useRef('');
+  React.useEffect(()=>{if(!tablePaired||!tableSend){lastCueRef.current='';return;}if(cueKey===lastCueRef.current)return;lastCueRef.current=cueKey;if(cueKey)void tableSend(JSON.parse(cueKey));},[tablePaired,tableSend,cueKey]);
+  const dayTimer=tablePaired&&phase!=='setup'&&isTimerRunning&&(!['don','sheriff'].includes(nightSubPhase)||phase!=='night')&&(activeSpeakerSlot!==null||customTimerLabel!==null);
+  React.useEffect(()=>{if(dayTimer&&tableSend&&Number.isInteger(timeLeft)&&timeLeft>=0&&timeLeft<=180)void tableSend({kind:'timer',seconds:timeLeft,...(activeSpeakerSlot===null?{}:{seat:activeSpeakerSlot})});},[dayTimer,timeLeft,activeSpeakerSlot,tableSend]);
+  React.useEffect(()=>{if(tablePaired&&tableSend&&bestMoveTimeLeft!==null)void tableSend({kind:'timer',seconds:bestMoveTimeLeft});},[tablePaired,tableSend,bestMoveTimeLeft]);
+  const voiceTimer=React.useRef(initialTimerVoice);
+  const isSpeechTimer=activeSpeakerSlot!==null&&(phase==='day_speeches'||phase==='day_voting'||phase==='night'&&postNightStage==='farewell');
+  const voiceEligible=tablePaired&&(isSpeechTimer||phase==='zero_night'&&zeroNightSubPhase==='agreement'||phase==='night'&&(postNightStage==='death_protocol'||postNightStage==='none'&&nightSubPhase==='shooting'||bestMoveTimeLeft!==null));
+  const voiceKey=voiceEligible?`${phase}|${roundNumber}|${votingStage}|${activeVotingRoundIndex}|${activeSpeakerSlot}|${customTimerLabel}|${zeroNightSubPhase}|${nightSubPhase}|${postNightStage}|${bestMoveTimeLeft!==null?'best':''}|${undoRevision}`:'';
+  const voiceSeconds=bestMoveTimeLeft??timeLeft;
+  const voiceRunning=bestMoveTimeLeft!==null?bestMoveTimeLeft>0:isTimerRunning;
+  const voiceEnd=isSpeechTimer?'speech-end':phase==='zero_night'&&zeroNightSubPhase==='agreement'?'agreement-end':'time-end';
+  React.useEffect(()=>{
+    const next=updateTimerVoice(voiceTimer.current,voiceKey,voiceSeconds,voiceRunning,voiceEnd);
+    voiceTimer.current=next.state;
+    if(next.cue&&tableSend)void tableSend({kind:'cue',cue:next.cue});
+  },[voiceKey,voiceSeconds,voiceRunning,voiceEnd,tableSend]);
+  const checkSignal:Omit<Extract<TableSignal,{kind:'check'}>,'seconds'>|null=phase==='night'&&postNightStage==='none' ? (
+    nightSubPhase==='don'&&donCheckSlot!==null&&donCheckResult!==null?{kind:'check',checker:'don',seat:donCheckSlot,positive:donCheckResult}:
+    nightSubPhase==='sheriff'&&sheriffCheckSlot!==null&&sheriffCheckResult!==null?{kind:'check',checker:'sheriff',seat:sheriffCheckSlot,positive:sheriffCheckResult==='ЧЁРНЫЙ!'}:null):null;
+  const oldDisplayUndoRef=React.useRef(undoRevision);
+  React.useEffect(()=>{if(oldDisplayUndoRef.current!==undoRevision){oldDisplayUndoRef.current=undoRevision;if(tablePaired&&tableSend)void tableSend({kind:'blank'});}},[undoRevision,tablePaired,tableSend]);
+  React.useEffect(()=>{if(tablePaired&&tableSend&&checkSignal&&timeLeft===0)void tableSend({kind:'blank'});},[tablePaired,tableSend,Boolean(checkSignal),timeLeft]);
+  const transitioning=React.useRef(false);
+  const runTableSafeStep=async(action:()=>void)=>{if(!tableDisplay?.paired){action();return;}if(transitioning.current)return;transitioning.current=true;try{await tableDisplay.ensureBlank();action();}finally{transitioning.current=false;}};
 
   const phaseLabel = phase === 'zero_night'
     ? 'Нулевая ночь'
@@ -956,8 +1008,8 @@ export default function CenterPanel(props: CenterPanelProps) {
   // Owner decision 2026-10-24: the automatic music menu is switched off, not removed. The judge only gets a plain
   // «Включите музыку» / «Выключите музыку» step and plays the music by hand; set JUDGE_MUSIC_MENU_ENABLED to bring it back.
   // Its browser test (e2e/tests/live-game-music-player.spec.mjs, deleted 2026-10-27) is in Git history; restore it with the menu.
-  const startNightMusic = () => (JUDGE_MUSIC_MENU_ENABLED ? requestJudgeNightMusicStart() : true);
-  const stopGameMusic = () => { if (JUDGE_MUSIC_MENU_ENABLED) requestJudgeGameMusicStop(); };
+  const startNightMusic = () => {if(tablePaired&&tableSend)void tableSend({kind:'music',action:'start'});return JUDGE_MUSIC_MENU_ENABLED ? requestJudgeNightMusicStart() : true;};
+  const stopGameMusic = () => { if(tablePaired&&tableSend)void tableSend({kind:'music',action:'stop'});if (JUDGE_MUSIC_MENU_ENABLED) requestJudgeGameMusicStop(); };
   const nextStep = (() => {
     if (phase === 'zero_night' && zeroNightMusicState === 'pending') {
       return {
@@ -1121,10 +1173,11 @@ export default function CenterPanel(props: CenterPanelProps) {
                 <span>Живых: {activePlayers.filter((player) => player.alive).length}/{activePlayers.length}</span>
               </div>
             )}
+            {tablePaired && checkSignal && <button type="button" data-testid="table-display-show-check" disabled={!tableDisplay?.status?.connected||timeLeft<=0} title={timeLeft<=0?'Продлите штатный таймер проверки':undefined} className="live-judge-hud__secondary w-full" onClick={()=>void tableSend?.({...checkSignal,seconds:Math.min(NIGHT_PHASE_SECONDS,Math.max(1,timeLeft))})}>Повторить ответ на экране</button>}
             {showFooterAction && (prevStep || nextStep) && (
               <div className={`live-judge-hud__footer-actions ${footerSingle ? 'live-judge-hud__footer-actions--single' : ''}`}>
-                {prevStep && <button type="button" data-testid="live-game-step-back" onClick={prevStep.onClick} className="live-judge-hud__secondary" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined}><UndoIcon className={undoAcknowledged ? "text-emerald-300" : undefined} />Назад</button>}
-                {nextStep && <button type="button" aria-label={nextStep.label} onClick={nextStep.onClick} className="live-judge-hud__primary">{withSeatBadges(nextStep.label)}<ArrowRight /></button>}
+                {prevStep && <button type="button" data-testid="live-game-step-back" onClick={()=>void runTableSafeStep(prevStep.onClick)} className="live-judge-hud__secondary" data-undo-confirmed={undoAcknowledged || undefined} title={undoAcknowledged ? "Последнее действие отменено" : undefined}><UndoIcon className={undoAcknowledged ? "text-emerald-300" : undefined} />Назад</button>}
+                {nextStep && <button type="button" aria-label={nextStep.label} onClick={()=>void runTableSafeStep(nextStep.onClick)} className="live-judge-hud__primary">{withSeatBadges(nextStep.label)}<ArrowRight /></button>}
               </div>
             )}
           </div>

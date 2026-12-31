@@ -1,3 +1,6 @@
+import { TEST_GAME_ID } from '../../lib/testGameSandbox.ts';
+import { TableDisplayProvider } from '../game/TableDisplayContext.tsx';
+import { TableDisplayControls } from '../game/TableDisplayControls.tsx';
 import { LiveGameCheckpointStatus } from '../game/LiveGameCheckpointStatus.tsx';
 import { defaultZeroRoundRule, isZeroRoundRule } from '../../shared/zeroRoundRule.ts';
 import { confirmedBestMoves } from '../../lib/gameProtocolCore.ts';
@@ -318,7 +321,7 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
   const openBroadcastSetup = async () => {
     setBroadcastSetupOpen(true);
     setBroadcastCopied(false);
-    if (broadcastConfig || broadcastConfigLoading) return;
+    if (game.id===TEST_GAME_ID || broadcastConfig || broadcastConfigLoading) return;
     setBroadcastConfigLoading(true);
     setBroadcastConfigError(null);
     try {
@@ -471,7 +474,7 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
             disabled={trainingMode}
             onClick={() => void openBroadcastSetup()}
             className={`relative w-7 h-7 md:w-9 md:h-9 rounded-lg md:rounded-xl border flex items-center justify-center shrink-0 ${broadcastConnection === 'live' ? 'border-emerald-700 bg-emerald-950/70 text-emerald-300' : broadcastConnection === 'offline' ? 'border-rose-800 bg-rose-950/70 text-rose-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}
-            title="OBS-трансляция"
+            title={game.id===TEST_GAME_ID?'Экран стола · тест':'OBS-трансляция / экран стола'}
           >
             <MonitorUp className="w-4 h-4" />
             {broadcastConnection === 'live' && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />}
@@ -608,7 +611,7 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-300/70">Активная игра</div>
-                <div className="mt-1 text-xl font-semibold text-white">OBS и трансляция</div>
+                <div className="mt-1 text-xl font-semibold text-white">{game.id===TEST_GAME_ID?'Экран стола · тест':'Экран стола и OBS'}</div>
               </div>
               <button
                 type="button"
@@ -620,7 +623,9 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
               </button>
             </div>
 
-            {obsRemote ? <div className="mt-4">
+            {!trainingMode && <TableDisplayControls />}
+
+            {game.id!==TEST_GAME_ID&&<>{obsRemote ? <div className="mt-4">
               <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/40">1. OBS Studio: сцены, звук, эфир</div>
               <ObsRemoteCRM />
             </div> : null}
@@ -690,7 +695,7 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
                     ? 'Нет связи с сервером. Игра на телефоне продолжается; OBS догонит состояние после восстановления интернета.'
                     : 'Подключаем телефон к трансляции…'}
             </div>
-            </div>
+            </div></>}
           </div>
         </div>
       )}
@@ -802,5 +807,6 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
 /** «Продолжить игру»: the one gate of every live-game window (`LiveGameContinueGate`). */
 export const EveningLiveGameModal: React.FC<EveningLiveGameModalProps> = (props) => {
   const resumable = !props.trainingMode && Number(props.game.id) > 0;
-  return <LiveGameContinueGate gameKey={gameKey('club', props.game.id)} enabled={resumable}><EveningLiveGameModalBody {...props} /></LiveGameContinueGate>;
+  const body = <EveningLiveGameModalBody {...props} />;
+  return <LiveGameContinueGate gameKey={gameKey('club', props.game.id)} enabled={resumable}>{!props.trainingMode && (resumable||props.game.id===TEST_GAME_ID) ? <TableDisplayProvider gameId={props.game.id}>{body}</TableDisplayProvider> : body}</LiveGameContinueGate>;
 };

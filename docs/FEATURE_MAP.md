@@ -568,3 +568,9 @@ Role metadata/types: `src/shared/gameRoles.ts`. Shared icon, card mark and inlin
 ## Поиск активности сегодня
 
 - Кабинет → Сообщество → Игроки (существующая вкладка), `PlayerLfgPanel.tsx`; API `/api/player/lfg` (`playerLfgRoutes.ts`, `playerSelfRoutes.ts`); общие типы `shared/lfg.ts`; `lfgService.ts` и `ensureLfgSchema.ts`. Статус добровольный, теги и формат, подбор совместимых игроков, явные приглашения в компанию, принять/отклонить/выйти/закрыть. Не событие или игра, без внешней доставки. Проверки `lfg.integration.test.ts`, `PlayerLfgPanel.test.tsx`.
+
+## Remote judge / independent room display (experimental pilot)
+
+- Domain timings: `src/shared/gameTimings.ts`, existing `LiveGameEngine/timerModel.ts`; command schema `src/shared/tableDisplay.ts`.
+- Isolated expiring display-only channel (not OBS): `src/server/services/tableDisplayService.ts`, `src/server/routes/tableDisplayRoutes.ts`; existing judge context in `TableDisplayContext.tsx`, controls in `TableDisplayControls.tsx`, screen `/table-display` → `src/components/public/TableDisplayScreen.tsx`. Local synthetic browser transport `localTableDisplay.ts`.
+- Pilot build `scripts/buildTableDisplayPilot.mjs`, standalone server `scripts/tableDisplayPilotServer.ts`, browser regression `e2e/tests/table-display.spec.mjs`. See [remote table pilot](REMOTE_TABLE_DISPLAY_PILOT.md).

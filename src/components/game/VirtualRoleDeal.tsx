@@ -1,3 +1,5 @@
+import {VIRTUAL_CARD_SECONDS} from '../../shared/gameTimings.ts';
+import { useTableDisplay } from './TableDisplayContext.tsx';
 import { JUDGE_MUSIC_PLAYER_ENABLED, requestJudgeGameMusicStart, requestJudgeGameMusicStop } from '../JudgeGameMusicController.tsx';
 import { FitText } from '../ui/FitText.tsx';
 import { RoleCard } from '../ui/RoleCard.tsx';
@@ -56,7 +58,7 @@ function makeDeck(size: number): Card[] {
 
 /** Owner, 2026-11-01: a bought role (card) costs 150 roubles (server: ROLE_PURCHASE_PRICE_RUB). */
 const ROLE_PURCHASE_PRICE_RUB = 150;
-export const DEFAULT_CARD_SECONDS = 10;
+export const DEFAULT_CARD_SECONDS = VIRTUAL_CARD_SECONDS;
 const configuredCardSeconds = (): number => {
   try {
     const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('role_deal_card_seconds') : null;
@@ -67,6 +69,7 @@ const configuredCardSeconds = (): number => {
 const BUY_ROLES: GameRole[] = ['citizen', 'mafia', 'sheriff', 'don'];
 
 export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGameId: clubGameId, dealApi, allowRolePurchase = true, cardSeconds, finishLabel='Все роли выданы — начать игру' }: Props) {
+  const tableDisplay=useTableDisplay();
   const waitSeconds = cardSeconds ?? configuredCardSeconds();
   const dealKey = dealApi?.key ?? (clubGameId ? `club:${clubGameId}` : null);
   const serverDeal = useMemo(() => dealApi ?? (clubGameId ? clubRoleDealApi(clubGameId) : null), [dealKey]);
@@ -160,6 +163,9 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
   const cardsLeft = layout.filter((id) => deck.some((card) => card.id === id));
   const openPosition = selected && showRole && selectedRole ? cardsLeft.indexOf(selected.id) + 1 : 0;
   const dealCardsKey = cardsLeft.join(',');
+  const displayDealKey=started&&turnOpen&&active!==undefined&&!complete&&!showRole?`${active}:${cardsLeft.length}`:'';
+  const seenDisplayDeal=useRef('');
+  useEffect(()=>{if(!tableDisplay?.paired){seenDisplayDeal.current='';return;}if(displayDealKey&&displayDealKey!==seenDisplayDeal.current&&active!==undefined&&cardsLeft.length){seenDisplayDeal.current=displayDealKey;void tableDisplay.send({kind:'cue',cue:'deal',seat:active,count:cardsLeft.length});}},[tableDisplay?.paired,tableDisplay?.send,displayDealKey,active,cardsLeft.length]);
   useEffect(() => {
     if (!started || complete || !loaded || active === undefined) { writeDealBroadcast(null); return; }
     writeDealBroadcast({
@@ -227,6 +233,7 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
   };
   const confirmCard = async () => {
     if (!showRole || !selected || active === undefined || assigned.has(active) || busy) return;
+    if(tableDisplay?.paired) {setBusy(true);try{await tableDisplay.ensureBlank();}finally{setBusy(false);}}
     if (serverGameId) {
       setBusy(true);
       try {
@@ -269,6 +276,8 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
     setSelectedId(null);
     setShowRole(false);
   };
+  const screenRoleSeconds=()=>Math.max(1,Math.min(VIRTUAL_CARD_SECONDS,(turnStartedAt===null?waitSeconds:Math.max(0,Math.ceil(waitSeconds-(Date.now()-turnStartedAt)/1000)))||waitSeconds||VIRTUAL_CARD_SECONDS));
+  const revealOnRoomScreen=(role:GameRole)=>{if(tableDisplay?.paired)void tableDisplay.send({kind:'card',role,seconds:screenRoleSeconds()});};
   const revealCard = async (cardId: string | undefined = selected?.id) => {
     if (!cardId || active === undefined || busy || showRole) return;
     setSelectedId(cardId);
@@ -279,17 +288,20 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
         setVersion(result.version);
         setRevealedRole(result.role);
         setShowRole(true);
+        revealOnRoomScreen(result.role);
         setError('');
       } catch { setError('Не удалось открыть карту. Повторите попытку.'); }
       finally { setBusy(false); }
       return;
     }
     setShowRole(true);
+    const role=deck.find(card=>card.id===cardId)?.role;if(role)revealOnRoomScreen(role);
   };
   const resetDeal = async () => {
     if (busy) return;
     setBusy(true);
     try {
+      if(tableDisplay?.paired)await tableDisplay.ensureBlank();
       if (serverGameId) {
         const snapshot = await serverDeal!.reset(version);
         updateFromServer(snapshot);
@@ -313,10 +325,10 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
     } catch { setError('Не удалось перераздать карты. Повторите попытку.'); }
     finally { setBusy(false); }
   };
-  const close=()=>{requestJudgeGameMusicStop();onCancel();};
+  const close=()=>{if(tableDisplay?.paired){void tableDisplay.send({kind:'blank'});void tableDisplay.send({kind:'music',action:'stop'});}requestJudgeGameMusicStop();onCancel();};
   const finish=async()=>{
     if(saving||!complete)return;setSaving(true);setError('');
-    try{await onComplete(assignments);requestJudgeGameMusicStop();}catch(error:any){setError(error?.message||'Не удалось сохранить роли');}finally{setSaving(false);}
+    try{if(tableDisplay?.paired){await tableDisplay.ensureBlank();void tableDisplay.send({kind:'music',action:'stop'});}await onComplete(assignments);requestJudgeGameMusicStop();}catch(error:any){setError(error?.message||'Не удалось сохранить роли');}finally{setSaving(false);}
   };
   // The last card confirmed → straight into the game; the button stays for a retry if saving failed.
   const autoFinished = useRef(false);
@@ -371,7 +383,7 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
               </div>
             </div>
           )}
-          <button type="button" disabled={!loaded || busy} onClick={()=>{requestJudgeGameMusicStart(undefined,{modal:true});setStarted(true);}} className="min-h-12 w-full rounded-xl bg-white px-3 py-3 text-sm font-semibold text-black">{JUDGE_MUSIC_PLAYER_ENABLED?'Включить музыку и начать раздачу':'Начать раздачу'}</button>
+          <button type="button" disabled={!loaded || busy} onClick={()=>{if(tableDisplay?.paired){void tableDisplay.send({kind:'cue',cue:'deal-start'});void tableDisplay.send({kind:'music',action:'start'});}requestJudgeGameMusicStart(undefined,{modal:true});setStarted(true);}} className="min-h-12 w-full rounded-xl bg-white px-3 py-3 text-sm font-semibold text-black">{JUDGE_MUSIC_PLAYER_ENABLED?'Включить музыку и начать раздачу':'Начать раздачу'}</button>
         </div>:null}
         {started && !complete && (
           <>
@@ -408,6 +420,7 @@ export default function VirtualRoleDeal({ seats, onCancel, onComplete, serverGam
                 </div>
               )}
             </div>
+            {showRole && selectedRole && tableDisplay?.paired && <button type="button" disabled={!tableDisplay.status?.connected} data-testid="table-display-show-card" className="min-h-12 w-full rounded-xl border border-emerald-500/60 text-emerald-300 font-semibold" onClick={()=>revealOnRoomScreen(selectedRole)}>Повторить карту на экране</button>}
             {showRole && <button type="button" data-testid="virtual-deal-next-player" disabled={busy || !timeUp} onClick={() => { void confirmCard(); }} className="min-h-12 w-full rounded-xl bg-white font-semibold text-black disabled:opacity-40">{timeUp ? 'Следующий игрок' : `Следующий игрок · ${remaining} с`}</button>}
           </>
         )}

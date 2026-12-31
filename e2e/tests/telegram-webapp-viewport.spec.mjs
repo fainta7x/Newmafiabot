@@ -245,6 +245,32 @@ test('real Organizer CRM and Live Game modal content remains inside Telegram saf
   await page.screenshot({ path: info.outputPath('telegram-live-game-real-modal.png'), fullPage: true });
 });
 
+test('360px Telegram: real CRM setup stays scrollable after the host contracts', async ({ page }, info) => {
+  const item = cases[0];
+  await page.setViewportSize({ width: item.width, height: item.height });
+  await installTelegramMock(page, item);
+  await page.goto('/e2e/live-game.html');
+  await page.getByRole('button', { name: 'Подтвердить состав' }).click();
+  const shell = page.locator('.evening-live-engine-shell');
+  await expect(shell).toBeVisible();
+  await compactTelegramViewport(page, item);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tg-viewport-height').trim())).toBe(`${item.compactHeight}px`);
+  const geometry = await shell.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, overflow: getComputedStyle(node).overflowY, scrollable: node.scrollHeight > node.clientHeight };
+  });
+  expect(geometry.top).toBeGreaterThanOrEqual(item.content.top - 1);
+  expect(geometry.bottom).toBeLessThanOrEqual(item.compactHeight - item.content.bottom - 6 + 1);
+  expect(geometry.overflow).toBe('auto');
+  expect(geometry.scrollable).toBe(true);
+  await page.screenshot({ path: info.outputPath('telegram-360-setup-contracted.png') });
+  const deal = page.getByRole('button', { name: 'Раздать физические карты', exact: true });
+  await deal.scrollIntoViewIfNeeded();
+  await deal.click();
+  await expect(page.getByTestId('physical-role-deal-start')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('telegram-360-deal-contracted.png') });
+});
+
 test('browser fallback keeps representative surfaces free of horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 713 });
   for (const route of ['/e2e/player-cabinet.html?scenario=live','/e2e/organizer-crm.html','/e2e/player-profile.html','/e2e/live-game.html','/e2e/live-game-overlay.html']) {

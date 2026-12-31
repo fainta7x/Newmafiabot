@@ -506,7 +506,7 @@ function TournamentLiveGameModalBody({
   }
 
   return (
-    <div className={`fixed inset-0 z-[96] overflow-hidden bg-slate-950 ${rolesHidden ? 'tournament-live-roles-hidden' : ''}`}>
+    <div className={`fixed inset-0 z-[96] overflow-hidden bg-slate-950 live-game-viewport-frame live-game-viewport-frame--tournament ${rolesHidden ? 'tournament-live-roles-hidden' : ''}`}>
       <style>{`
         @media (max-width: 767px) {
           .tournament-live-shell { height: calc(100dvh - 38px); overflow-y: auto; overscroll-behavior: contain; }

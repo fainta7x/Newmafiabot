@@ -451,7 +451,7 @@ const EveningLiveGameModalBody: React.FC<EveningLiveGameModalProps> = ({ game, o
 
 
   return (
-    <div className={`fixed inset-0 z-[95] bg-slate-950 overflow-hidden ${rolesHidden ? 'evening-live-roles-hidden' : ''} ${trainingMode ? 'evening-live-training-modal' : ''}`}>
+    <div className={`fixed inset-0 z-[95] bg-slate-950 overflow-hidden live-game-viewport-frame ${rolesHidden ? 'evening-live-roles-hidden' : ''} ${trainingMode ? 'evening-live-training-modal' : ''}`}>
       <div className="h-[34px] md:h-12 sticky top-0 z-[110] bg-slate-950/95 backdrop-blur border-b border-slate-800 px-2 md:px-3 flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-2">
           <LiveGameCheckpointStatus status={checkpointSync} />

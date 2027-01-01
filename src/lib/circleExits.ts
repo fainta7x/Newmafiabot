@@ -28,8 +28,12 @@ export function buildCircleExits(games: StatGame[], memo?: ActionFactsMemo): Map
     const facts = gameActionFacts(game, memo);
     if (!facts.full) continue;
     for (const seat of game.seats) if (seat.playerId) of(seat.playerId).games += 1;
-    for (const voting of facts.votings) {
-      if (voting.eliminated === null || !voting.alive) continue;
+    // Action metrics deliberately keep every phase of a single-exit day (including ties and revotes).
+    // An exit is a different fact: count only its final confirmed decision, once, at that decision's table composition.
+    for (const circle of facts.circles) {
+      const final = Math.max(...circle.votings.map(voting => voting.number));
+      const voting = facts.votings.find(voting => voting.round === circle.round && voting.number === final);
+      if (!voting || voting.outcome !== 'single_eliminated' || voting.eliminated === null || !voting.alive?.has(voting.eliminated)) continue;
       const seat = game.seats.find((item) => item.seat === voting.eliminated);
       if (!seat?.playerId) continue;
       const stats = of(seat.playerId);

@@ -2,6 +2,7 @@ import { loadEveningPrices } from '../services/eveningPriceSettingsService.ts';
 import { Router } from 'express';
 import crypto from 'crypto';
 import { getDb } from '../../db/index.ts';
+import { isEditableEvening } from '../../lib/eveningStatus.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
 import { requireOrganizerAuth } from '../auth.ts';
 import { withdrawAttendanceRewards } from '../services/eveningAttendanceRewardService.ts';
@@ -10,6 +11,15 @@ import { withdrawAttendanceRewards } from '../services/eveningAttendanceRewardSe
 // deletion, adjustments and tables (the shadowed legacy copies were removed, domain model audit 2026-10-23).
 const router = Router();
 const isRegularEvening = (format: unknown) => normalizeEveningFormat(format) === 'CASUAL';
+
+// Table configuration follows the same lifecycle as other organizer preparation.
+// Preserve the existing completed/settled response for callers of these routes.
+const tableMutationProblem = (evening: {status?: unknown; settled_at?: unknown} | null | undefined) => {
+  if (!evening) return { status: 404, error: 'Игровой вечер не найден' };
+  if (evening.status === 'completed' || evening.settled_at) return { status: 400, error: 'Запрещено изменять столы завершённых вечеров' };
+  if (!isEditableEvening(evening)) return { status: 409, error: 'Отменённый вечер доступен только для чтения' };
+  return null;
+};
 
 // DELETE /api/evenings/:id - Delete evening (Auth required, completed evenings cannot be deleted)
 router.delete('/:id', requireOrganizerAuth, async (req, res) => {
@@ -104,12 +114,8 @@ router.post('/:id/tables', requireOrganizerAuth, async (req, res) => {
   try {
     const db = req.db || (await getDb());
     const evening = await db.get('SELECT * FROM game_evenings WHERE id = ?', [String(req.params.id)]);
-    if (!evening) {
-      return res.status(404).json({ error: 'Игровой вечер не найден' });
-    }
-    if (evening.status === 'completed' || evening.settled_at) {
-      return res.status(400).json({ error: 'Запрещено изменять столы завершённых вечеров' });
-    }
+    const problem = tableMutationProblem(evening);
+    if (problem) return res.status(problem.status).json({ error: problem.error });
 
     const host = await tableHost(db, req.body);
     const tableId = crypto.randomUUID();
@@ -156,9 +162,8 @@ router.put('/tables/:tableId', requireOrganizerAuth, async (req, res) => {
     }
 
     const evening = await db.get('SELECT * FROM game_evenings WHERE id = ?', [table.evening_id]);
-    if (evening?.status === 'completed' || evening?.settled_at) {
-      return res.status(400).json({ error: 'Запрещено изменять столы завершённых вечеров' });
-    }
+    const problem = tableMutationProblem(evening);
+    if (problem) return res.status(problem.status).json({ error: problem.error });
 
     const host = await tableHost(db, req.body, table);
     const now = new Date().toISOString();
@@ -201,9 +206,8 @@ router.delete('/tables/:tableId', requireOrganizerAuth, async (req, res) => {
     }
 
     const evening = await db.get('SELECT * FROM game_evenings WHERE id = ?', [table.evening_id]);
-    if (evening?.status === 'completed' || evening?.settled_at) {
-      return res.status(400).json({ error: 'Запрещено изменять столы завершённых вечеров' });
-    }
+    const problem = tableMutationProblem(evening);
+    if (problem) return res.status(problem.status).json({ error: problem.error });
 
     // The first table is the evening's own table with the evening judge (owner, 2026-11-15); seating needs it.
     const primary = await db.get('SELECT id FROM evening_tables WHERE evening_id = ? ORDER BY sort_order ASC, created_at ASC LIMIT 1', [table.evening_id]);

@@ -29,12 +29,14 @@ const parse = (value: unknown): any => {
 };
 
 /** Decides every completed club game not decided yet. Returns how many games were newly left out. */
-export async function decideGameStatsExclusion(db: DatabaseWrapper): Promise<number> {
+export async function decideGameStatsExclusion(db: DatabaseWrapper, gameId?: number): Promise<number> {
   await ensureGameStatsColumn(db);
-  const rows = await db.all<{ id: number; protocol_text: string; starts_at: string | null; game_date: string | null }>(`
+  const query = db.all<{ id: number; protocol_text: string; starts_at: string | null; game_date: string | null }>(`
     SELECT g.id, g.protocol_text, e.starts_at, g.game_date FROM games g LEFT JOIN game_evenings e ON e.id = g.evening_id
      WHERE g.stats_excluded IS NULL AND g.evening_id IS NOT NULL AND g.protocol_text IS NOT NULL
-       AND json_valid(g.protocol_text) AND json_extract(g.protocol_text, '$.protocol.status') = 'completed'`).catch(() => []);
+       AND json_valid(g.protocol_text) AND json_extract(g.protocol_text, '$.protocol.status') = 'completed'
+       ${gameId === undefined ? '' : 'AND g.id = ?'}`, gameId === undefined ? [] : [gameId]);
+  const rows = gameId === undefined ? await query.catch(() => []) : await query;
   if (!rows.length) return 0;
   const from = Date.parse(STATS_GUEST_RULE_FROM);
   const hasLevel = (await db.all<{ name: string }>('PRAGMA table_info(players)')).some((column) => column.name === 'game_level');
@@ -54,4 +56,13 @@ export async function decideGameStatsExclusion(db: DatabaseWrapper): Promise<num
     if (out) excluded += 1;
   }
   return excluded;
+}
+
+/** Re-evaluate only the explicitly corrected game, in its protocol-write transaction.
+ * Do not change the stored decision for other games (or a mere retransmission).
+ */
+export async function refreshCorrectedGameStatsExclusion(db: DatabaseWrapper, gameId: number): Promise<void> {
+  await ensureGameStatsColumn(db);
+  await db.run('UPDATE games SET stats_excluded = NULL WHERE id = ?', [gameId]);
+  await decideGameStatsExclusion(db, gameId);
 }

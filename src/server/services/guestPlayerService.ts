@@ -1,3 +1,4 @@
+import { refreshCorrectedGameStatsExclusion } from './gameStatsExclusion.ts';
 import crypto from 'crypto';
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { ensureGuestPlayerPlaceholderSchema } from '../../db/ensureGuestPlayerPlaceholderSchema.ts';
@@ -307,6 +308,7 @@ export async function replaceGuestWithRegisteredPlayer(db: DatabaseWrapper, inpu
         { participantId:String(participant.id),playerId:String(player.id),nickname:String(player.nickname) },
       );
       await tx.run('UPDATE games SET protocol_text = ?, slots_json = ? WHERE id = ?', [JSON.stringify(repaired.envelope),JSON.stringify(repaired.slots),input.gameId]);
+      await refreshCorrectedGameStatsExclusion(tx, input.gameId);
       return { changed:true,idempotent:false,guestId:'',playerId:String(player.id),participantId:String(participant.id),oldPlayerId:repaired.oldPlayerId || null,envelope:repaired.envelope,slots:repaired.slots };
     }
     const guest = await tx.get<any>('SELECT * FROM guest_player_placeholders WHERE id = ? AND evening_id = ?', [guestId, String(game.evening_id)]);
@@ -341,6 +343,7 @@ export async function replaceGuestWithRegisteredPlayer(db: DatabaseWrapper, inpu
       { participantId:String(participant.id),playerId:String(player.id),nickname:String(player.nickname) },
     );
     await tx.run('UPDATE games SET protocol_text = ?, slots_json = ? WHERE id = ?', [JSON.stringify(repaired.envelope),JSON.stringify(repaired.slots),input.gameId]);
+    await refreshCorrectedGameStatsExclusion(tx, input.gameId);
     await tx.run('UPDATE guest_player_placeholders SET replaced_by_player_id = ?, replaced_at = ?, updated_at = ? WHERE id = ?', [String(player.id),now,now,guestId]);
     await tx.run(`
       INSERT INTO guest_player_replacement_audit (
@@ -381,6 +384,7 @@ export async function replaceSeatWithGuest(db: DatabaseWrapper, input: {
       { participantId: guest.id, playerId: '', nickname: guest.nickname, guestPlaceholderId: guest.id },
     );
     await tx.run('UPDATE games SET protocol_text = ?, slots_json = ? WHERE id = ?', [JSON.stringify(repaired.envelope), JSON.stringify(repaired.slots), input.gameId]);
+    await refreshCorrectedGameStatsExclusion(tx, input.gameId);
     return { changed: true, idempotent: false, guestId: guest.id, playerId: '', participantId: guest.id, oldPlayerId: repaired.oldPlayerId || null, envelope: repaired.envelope, slots: repaired.slots };
   });
 }

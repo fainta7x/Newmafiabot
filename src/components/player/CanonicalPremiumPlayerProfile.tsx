@@ -29,9 +29,19 @@ const TEAM_OPTIONS = [['','Все команды'],['red','Красные'],['bl
 const RESULT_OPTIONS = [['','Любой результат'],['win','Победа'],['loss','Поражение']] as const;
 const json = async (url:string, signal?:AbortSignal) => {
   const r=await fetch(url,{credentials:'include',signal});
-  const b=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(b.error||'Ошибка загрузки');
+  const b=await r.json().catch((reason)=>{
+    if(reason?.name==='AbortError') throw reason;
+    if(r.ok) throw new Error('Ошибка загрузки');
+    return {};
+  });
+  if(!r.ok) throw new Error(b?.error||'Ошибка загрузки');
   return b;
+};
+const record = (value:unknown):value is Record<string,any> => value!==null&&typeof value==='object'&&!Array.isArray(value);
+const profileSummary = async (url:string, signal:AbortSignal) => {
+  const body=await json(url,signal);
+  if(!record(body)||!record(body.player||body.profile)||!(body.stats===null||record(body.stats))) throw new Error('Ошибка загрузки');
+  return body;
 };
 const roleLabel = (role:any) => getPlayerGameRoleLabel(role);
 const fmt = (v:any) => v && Number.isFinite(new Date(v).getTime()) ? new Date(v).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' }) : '—';
@@ -165,7 +175,7 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
     if(view.statPeriod&&view.statPeriod!=='all') savedScope.set('period',view.statPeriod);
     if(view.statFormat&&view.statFormat!=='all') savedScope.set('format',view.statFormat);
     Promise.all([
-      json(`/api/player/profiles/${encodeURIComponent(playerId)}/summary${savedScope.size?`?${savedScope}`:''}`,controller.signal),
+      profileSummary(`/api/player/profiles/${encodeURIComponent(playerId)}/summary${savedScope.size?`?${savedScope}`:''}`,controller.signal),
       json(`/api/player/profiles/${encodeURIComponent(playerId)}/birthday`,controller.signal).catch((reason)=>{
         if(reason?.name==='AbortError') throw reason;
         return null;
@@ -192,7 +202,7 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
     const query=new URLSearchParams();
     if(statPeriod!=='all') query.set('period',statPeriod);
     if(statFormat!=='all') query.set('format',statFormat);
-    json(`/api/player/profiles/${encodeURIComponent(playerId)}/summary${query.toString()?`?${query}`:''}`,controller.signal).then((next)=>{
+    profileSummary(`/api/player/profiles/${encodeURIComponent(playerId)}/summary${query.toString()?`?${query}`:''}`,controller.signal).then((next)=>{
       if(generation!==statRequest.current) return;
       // Only the numbers that depend on the scope are replaced; the rest of the page stays put.
       setSummary((previous:any)=>previous?{...previous,stats:next.stats,season:next.season,game_stats:next.game_stats,night_shots:next.night_shots,reveals:next.reveals,circle_exits:next.circle_exits,filters:next.filters,recent_games:next.recent_games}:previous);
@@ -244,9 +254,12 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
     const scope=new URLSearchParams();if(statPeriod!=='all')scope.set('period',statPeriod);if(statFormat!=='all')scope.set('format',statFormat);
     const suffix=tab==='games'?`games?${gameQuery}${scope.toString()?`&${scope}`:''}`:tab==='elo'?`elo?range=all${scope.toString()?`&${scope}`:''}`:`${tab}${scope.toString()?`?${scope}`:''}`;
     json(`/api/player/profiles/${encodeURIComponent(playerId)}/${suffix}`,controller.signal).then((body)=>{
-      if(generation===playerRequestGeneration.current) setData(body);
+      if(controller.signal.aborted||generation!==playerRequestGeneration.current) return;
+      const entries=tab==='elo'?(body?.points??body?.history):tab==='games'?(body?.games??body?.items):(body?.roles??body?.items);
+      if(!Array.isArray(entries)) throw new Error('Ошибка загрузки');
+      setData(body);
     }).catch((reason:any)=>{
-      if(reason?.name==='AbortError'||generation!==playerRequestGeneration.current) return;
+      if(controller.signal.aborted||reason?.name==='AbortError'||generation!==playerRequestGeneration.current) return;
       setError(reason?.message||'Ошибка загрузки');
     }).finally(()=>{
       if(!controller.signal.aborted&&generation===playerRequestGeneration.current) setLoading(false);

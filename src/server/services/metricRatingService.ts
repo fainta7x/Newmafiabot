@@ -125,8 +125,10 @@ async function loadStatGamesCached(db: DatabaseWrapper): Promise<{ games: StatGa
   const cached = statGameCache.get(db as object);
   if (cached && cached.version === version && Date.now() - cached.at < HIGHLIGHT_TTL_MS) return cached.promise;
   // These game objects are never mutated, so the analysis of each one can be reused by every player and every request.
-  const promise = loadStatGames(db).catch(() => [] as StatGame[]).then((games) => ({ games, memo: createStatMemo() }));
+  const promise = loadStatGames(db).then((games) => ({ games, memo: createStatMemo() }));
   statGameCache.set(db as object, { version, at: Date.now(), promise });
+  // A read error is not an empty sample. Propagate it to the existing retry UI and evict only this failed entry.
+  void promise.catch(() => { if (statGameCache.get(db as object)?.promise === promise) statGameCache.delete(db as object); });
   return promise;
 }
 

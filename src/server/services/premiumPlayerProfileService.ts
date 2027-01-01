@@ -308,7 +308,7 @@ export async function loadPremiumProfileSummary(db: DatabaseWrapper, playerId: s
     cosmetics: parseJson<Record<string, unknown>>(player.profile_cosmetics_json, {}),
   };
   const scopedStatGames = statsVisible
-    ? (await loadStatGames(db).catch(() => [])).filter((game) => !scopeActive || scoped.some((own) => own.id === game.id))
+    ? (await loadStatGames(db)).filter((game) => !scopeActive || scoped.some((own) => own.id === game.id))
     : [];
   return {
     viewer: { is_self: isSelf, is_organizer: organizer },

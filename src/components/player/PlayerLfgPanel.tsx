@@ -35,7 +35,17 @@ export default function PlayerLfgPanel({selfId}:{selfId:string}){
     catch(e){if(mounted.current&&serial===generation.current&&!writing.current)setError(e instanceof Error?e.message:'Не удалось загрузить поиск компании');}
   },[apply]);
   useEffect(()=>{mounted.current=true;void refresh();return()=>{mounted.current=false;generation.current++;};},[refresh]);
-  useEffect(()=>{if(!expanded)return;void refresh();const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void refresh();},30_000);return()=>window.clearInterval(timer);},[expanded,refresh]);
+  useEffect(()=>{if(expanded)void refresh();},[expanded,refresh]);
+  // Invitations are only valid for a player who opted in today. Keep their
+  // collapsed badge current without polling inactive collapsed panels.
+  const watching=expanded||data?.self.active===true;
+  useEffect(()=>{
+    if(!watching)return;
+    const whenVisible=()=>{if(document.visibilityState==='visible')void refresh();};
+    const timer=window.setInterval(whenVisible,30_000);
+    document.addEventListener('visibilitychange',whenVisible);
+    return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',whenVisible);};
+  },[watching,refresh]);
   const mutate=async(path:string,method:string,body:unknown)=>{
     if(writing.current)return;writing.current=true;generation.current++;setPending(true);setError(null);
     try{const result=await request(path,method,body);if(mounted.current)apply(result);}
@@ -48,7 +58,7 @@ export default function PlayerLfgPanel({selfId}:{selfId:string}){
   const respond=(id:string,action:string)=>void mutate(`/companies/${encodeURIComponent(id)}/respond`,'POST',{action});
   return <section className="rounded-2xl border border-white/10 bg-white/[.045] p-3" data-testid="player-lfg">
     <button className="ds-focus-ring flex min-h-11 w-full items-center justify-between gap-2 rounded-xl text-left" type="button" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>
-      <span className="min-w-0"><span className="block text-sm font-semibold">Ищу активность сегодня</span><span className="mt-1 block text-xs text-white/60">{data?(self.active?'Статус включён':`${data.candidates.length} ищут компанию`):'Найти компанию на сегодня'}{data?.invitations.length?` · Приглашения: ${data.invitations.length}`:''}</span></span><span className="shrink-0 text-white/65" aria-hidden="true">{expanded?'⌃':'⌄'}</span>
+      <span className="min-w-0"><span className="block text-sm font-semibold">Ищу активность сегодня</span><span className="mt-1 block text-xs text-white/60">{data?(self.active?'Статус включён':`${data.candidates.length} ищут компанию`):'Найти компанию на сегодня'}<span aria-live="polite" aria-atomic="true">{data?.invitations.length?` · Приглашения: ${data.invitations.length}`:''}</span></span></span><span className="shrink-0 text-white/65" aria-hidden="true">{expanded?'⌃':'⌄'}</span>
     </button>
     {expanded&&<div className="mt-3 space-y-4 border-t border-white/10 pt-3">
       {error&&<div role="alert" className="rounded-xl bg-red-900/20 p-3 text-xs text-red-200"><p>{error}</p><button className={`${button} mt-2`} type="button" onClick={()=>void refresh()} disabled={pending}>Повторить</button></div>}

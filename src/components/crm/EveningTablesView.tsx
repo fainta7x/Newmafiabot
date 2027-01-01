@@ -4,6 +4,7 @@ import { api, type EveningTable, type GameEvening } from '../../lib/api';
 import ConfirmDialog from '../ui/ConfirmDialog.tsx';
 import MobileSheet from '../ui/MobileSheet.tsx';
 import { getJson } from '../../lib/requestJson.ts';
+import { isEditableEvening } from '../../lib/eveningStatus.ts';
 
 interface EveningTablesViewProps {
   eveningId: string;
@@ -49,7 +50,7 @@ export const EveningTablesView: React.FC<EveningTablesViewProps> = ({ eveningId,
   const primaryId = tables[0]?.id || '';
   const eveningJudge = staff?.judge?.nickname || '';
   const tableJudge = (table: EveningTable) => table.id === primaryId ? (eveningJudge || 'Не назначен') : (table.host_name || 'Не назначен');
-  const isReadonly = evening?.status === 'completed' || Boolean(evening?.settled_at);
+  const isReadonly = !isEditableEvening(evening);
 
   const openCreate = () => {
     setError(null);

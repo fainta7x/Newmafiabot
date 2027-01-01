@@ -1,5 +1,6 @@
 import { isOpenEvening } from '../../lib/eveningStatus.ts';
 import { Router } from 'express';
+import { isDeepStrictEqual } from 'node:util';
 import { isCompletedClubGame } from '../services/completedClubGame.ts';
 import { randomUUID } from 'node:crypto';
 import { ensureEveningSeatingSchema } from '../services/eveningSeatBookingService.ts';
@@ -18,6 +19,7 @@ import { canonicalizeClubGameSave } from '../services/clubGameProtocolService.ts
 import { saveGameReplayFrames } from '../services/gameReplayFramesStore.ts';
 import { reconcileClubGameTokenSettlement } from '../services/clubGameTokenSettlementService.ts';
 import { runClubGamePostSaveTasks } from '../services/clubGamePostSaveService.ts';
+import { refreshCorrectedGameStatsExclusion } from '../services/gameStatsExclusion.ts';
 import { replaceGuestWithRegisteredPlayer, replaceSeatWithGuest, setGuestAttendance, swapSeatsInClubGame } from '../services/guestPlayerService.ts';
 import { ENGINE_TEAM_NAMES, gameTeamOfRole } from '../../shared/gameRoles.ts';
 import { clearLiveGameCheckpoint } from '../services/liveGameCheckpointService.ts';
@@ -304,8 +306,15 @@ export async function saveClubEveningProtocol(db: DatabaseWrapper, gameId: numbe
   const completedAt = status === 'completed' ? (previousStatus === 'completed' ? previous.protocol?.completed_at || now : now) : null;
   const nextProtocol = { version: 1, kind: 'club_evening_protocol', protocol: { ...canonical.protocol, game_id: String(gameId), status, updated_at: now, completed_at: completedAt }, player_results: canonical.playerResults };
   const settlementContext = status === 'completed' ? (previousStatus === 'completed' ? 'correction' : 'completion') : (previousStatus === 'completed' ? 'reopen' : 'correction');
+  // Identical retries do not decide whether a historical player was a novice again.
+  // Only gameplay/protocol edits and status transitions invalidate that decision.
+  const comparableProtocol = ({ updated_at: _updated, completed_at: _completed, replay_frames: _frames, ...facts }: any) => facts;
+  const corrected = previousStatus !== status
+    || !isDeepStrictEqual(comparableProtocol(previous.protocol), comparableProtocol(nextProtocol.protocol))
+    || !isDeepStrictEqual(previous.player_results, nextProtocol.player_results);
   await db.transaction(async (tx: any) => {
     await tx.run(`UPDATE games SET winner_team = ?, winner_label = ?, judge_name = ?, judge_player_id = ?, protocol_text = ?, slots_json = ? WHERE id = ?`, [winner || 'draft', winner ? `Победа ${winner}` : 'Черновик', judge.judge_name, judge.judge_player_id, JSON.stringify(nextProtocol), JSON.stringify(clubSlotsFromResults(canonical.playerResults)), gameId]);
+    if (corrected) await refreshCorrectedGameStatsExclusion(tx, gameId);
     if (canonical.replayFrames !== undefined) await saveGameReplayFrames(tx, gameId, canonical.replayFrames);
     await reconcileClubGameTokenSettlement(tx, gameId, { activateIfUntracked: previousStatus !== 'completed' && status === 'completed', context: settlementContext });
   });

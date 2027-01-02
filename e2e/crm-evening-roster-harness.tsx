@@ -7,6 +7,7 @@ import './appStyles.ts';
 const now = new Date();
 const startsAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
 const isoNow = now.toISOString();
+const staffErrorScenario = new URLSearchParams(location.search).has('staff-error');
 
 const participants = [
   { id: 'ep-bogdan', evening_id: 'evening-active', player_id: 'bogdan', nickname: 'Богдан', lifecycle_status: 'regular', elo: 1042, registration_status: 'going', response_status: 'going', attendance_status: 'pending', arrival_status: 'unknown', payment_status: 'unpaid', amount_due: 400, amount_paid: 0, created_at: isoNow, updated_at: isoNow },
@@ -21,7 +22,7 @@ const players = [
 ] as any[];
 
 const getEveningFixture = () => ({
-  id: 'evening-active', title: 'Пятничный клубный вечер', starts_at: startsAt, timezone: 'Europe/Moscow', venue: 'Суп с Котом', format: 'CASUAL', status: 'active', capacity: 16, default_price: 400, notes: '', settled_at: null, created_at: isoNow, updated_at: isoNow, tables: [], games: [], participants: participants.map((participant) => ({ ...participant })),
+  id: 'evening-active', title: 'Пятничный клубный вечер', starts_at: startsAt, timezone: 'Europe/Moscow', venue: 'Суп с Котом', format: 'CASUAL', status: 'active', capacity: 16, default_price: 400, notes: '', settled_at: null, created_at: isoNow, updated_at: isoNow, tables: staffErrorScenario ? [{id:'test-main-table',evening_id:'evening-active',name:'Основной стол',format:'CASUAL',capacity:10}] : [], games: [], participants: participants.map((participant) => ({ ...participant })),
 }) as any;
 
 api.getEvening = async () => getEveningFixture();
@@ -57,7 +58,10 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.pathname.endsWith('/route')) return json({ evening: getEveningFixture(), current_stage: 'gather', stages: [{ id: 'gather', title: 'Сбор', hint: 'Ответы игроков', state: 'current', steps: [{ id: 'answers', title: 'Ответы игроков', detail: 'Состав и ответы', status: 'info', target: 'participants' }] }] });
   if (url.pathname.endsWith('/announcement-overview')) return json({ players: [], summary: { audience: participants.length } });
   if (url.pathname === '/api/crm/curses') return json({ items: [] });
-  if (url.pathname.endsWith('/staff')) return json({ organizer: null, organizers: [], judges: [], game_judges: [] });
+  if (url.pathname.endsWith('/staff')) {
+    if (staffErrorScenario && document.body.dataset.staffOnline !== 'yes') return new Response(JSON.stringify({error:'Тестовый сбой'}), {status:503,headers:{'Content-Type':'application/json'}});
+    return json({ organizer: null, organizers: [], judges: [], game_judges: [], ...(staffErrorScenario ? {judge:{nickname:'Тестовый судья',player_id:'test-judge'}} : {}) });
+  }
   if (url.pathname.endsWith('/participants/bulk') && init?.method === 'POST') {
     const body = JSON.parse(String(init.body || '{}'));
     document.body.dataset.bulkParticipantBody = JSON.stringify(body);

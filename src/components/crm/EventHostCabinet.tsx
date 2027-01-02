@@ -71,18 +71,24 @@ export function EventHostCabinet({ playerId, formats, evenings, onOpenEvening, o
         default_price: fixedPrice,
         venue: venue.trim() || 'Суп с Котом',
       });
-      const slots = await fetch(`/api/evenings/${encodeURIComponent(created.id)}/slots`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planned_slots: 6, slot_duration_minutes: 60, price_per_game: fixedPrice, starts_at: start }),
-      });
+      let gamesConfigured = false;
+      try {
+        const slots = await fetch(`/api/evenings/${encodeURIComponent(created.id)}/slots`, {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planned_slots: 6, slot_duration_minutes: 60, price_per_game: fixedPrice, starts_at: start }),
+        });
+        gamesConfigured = slots.ok;
+      } catch {
+        // A transport failure here is not a failure of the already successful POST.
+      }
       // The evening exists either way: open it instead of letting a retry create a second draft.
       setOpen(false);
       setTitle('');
       setStartsAt('');
-      await onChanged();
-      if (!slots.ok) await appNotice('Вечер создан, но игры не настроились. Настройте игры в карточке вечера.');
+      try { await onChanged(); } catch { /* The known ID is still safe to open. */ }
+      if (!gamesConfigured) await appNotice('Вечер создан, но игры не настроились. Настройте игры в карточке вечера.').catch(() => undefined);
       onOpenEvening(created.id);
     } catch (createError: any) {
       setError(createError?.message || 'Не удалось создать вечер');

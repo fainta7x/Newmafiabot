@@ -6,7 +6,6 @@ import { playerLevelAllowsEveningFormat } from '../../db/ensureInviteAudienceSch
 import { findPlayersByNickname } from './playerRegistrationService.ts';
 import { assertPlayerSelfRegistration, isParticipantResponseLockedAfterAttendance, parseResponseStatus, setParticipantResponse } from './eveningParticipantState.ts';
 import { runCrmAutomations } from './crmAutomationService.ts';
-import { notifyOrganizerAboutResponse } from './organizerResponseNotificationService.ts';
 
 export type VkJoinParticipants = {
   going: string[];
@@ -95,53 +94,51 @@ export async function saveVkJoinResponse(db: DatabaseWrapper, eveningId: string,
   if (!['going', 'late', 'thinking', 'declined'].includes(statusValue)) {
     throw Object.assign(new Error('Некорректный ответ'), { statusCode: 400 });
   }
-  const evening = await db.get<any>(`
-    SELECT id, status, settled_at, format, default_price FROM game_evenings WHERE id=? LIMIT 1
-  `, [eveningId]);
-  if (!evening) throw Object.assign(new Error('Игровой вечер не найден'), { statusCode: 404 });
-  if (!isOpenEvening(evening)) {
-    throw Object.assign(new Error('Ответы на этот вечер уже недоступны'), { statusCode: 410 });
-  }
-  const player = await db.get<any>('SELECT id, game_level, club_stage FROM players WHERE id=? LIMIT 1', [playerId]);
-  if (!player) throw Object.assign(new Error('Игрок не найден'), { statusCode: 404 });
-  if (statusValue === 'going' || statusValue === 'late') assertPlayerSelfRegistration(player, evening.format);
-  if (!playerLevelAllowsEveningFormat(player.game_level, evening.format)) {
-    throw Object.assign(new Error('Этот формат вечера пока недоступен вашему профилю'), { statusCode: 403 });
-  }
-
   const responseStatus = parseResponseStatus(statusValue);
-  const now = new Date().toISOString();
-  const participant = await db.get<any>(`
-    SELECT * FROM evening_participants WHERE evening_id=? AND player_id=? LIMIT 1
-  `, [eveningId, playerId]);
-  if (isParticipantResponseLockedAfterAttendance(participant, evening.format)) {
-    throw Object.assign(new Error('Явка уже отмечена. Изменить ответ после этого может только организатор.'), { statusCode: 409, code: 'attendance_locked' });
-  }
-  const isCasual = normalizeEveningFormat(evening.format) === 'CASUAL';
-  const amountDue = !isCasual && ['going', 'late'].includes(responseStatus) ? Number(evening.default_price || 0) : 0;
+  // Read the current event, eligibility and participant under the same write
+  // transaction. A second first tap or cancellation cannot invalidate the
+  // checks before the RSVP and its canonical side effects are committed.
+  await db.transaction(async (tx) => {
+    const evening = await tx.get<any>(`
+      SELECT id, status, settled_at, format, default_price FROM game_evenings WHERE id=? LIMIT 1
+    `, [eveningId]);
+    if (!evening) throw Object.assign(new Error('Игровой вечер не найден'), { statusCode: 404 });
+    if (!isOpenEvening(evening)) {
+      throw Object.assign(new Error('Ответы на этот вечер уже недоступны'), { statusCode: 410 });
+    }
+    const player = await tx.get<any>('SELECT id, game_level, club_stage FROM players WHERE id=? LIMIT 1', [playerId]);
+    if (!player) throw Object.assign(new Error('Игрок не найден'), { statusCode: 404 });
+    if (statusValue === 'going' || statusValue === 'late') assertPlayerSelfRegistration(player, evening.format);
+    if (!playerLevelAllowsEveningFormat(player.game_level, evening.format)) {
+      throw Object.assign(new Error('Этот формат вечера пока недоступен вашему профилю'), { statusCode: 403 });
+    }
 
-  if (!participant) {
-    await db.run(`
-      INSERT INTO evening_participants (
-        id, evening_id, player_id, table_id, response_status, registration_status,
-        attendance_status, arrival_status, payment_status, amount_due, amount_paid, notes,
-        registered_at, confirmed_at, checked_in_at, created_at, updated_at
-      ) VALUES (?, ?, ?, NULL, ?, ?, 'pending', 'unknown', ?, ?, 0, NULL, ?, ?, NULL, ?, ?)
-    `, [
-      crypto.randomUUID(), eveningId, playerId, responseStatus, responseStatus, isCasual ? 'waived' : 'unpaid', amountDue, now,
-      ['going', 'late'].includes(responseStatus) ? now : null, now, now,
-    ]);
-    const created = await db.get<{ id: string }>('SELECT id FROM evening_participants WHERE evening_id=? AND player_id=? LIMIT 1', [eveningId, playerId]);
-    if (created) {
-      await notifyOrganizerAboutResponse(db, String(created.id), null, responseStatus)
-        .catch((error) => console.warn('[VK JOIN] organizer notification failed:', error instanceof Error ? error.message : String(error)));
+    const now = new Date().toISOString();
+    const participant = await tx.get<any>(`
+      SELECT * FROM evening_participants WHERE evening_id=? AND player_id=? LIMIT 1
+    `, [eveningId, playerId]);
+    if (isParticipantResponseLockedAfterAttendance(participant, evening.format)) {
+      throw Object.assign(new Error('Явка уже отмечена. Изменить ответ после этого может только организатор.'), { statusCode: 409, code: 'attendance_locked' });
     }
-  } else {
-    await setParticipantResponse(db, String(participant.id), responseStatus, { byPlayer: true, source: 'vk_join' });
-    if (!isCasual && Number(participant.amount_paid || 0) === 0 && String(participant.payment_status || 'unpaid') === 'unpaid') {
-      await db.run('UPDATE evening_participants SET amount_due=?, updated_at=? WHERE id=?', [amountDue, now, participant.id]);
+    const isCasual = normalizeEveningFormat(evening.format) === 'CASUAL';
+    const amountDue = !isCasual && ['going', 'late'].includes(responseStatus) ? Number(evening.default_price || 0) : 0;
+    const participantId = participant ? String(participant.id) : crypto.randomUUID();
+    if (!participant) {
+      // All responses, even the first one, pass through the same history,
+      // game-selection and organizer-notification owner.
+      await tx.run(`
+        INSERT INTO evening_participants (
+          id, evening_id, player_id, table_id, response_status, registration_status,
+          attendance_status, arrival_status, payment_status, amount_due, amount_paid, notes,
+          registered_at, confirmed_at, checked_in_at, created_at, updated_at
+        ) VALUES (?, ?, ?, NULL, 'unanswered', 'unanswered', 'pending', 'unknown', ?, ?, 0, NULL, ?, NULL, NULL, ?, ?)
+      `, [participantId, eveningId, playerId, isCasual ? 'waived' : 'unpaid', amountDue, now, now, now]);
     }
-  }
+    await setParticipantResponse(tx, participantId, responseStatus, { byPlayer: true, source: 'vk_join' });
+    if (participant && !isCasual && Number(participant.amount_paid || 0) === 0 && String(participant.payment_status || 'unpaid') === 'unpaid') {
+      await tx.run('UPDATE evening_participants SET amount_due=?, updated_at=? WHERE id=?', [amountDue, now, participantId]);
+    }
+  });
 
   await runCrmAutomations(db);
   const [counts, participants] = await Promise.all([

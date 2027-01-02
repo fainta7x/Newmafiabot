@@ -426,13 +426,13 @@ router.post('/evenings/:eveningId/respond', async (req, res) => {
       'SELECT id, nickname, telegram_user_id, game_level, club_stage FROM players WHERE telegram_user_id = ?',
       [telegramUserId],
     );
-    if (!player) return res.status(404).json({ error: 'Игрок не найден' });
+    if (!player) return res.status(404).json({ error: 'Игрок не найден', code: 'player_not_found' });
 
     const evening = await db.get(
       'SELECT id, status, settled_at, default_price, format FROM game_evenings WHERE id = ?',
       [req.params.eveningId],
     );
-    if (!evening) return res.status(404).json({ error: 'Вечер не найден' });
+    if (!evening) return res.status(404).json({ error: 'Вечер не найден', code: 'closed' });
     if (!isOpenEvening(evening)) {
       return res.status(409).json({ error: 'Ответы на этот вечер уже недоступны', code: 'closed' });
     }

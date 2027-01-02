@@ -23,6 +23,13 @@ _STATUS_LABELS = {
     "declined": "Не буду",
 }
 
+_RSVP_ERROR_MESSAGES = {
+    "not_found": "Профиль клуба не найден. Откройте личный чат с ботом, нажмите /start и завершите регистрацию, затем повторите ответ.",
+    "attendance_locked": "Явка на этот вечер уже отмечена. Если ответ нужно исправить, напишите организатору.",
+    "closed": "Этот вечер уже закрыт",
+    "first_application_required": "Сначала подай заявку на первый вечер в приложении. Если заявка уже подана — дождись решения организатора.",
+}
+
 
 def _parse_starts_at(value: str) -> datetime | None:
     try:
@@ -177,12 +184,12 @@ async def choose_late_start(callback: CallbackQuery, bot: Bot):
     slots = (slots_result.get("data") or {}).get("slots") or []
     selected = next((item for item in slots if str(item.get("slot_number")) == slot_id), None)
     if not slots_result.get("success") or not selected:
-        await callback.answer("Игра недоступна. Открой вечер и выбери ещё раз.", show_alert=True)
+        await callback.answer(_RSVP_ERROR_MESSAGES.get(slots_result.get("error"), "Игра недоступна. Открой вечер и выбери ещё раз."), show_alert=True)
         return
     slot_id = str(selected["id"])
     result = await submit_evening_response(evening_id, callback.from_user.id, "late", starting_slot_id=slot_id)
     if not result.get("success"):
-        await callback.answer("Не удалось сохранить время прибытия. Обнови вечер и попробуй снова.", show_alert=True)
+        await callback.answer(_RSVP_ERROR_MESSAGES.get(result.get("error"), "Не удалось сохранить время прибытия. Обнови вечер и попробуй снова."), show_alert=True)
         return
     await callback.answer("✅ Записали с выбранной игры и на все следующие", show_alert=True)
     if callback.message and callback.message.chat.type == ChatType.PRIVATE:
@@ -216,7 +223,7 @@ async def handle_crm_evening_response(callback: CallbackQuery, bot: Bot):
         slots_result = await get_evening_slots(evening_id)
         slots = (slots_result.get("data") or {}).get("slots") or []
         if not slots_result.get("success") or not slots:
-            await callback.answer("Не удалось получить список игр. Попробуй позже.", show_alert=True)
+            await callback.answer(_RSVP_ERROR_MESSAGES.get(slots_result.get("error"), "Не удалось получить список игр. Попробуй позже."), show_alert=True)
             return
         rows = []
         for slot in slots:
@@ -272,12 +279,8 @@ async def handle_crm_evening_response(callback: CallbackQuery, bot: Bot):
         return
 
     error = result.get("error")
-    if error == "not_found":
-        message = "Профиль клуба не найден. Откройте личный чат с ботом, нажмите /start и завершите регистрацию, затем повторите ответ."
-    elif error == "attendance_locked":
-        message = "Явка на этот вечер уже отмечена. Если ответ нужно исправить, напишите организатору."
-    elif error == "closed":
-        message = "Этот вечер уже закрыт"
+    if error in _RSVP_ERROR_MESSAGES:
+        message = _RSVP_ERROR_MESSAGES[error]
     elif error == "invalid":
         message = "Ответ не принят"
     else:

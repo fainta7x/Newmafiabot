@@ -65,6 +65,7 @@ export default function PlayerHomeDashboard({
   onOpenMyGames,
   onOpenGame,
   onOpenRating,
+  onOpenEloHistory,
   onOpenWallet,
   onOpenLearning,
   onOpenDailyWord,
@@ -77,6 +78,8 @@ export default function PlayerHomeDashboard({
   /** Opens the specific game instead of sending «Последняя игра» to the archive. */
   onOpenGame?: (gameKey: string) => void;
   onOpenRating: () => void;
+  /** Existing personal Elo history, distinct from the club rating. */
+  onOpenEloHistory?: () => void;
   /** «Кошелёк → Оплата»: pay a debt for past evenings. */
   onOpenWallet?: () => void;
   /** «Прогресс → Обучение». */
@@ -278,6 +281,40 @@ export default function PlayerHomeDashboard({
 
         </div>
         <div className="player-home-secondary space-y-3">
+        <section data-testid="player-home-my-game" className="rounded-[28px] border border-white/10 bg-white/[.035] p-4">
+          <div className="text-[12px] font-semibold uppercase tracking-[0.14em] text-white/50">Моя игра</div>
+          {stats.completedGames === 0 ? (
+            <p className="mt-2 text-sm leading-5 text-white/60">После первой сыгранной игры здесь появятся Elo, место в рейтинге и процент побед.</p>
+          ) : <div className="mt-3 grid grid-cols-4 gap-1.5">
+            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{data.player.elo}</div><div className="mt-1 text-[12px] text-white/50">Elo</div></div>
+            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{selfRating ? `#${selfRating.place}` : '—'}</div><div className="mt-1 text-[12px] text-white/50">Место</div></div>
+            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{stats.completedGames}</div><div className="mt-1 text-[12px] text-white/50">Игры</div></div>
+            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{stats.winRate}%</div><div className="mt-1 text-[12px] text-white/50">Винрейт</div></div>
+          </div>}
+          {(currentStreak || recentResult) ? (
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 rounded-2xl bg-black/15 px-3 py-2 text-[12px] text-white/55">
+              {currentStreak ? <span>Серия: <b className="font-semibold text-white/75">{currentStreak}</b></span> : null}
+              {recentResult ? <span>Последняя: <b className="font-semibold text-white/75">{recentResult}</b></span> : null}
+            </div>
+          ) : null}
+          {onOpenEloHistory && <button type="button" onClick={onOpenEloHistory} className="ds-focus-ring mt-3 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-amber-200/20 bg-amber-200/[.05] px-3 text-left text-sm font-semibold text-amber-100/85"><span>История Elo</span><span aria-hidden="true">›</span></button>}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" onClick={onOpenRating} className="min-h-11 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-white/75">Рейтинг</button>
+            <button type="button" onClick={onOpenMyGames || onOpenGames} className="min-h-11 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-white/75">Мои игры</button>
+          </div>
+        {latestGame && (
+          <button type="button" onClick={() => onOpenGame ? onOpenGame(latestGame.id) : onOpenGames()} className="min-h-11 w-full mt-3 border-t border-white/10 pt-3 text-left">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-white/45">Последняя игра</div>
+                <div className="mt-1 line-clamp-2 text-sm font-semibold">{latestGame.title || 'Игра'}</div>
+                <div className="mt-1 text-xs text-white/50">{[formatGameDate(latestGame.date), roleLabel(latestGame.role), latestGame.won === true ? 'Победа' : latestGame.won === false ? 'Поражение' : null].filter(Boolean).join(' · ')}</div>
+              </div>
+              <span className="text-xl text-white/35">›</span>
+            </div>
+          </button>
+        )}
+        </section>
         <WhatsNewCard />
         {news.length ? (
           <section data-testid="player-home-news" className="rounded-[28px] border border-white/10 bg-white/[0.045] p-4">
@@ -304,39 +341,7 @@ export default function PlayerHomeDashboard({
           </a>
         )}
 
-        <section className="rounded-[28px] border border-white/10 bg-white/[.035] p-4">
-          <div className="text-[12px] font-semibold uppercase tracking-[0.14em] text-white/50">Моя игра</div>
-          {stats.completedGames === 0 ? (
-            <p className="mt-2 text-sm leading-5 text-white/60">После первой сыгранной игры здесь появятся Elo, место в рейтинге и процент побед.</p>
-          ) : <div className="mt-3 grid grid-cols-4 gap-1.5">
-            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{data.player.elo}</div><div className="mt-1 text-[12px] text-white/50">Elo</div></div>
-            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{selfRating ? `#${selfRating.place}` : '—'}</div><div className="mt-1 text-[12px] text-white/50">Место</div></div>
-            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{stats.completedGames}</div><div className="mt-1 text-[12px] text-white/50">Игры</div></div>
-            <div className="min-w-0 py-1"><div className="text-lg font-semibold tabular-nums">{stats.winRate}%</div><div className="mt-1 text-[12px] text-white/50">Винрейт</div></div>
-          </div>}
-          {(currentStreak || recentResult) ? (
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 rounded-2xl bg-black/15 px-3 py-2 text-[12px] text-white/55">
-              {currentStreak ? <span>Серия: <b className="font-semibold text-white/75">{currentStreak}</b></span> : null}
-              {recentResult ? <span>Последняя: <b className="font-semibold text-white/75">{recentResult}</b></span> : null}
-            </div>
-          ) : null}
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button type="button" onClick={onOpenRating} className="min-h-11 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-white/75">Рейтинг</button>
-            <button type="button" onClick={onOpenMyGames || onOpenGames} className="min-h-11 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-white/75">Мои игры</button>
-          </div>
-        {latestGame && (
-          <button type="button" onClick={() => onOpenGame ? onOpenGame(latestGame.id) : onOpenGames()} className="min-h-11 w-full mt-3 border-t border-white/10 pt-3 text-left">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-white/45">Последняя игра</div>
-                <div className="mt-1 line-clamp-2 text-sm font-semibold">{latestGame.title || 'Игра'}</div>
-                <div className="mt-1 text-xs text-white/50">{[formatGameDate(latestGame.date), roleLabel(latestGame.role), latestGame.won === true ? 'Победа' : latestGame.won === false ? 'Поражение' : null].filter(Boolean).join(' · ')}</div>
-              </div>
-              <span className="text-xl text-white/35">›</span>
-            </div>
-          </button>
-        )}
-        </section>
+
         </div>
       </div>
     </main>

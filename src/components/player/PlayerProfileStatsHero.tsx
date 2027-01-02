@@ -11,9 +11,10 @@ type Props = {
   eloPlace?: number | null;
   scopeLabel?: string;
   seasonLabel?: string;
+  onOpenEloHistory?: () => void;
 };
 
-export default function PlayerProfileStatsHero({ games, wins, winRate, elo, eloPlace, seasonPlace, scopeLabel, seasonLabel }: Props) {
+export default function PlayerProfileStatsHero({ games, wins, winRate, elo, eloPlace, seasonPlace, scopeLabel, seasonLabel, onOpenEloHistory }: Props) {
   const played = Number(games);
   const won = Number(wins);
   const hasPlayed = Number.isFinite(played) && played > 0;
@@ -39,5 +40,6 @@ export default function PlayerProfileStatsHero({ games, wins, winRate, elo, eloP
       <div><dt className="text-xs text-white/55">Текущий Elo · всё время</dt><dd className="mt-1 text-xl font-semibold tabular-nums">{elo}</dd>{eloPlace!=null&&eloPlace>0&&<><dt className="mt-2 text-xs text-white/55">Место в клубе по Elo</dt><dd className="text-base font-semibold tabular-nums" data-testid="profile-elo-place">#{eloPlace}</dd></>}</div>
       <div><dt className="text-xs text-white/55">Место в сезоне по победам</dt><dd data-testid="profile-season-place" className="mt-1 text-xl font-semibold tabular-nums">{seasonPlace && seasonPlace > 0 ? `#${seasonPlace}` : '—'}</dd><p className="mt-1 text-xs leading-5 text-white/55">{seasonLabel || 'Текущий сезон'}</p></div>
     </dl>
+    {onOpenEloHistory && <button type="button" onClick={onOpenEloHistory} className="ds-focus-ring mt-3 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-amber-200/20 bg-amber-200/[.05] px-3 text-left text-sm font-semibold text-amber-100/85"><span>История Elo</span><span aria-hidden="true">›</span></button>}
   </section>;
 }

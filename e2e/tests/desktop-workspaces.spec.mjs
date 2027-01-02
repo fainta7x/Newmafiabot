@@ -331,3 +331,38 @@ for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
     await page.screenshot({path:info.outputPath(`vote-details-return-${width}.png`),animations:'disabled'});
   });
 }
+
+// The two shortcuts lead to the same existing personal history, then to the
+// existing protocol and back to the exact selected event (synthetic only).
+for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
+  test(`Elo shortcuts and protocol return at ${width}x${height}`, async ({page},info) => {
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/player-cabinet.html?root=1&eloShortcutFixture=1&route='+encodeURIComponent('/player'));
+    const home=page.getByTestId('player-home-my-game');
+    const history=home.getByRole('button',{name:'История Elo',exact:true});
+    await expect(history).toBeVisible();
+    expect((await history.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await history.focus(); await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/player\/profile\/elo$/);
+    await expect(page.getByRole('heading',{name:'История Elo',exact:true})).toBeVisible();
+    const event=page.getByRole('button',{name:/Игровой вечер — 4 декабря · №51/});
+    await expect(event).toHaveAttribute('aria-expanded','false');
+    await event.focus(); await page.keyboard.press('Enter');
+    await expect(event).toHaveAttribute('aria-expanded','true');
+    await expect(page.getByText('10 + 2 = 12')).toBeVisible();
+    const protocol=page.getByRole('button',{name:/Открыть протокол/});
+    await protocol.click(); await expect(page.getByTestId('game-score-sheet')).toBeVisible();
+    await expect(page.getByTestId('game-hero')).toContainText('№51');
+    await page.getByRole('button',{name:'← Назад',exact:true}).click();
+    await expect(event).toHaveAttribute('aria-expanded','true');
+    await expect(page.getByText('10 + 2 = 12')).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await event.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    await page.screenshot({path:info.outputPath(`elo-history-return-${width}.png`),animations:'disabled'});
+    await page.getByRole('button',{name:'Обзор',exact:true}).click();
+    const profileEntry=page.getByTestId('profile-key-stats').getByRole('button',{name:'История Elo',exact:true});
+    await expect(profileEntry).toBeVisible(); await profileEntry.click();
+    await expect(page).toHaveURL(/\/player\/profile\/elo$/);
+    await expect(event).toHaveAttribute('aria-expanded','true');
+  });
+}

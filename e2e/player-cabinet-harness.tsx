@@ -23,7 +23,8 @@ const data: PlayerMeResponse = {
 };
 const progressUxFixture = new URLSearchParams(location.search).has('progressUxFixture');
 const voteEvidenceFixture = new URLSearchParams(location.search).has('voteEvidenceFixture');
-if(progressUxFixture || voteEvidenceFixture) data.player.nickname='Тестовый игрок';
+const eloShortcutFixture = new URLSearchParams(location.search).has('eloShortcutFixture');
+if(progressUxFixture || voteEvidenceFixture || eloShortcutFixture) data.player.nickname='Тестовый игрок';
 const voteShare = {count:1,total:2,percent:50};
 const emptyShare = {count:0,total:0,percent:null};
 const voteActions = emptyActionMetrics();
@@ -134,9 +135,14 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
  if(lfgPreview&&url.pathname==='/api/player/lfg/companies/test-company/invite'){lfgSnapshot={...lfgSnapshot,companies:[{...lfgSnapshot.companies[0],invites:[{player_id:'test-company-friend',nickname:'Учебный игрок',state:'pending'}]}]};return json(lfgSnapshot);}
 
  if(historyMatchFixture && url.pathname==='/api/player/stories') return json({viewer_id:data.player.id,evenings:[],recent_games:syntheticMatches,latest_evening:null});
- if((historyMatchFixture || voteEvidenceFixture) && url.pathname.startsWith('/api/player/games/')){
+ if((historyMatchFixture || voteEvidenceFixture || eloShortcutFixture) && url.pathname.startsWith('/api/player/games/')){
    const game=syntheticMatches.find(row=>row.game_key===decodeURIComponent(url.pathname.slice('/api/player/games/'.length)));
    if(game) return json({game:{id:game.game_key,source:game.source,title:game.title,date:game.played_at,game_number:game.game_number,format:'CASUAL',winner_team:game.winner_team,judge_name:'Тестовый ведущий',table_name:'Тестовый стол',elo_affected:false},protocol:{events:[],votes:[],shots:[],end_reason:'normal',replacement:null,judge_notes:null,first_killed:null,zero_round_voted:null,ppk_culprit:null},players:[]});
+ }
+ if(eloShortcutFixture && url.pathname==='/api/player/elo-journey'){
+   const event={id:'club:synthetic-match-a',source:'club',date:'2026-12-05T00:00:00Z',title:'Игровой вечер — 4 декабря',game_number:51,team:'red',won:true,elo_before:1530,elo_after:1542,elo_delta:12,expected_percent:50,team_delta:10,personal_delta:2,explanation:{headline:'Синтетический расчёт Elo',details:['Учебный пример, не реальная игровая запись'],formula:'10 + 2 = 12'}};
+   const outcome={expected_percent:50,elo_delta:10,team_delta:10,carry_modifier:1};
+   return json({player:{id:data.player.id,nickname:data.player.nickname,elo:1542,seed:1530},summary:{games:1,current:1542,computed_current:1542,peak:1542,floor:1530,net:12,last_delta:12},preview:{basis:'Тестовый пример',red:{win:outcome,loss:{...outcome,elo_delta:-10}},black:{win:outcome,loss:{...outcome,elo_delta:-10}}},events:[event]});
  }
  if(url.pathname==='/api/player/daily-word')return json(wordFixture());
  if(new URLSearchParams(location.search).has('community')){

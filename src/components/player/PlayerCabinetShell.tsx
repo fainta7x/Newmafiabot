@@ -96,15 +96,14 @@ export default function PlayerCabinetShell({ data, canOpenAdmin = false, canOpen
 
   return (
     <div data-testid="player-cabinet-shell" className="player-events-shell player-cabinet-shell min-h-[var(--tg-viewport-stable-height,100dvh)] bg-background text-foreground">
-      <PlayerQuickAccessBar player={player} tokenBalance={tokenBalance} active={section === 'wallet' ? 'wallet' : section === 'settings' ? 'settings' : null} canOpenAdmin={canOpenAdmin || canOpenEventHost} canOpenConduct={canOpenConduct} onOpenAdmin={onOpenAdmin} onOpenConduct={() => open('conduct')} onOpenWallet={() => open('wallet')} onOpenSettings={() => open('settings')} onOpenHome={() => open('home')} />
-      <PlayerSmartNotifications onNavigate={handleNotificationNavigation} />
+      <PlayerQuickAccessBar player={player} tokenBalance={tokenBalance} active={section === 'wallet' ? 'wallet' : section === 'settings' ? 'settings' : null} canOpenAdmin={canOpenAdmin || canOpenEventHost} canOpenConduct={canOpenConduct} onOpenAdmin={onOpenAdmin} onOpenConduct={() => open('conduct')} onOpenWallet={() => open('wallet')} onOpenSettings={() => open('settings')} onOpenHome={() => open('home')} notification={<PlayerSmartNotifications onNavigate={handleNotificationNavigation} />} />
       <div className="h-14" aria-hidden="true" />
       {/* Only on «Главная»: on every section it pushed the content down (owner, 2026-10-06). */}
       {section === 'home' ? <PlayerProfileReminder playerId={player.id} onOpenProfile={() => open('settings')} /> : null}
       <div data-testid="player-live-status-slot" className={`player-live-status-slot ${section === 'home' ? '' : 'player-live-status-slot--compact'}`}><PlayerLiveOnlyCenter compact={section !== 'home'} /></div>
 
       {section === 'home' ? (
-        <PlayerHomeDashboard onOpenDailyWord={() => open('dailyword')} data={currentData} onOpenEvents={(eventId) => open('events', eventId || null)} onOpenGames={() => open('games')} onOpenMyGames={() => open('games')} onOpenGame={(gameKey) => open('games', gameKey)} onOpenRating={() => open('rating')} onOpenWallet={() => open('wallet')} onOpenLearning={() => open('profile', 'tab:learning')} />
+        <PlayerHomeDashboard onOpenDailyWord={() => open('dailyword')} data={currentData} onOpenEvents={(eventId) => open('events', eventId || null)} onOpenGames={() => open('games')} onOpenMyGames={() => open('games')} onOpenGame={(gameKey) => open('games', gameKey)} onOpenRating={() => open('rating')} onOpenEloHistory={() => open('profile', 'tab:elo')} onOpenWallet={() => open('wallet')} onOpenLearning={() => open('profile', 'tab:learning')} />
       ) : isPlayerEveningSection(section) ? (
         <PlayerEveningsHub data={currentData} section={section as PlayerEveningsSection} target={target} onOpen={(next, target) => open(next, target || null)} onOpenPoker={(tableId) => open('poker', tableId || null)} />
       ) : isPlayerCommunitySection(section) ? (
@@ -120,7 +119,7 @@ export default function PlayerCabinetShell({ data, canOpenAdmin = false, canOpen
           <PlayerConductCenter data={currentData} canOpenAdmin={canOpenAdmin} onBackToCrm={canOpenAdmin && onOpenAdminAt ? () => onOpenAdminAt('/admin/more/music') : undefined} initialPane={target === 'music' ? 'music' : 'games'} onPaneChange={(pane) => open('conduct', pane === 'music' ? 'music' : null)} />
         </Suspense>
       ) : (
-        <PlayerHomeDashboard onOpenDailyWord={() => open('dailyword')} data={currentData} onOpenEvents={(eventId) => open('events', eventId || null)} onOpenGames={() => open('games')} onOpenMyGames={() => open('games')} onOpenGame={(gameKey) => open('games', gameKey)} onOpenRating={() => open('rating')} onOpenWallet={() => open('wallet')} onOpenLearning={() => open('profile', 'tab:learning')} />
+        <PlayerHomeDashboard onOpenDailyWord={() => open('dailyword')} data={currentData} onOpenEvents={(eventId) => open('events', eventId || null)} onOpenGames={() => open('games')} onOpenMyGames={() => open('games')} onOpenGame={(gameKey) => open('games', gameKey)} onOpenRating={() => open('rating')} onOpenEloHistory={() => open('profile', 'tab:elo')} onOpenWallet={() => open('wallet')} onOpenLearning={() => open('profile', 'tab:learning')} />
       )}
 
       <PlayerBottomNavigation section={section} onOpen={openBottom} />

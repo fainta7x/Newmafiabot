@@ -32,6 +32,29 @@ it('does not invent dated endpoints or a format warning for empty history',async
   expect(screen.queryByTestId('elo-chart-endpoints')).toBeNull();
   expect(screen.queryByText(/Между ними могли быть игры/)).toBeNull();
 });
+it('restores the same older rated event after opening its protocol and remounting', async()=>{
+  respond(resultsContextJourney('RATING'));
+  const open=vi.fn(); const view=render(<PlayerEloJourney viewerId="preview-player" format="RATING" onOpenGame={open}/>);
+  expect(await screen.findByRole('heading',{name:'История Elo'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Все 9'}));
+  const old=screen.getByRole('button',{name:/Октябрьский вечер · №1(?:\s|$)/});
+  fireEvent.click(old); fireEvent.click(screen.getByRole('button',{name:/Открыть протокол/}));
+  expect(open).toHaveBeenCalledWith('club:context-1'); view.unmount();
+  const returned=render(<PlayerEloJourney viewerId="preview-player" format="RATING" onOpenGame={open}/>);
+  expect((await screen.findByRole('button',{name:/Октябрьский вечер · №1(?:\s|$)/})).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByTestId('elo-history-count').textContent).toBe('Показано: 9 из 9 · сначала новые');
+  returned.unmount();
+  respond(resultsContextJourney(null)); render(<PlayerEloJourney viewerId="preview-player" format="all"/>);
+  await screen.findByTestId('elo-history-count');
+  expect(screen.queryByText('Полный расчёт')).toBeNull();
+});
+it('does not trust an event preference or journey from a different account', async()=>{
+  respond(resultsContextJourney('RATING'));
+  sessionStorage.setItem('elo-history-view:'+JSON.stringify(['another','all','RATING']),'club:context-1');
+  render(<PlayerEloJourney viewerId="another" format="RATING"/>);
+  expect(await screen.findByText('Не удалось загрузить историю Elo')).toBeTruthy();
+  expect(screen.queryByTestId('elo-chart-endpoints')).toBeNull();
+});
 const archive=(unranked=false,absent=false)=>{
   const season=resultsContextSeason('past','Лето 2026',unranked);
   return {viewer_id:'preview-player',season:{...season,key:'current'},season_history:[{...season,viewer:absent?null:season.viewer}],hall_of_fame:[]};

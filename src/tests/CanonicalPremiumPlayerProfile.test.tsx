@@ -147,6 +147,19 @@ describe('CanonicalPremiumPlayerProfile', () => {
     expect(screen.queryByText('История Elo')).toBeNull();
   });
 
+  it('opens the existing own Elo tab directly from the overview, not another player profile', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => String(input).includes('/summary') ? response(summary(String(input).includes('/other/')?'other':'self', 'Игрок')) : response({})));
+    const onTabChange=vi.fn();
+    const view=render(<CanonicalPremiumPlayerProfile playerId="self" selfPlayerId="self" mode="self" onTabChange={onTabChange} />);
+    fireEvent.click(await screen.findByRole('button',{name:'История Elo'}));
+    expect(onTabChange).toHaveBeenCalledWith('elo');
+    expect(await screen.findByTestId('elo-journey-stub')).toBeDefined();
+    view.unmount();
+    render(<CanonicalPremiumPlayerProfile playerId="other" selfPlayerId="self" mode="public" />);
+    await screen.findByText('Игрок');
+    expect(screen.queryByRole('button',{name:'История Elo'})).toBeNull();
+  });
+
   it('shares the selected season and evening format with the own Elo journey', async () => {
     const filters = {
       period: 'all', format: 'all', period_label: 'Всё время', format_label: 'Все форматы',

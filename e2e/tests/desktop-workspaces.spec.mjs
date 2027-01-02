@@ -366,3 +366,29 @@ for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
     await expect(event).toHaveAttribute('aria-expanded','true');
   });
 }
+
+// A personal recent-ten window cannot be reused as a common club comparison.
+for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
+  test(`direct profile comparison at ${width}x${height}`, async ({page},info) => {
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/player-cabinet.html?root=1&comparisonShortcutFixture=1&route='+encodeURIComponent('/player/profile/overview'));
+    await page.getByLabel('Период статистики').selectOption('recent10');
+    await expect(page.getByTestId('profile-stats-scope-note')).toContainText('Последние 10 игр');
+    const entry=page.getByTestId('profile-comparison-shortcut').getByRole('button',{name:'Сравнить с другими игроками ›'});
+    await entry.click();
+    await expect(page.getByText('Последние 10 игр у каждого свои. Для сравнения выберите общий период.')).toBeVisible();
+    await expect(page).toHaveURL(/\/player\/profile\/overview$/);
+    await page.getByTestId('profile-comparison-shortcut').getByRole('button',{name:'Тестовый сезон',exact:true}).click();
+    await expect(page).toHaveURL(/\/player\/club\/metrics$/);
+    await expect(page.getByLabel('Категория показателей')).toHaveValue('accuracy');
+    await expect(page.getByLabel('Первый игрок')).toHaveValue('preview-player');
+    await expect(page.getByLabel('Второй игрок')).toHaveValue('');
+    await expect(page.getByTestId('metric-ratings-scope')).toContainText('Тестовый сезон');
+    await page.getByLabel('Второй игрок').selectOption('p2');
+    await page.getByRole('button',{name:'Показать сравнение',exact:true}).click();
+    await expect(page.getByTestId('compare-votes_accuracy')).toContainText('−25 п.п.');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.getByTestId('metric-comparison').scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath(`profile-comparison-${width}.png`),animations:'disabled'});
+  });
+}

@@ -1,4 +1,5 @@
 import { readCommunityView } from '../../lib/communityViewMemory.ts';
+import {rememberPlayerComparison,type PlayerComparisonScope} from '../../lib/playerComparisonIntent.ts';
 import { confirmPageLeave } from '../../lib/pageLeave.ts';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { PlayerMeResponse } from '../../types/player.ts';
@@ -72,8 +73,9 @@ export default function PlayerCabinetShell({ data, canOpenAdmin = false, canOpen
     return () => { document.body.style.overflow = previous; };
   }, [profilePlayerId]);
 
-  const open = (requested: PlayerCabinetSection, target: string | null = null) => {
+  const open = (requested: PlayerCabinetSection, target: string | null = null, comparisonScope?:PlayerComparisonScope) => {
     if (!confirmPageLeave()) return;
+    if(comparisonScope)rememberPlayerComparison(player.id,comparisonScope);
     const next = normalizePlayerCabinetSection(requested);
     // Personal Elo history is the «Elo» tab of the profile (old links and notifications say «elo»).
     // A notification may carry the game key as its target; the Elo journey itself is always the profile tab.
@@ -111,7 +113,7 @@ export default function PlayerCabinetShell({ data, canOpenAdmin = false, canOpen
       ) : section === 'wallet' ? (
         <PlayerWalletHub data={currentData} target={target} onOpen={(view) => open('wallet', view)} tokenBalance={tokenBalance} onBalanceChange={setTokenBalance} />
       ) : section === 'profile' ? (
-        <PlayerProfileHub data={currentData} initialTab={profileTabFromTarget(target)} onTabChange={tab=>open('profile',`tab:${tab}`)} />
+        <PlayerProfileHub data={currentData} initialTab={profileTabFromTarget(target)} onTabChange={tab=>open('profile',`tab:${tab}`)} onCompare={scope=>open('club','metrics',scope)} />
       ) : section === 'settings' ? (
         <PlayerSettingsHub data={currentData} onPlayerChange={setPlayer} />
       ) : section === 'conduct' ? (

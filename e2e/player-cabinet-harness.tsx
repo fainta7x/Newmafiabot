@@ -24,7 +24,8 @@ const data: PlayerMeResponse = {
 const progressUxFixture = new URLSearchParams(location.search).has('progressUxFixture');
 const voteEvidenceFixture = new URLSearchParams(location.search).has('voteEvidenceFixture');
 const eloShortcutFixture = new URLSearchParams(location.search).has('eloShortcutFixture');
-if(progressUxFixture || voteEvidenceFixture || eloShortcutFixture) data.player.nickname='Тестовый игрок';
+const comparisonShortcutFixture = new URLSearchParams(location.search).has('comparisonShortcutFixture');
+if(progressUxFixture || voteEvidenceFixture || eloShortcutFixture || comparisonShortcutFixture) data.player.nickname='Тестовый игрок';
 const voteShare = {count:1,total:2,percent:50};
 const emptyShare = {count:0,total:0,percent:null};
 const voteActions = emptyActionMetrics();
@@ -171,7 +172,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
  }
  if(voteEvidenceFixture && url.pathname==='/api/player/profiles/preview-player/vote-evidence')return json({share:voteShare,unknown:1,votes:voteRows,filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all'}});
  if (url.pathname.endsWith('/summary') && url.pathname.startsWith('/api/player/profiles/')) {
-  if(progressUxFixture || voteEvidenceFixture) return json({...profileSummary,...(voteEvidenceFixture?{viewer:{is_self:true,is_organizer:false},game_stats:voteStats}:{}),filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all',period_label:url.searchParams.get('period')==='recent10'?'Последние 10 игр':'Вся карьера',format_label:'Все форматы',seasons:[{key:'test-season',label:'Тестовый сезон',games:9}],formats:[{key:'CASUAL',label:'Клубный',games:24},{key:'RATING',label:'Рейтинговый',games:4}]}});
+  if(progressUxFixture || voteEvidenceFixture || comparisonShortcutFixture) return json({...profileSummary,...(voteEvidenceFixture?{viewer:{is_self:true,is_organizer:false},game_stats:voteStats}:{}),filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all',period_label:url.searchParams.get('period')==='recent10'?'Последние 10 игр':'Вся карьера',format_label:'Все форматы',seasons:[{key:'test-season',label:'Тестовый сезон',games:9}],formats:[{key:'CASUAL',label:'Клубный',games:24},{key:'RATING',label:'Рейтинговый',games:4}]}});
   return json(profileSummary);
  }
  if(progressUxFixture&&url.pathname.startsWith('/api/player/profiles/')&&url.pathname.endsWith('/games'))return json({games:profileSummary.recent_games,total:4});
@@ -187,7 +188,13 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
  switch (url.pathname) {
   case '/api/auth/me': return json({ role: 'ORGANIZER', isOrganizer: true, linked: true });
   case '/api/player/me': return json(data);
-  case '/api/rating/metrics/table': return json(metricTableFixture(url.searchParams));
+  case '/api/rating/metrics/table': {
+   const table=metricTableFixture(url.searchParams);
+   if(!comparisonShortcutFixture)return json(table);
+   const own=(p:any)=>p.player_id==='p1'?{...p,player_id:data.player.id,nickname:data.player.nickname,is_me:true}:p;
+   const period=url.searchParams.get('period')||'all',format=url.searchParams.get('format')||'all';
+   return json({...table,players:table.players.map(own),rows:table.rows.map(own),filters:{...table.filters,period,format,seasons:[{key:'test-season',label:'Тестовый сезон'}]},source:`${period==='all'?'Всё время':'Тестовый сезон'} · ${format==='RATING'?'Рейтинговый':'Все форматы'}`});
+  }
   case '/api/rating/metrics': {
    const key=url.searchParams.get('metric')||'wins';
    const metrics=[{key:'wins',label:'Победы',group:'Победы'},{key:'win_rate',label:'Винрейт',group:'Победы'},{key:'elo_gain',label:'Прирост Elo',group:'Elo'},{key:'fed_avg_place',label:'Среднее место на турнирах федерации',group:'Федерация'}];

@@ -9,6 +9,8 @@ import PremiumProfileConnections from './PremiumProfileConnections.tsx';
 import PremiumProfileShowcase from './PremiumProfileShowcase.tsx';
 import PlayerProfileCareerSections from './PlayerProfileCareerSections.tsx';
 import PlayerProfileStatsHero from './PlayerProfileStatsHero.tsx';
+import PlayerCompareShortcut from './PlayerCompareShortcut.tsx';
+import type {PlayerComparisonScope} from '../../lib/playerComparisonIntent.ts';
 import { RoleMark } from './PlayerGameGraphics.tsx';
 import PlayerGoMafiaLink from './PlayerGoMafiaLink.tsx';
 import PlayerInsightsPanel from './PlayerInsightsPanel.tsx';
@@ -63,7 +65,7 @@ const gameLinkProps = (id:any) => {
   return {href:`/player/games/${encodeURIComponent(key)}`,onClick:(event:React.MouseEvent)=>{event.preventDefault();openPlayerGame(key);}};
 };
 
-export default function CanonicalPremiumPlayerProfile({playerId,mode='public',selfPlayerId,onClose,ownerSettings,learning,initialTab,onTabChange}:{playerId:string;mode?:'self'|'public';selfPlayerId:string;onClose?:()=>void;ownerSettings?:ReactNode;/** «Обучение» tab of the own «Прогресс». */learning?:ReactNode;initialTab?:string|null;onTabChange?:(tab:string)=>void}) {
+export default function CanonicalPremiumPlayerProfile({playerId,mode='public',selfPlayerId,onClose,ownerSettings,learning,initialTab,onTabChange,onCompare}:{playerId:string;mode?:'self'|'public';selfPlayerId:string;onClose?:()=>void;ownerSettings?:ReactNode;/** «Обучение» tab of the own «Прогресс». */learning?:ReactNode;initialTab?:string|null;onTabChange?:(tab:string)=>void;onCompare?:(scope:PlayerComparisonScope)=>void}) {
   const remembered=useMemo(()=>readProfileView(selfPlayerId,playerId),[selfPlayerId,playerId]);
   const [summaryRetry,setSummaryRetry]=useState(0);
   const [contentRetry,setContentRetry]=useState(0);
@@ -354,6 +356,7 @@ export default function CanonicalPremiumPlayerProfile({playerId,mode='public',se
           {scopeSelector}
           <PlayerProfileStatsHero games={stats.games??stats.completed_games??null} wins={stats.wins??null} winRate={stats.win_rate??null} elo={p.elo!=null?eloText(p.elo):stats.elo!=null?eloText(stats.elo):'—'} eloPlace={canReadClubPlace&&clubPlace?.playerId===playerId?clubPlace.place:null} seasonPlace={summary?.season?.place??null} seasonLabel={summary?.season?.label} scopeLabel={summary?.filters?`${summary.filters.period_label} · ${summary.filters.format_label}`:undefined} onOpenEloHistory={isSelf&&summary&&String(p.id??'')===playerId?()=>switchTab('elo'):undefined} />
           {summary?.filters?<p data-testid="profile-stats-scope-note" className="mt-3 text-xs leading-5 text-white/55">Выборка: {summary.filters.period_label} · {summary.filters.format_label}. Текущее положение считается отдельно от выбранного среза.</p>:null}
+          {isSelf&&onCompare&&summary?.stats&&summary.filters&&String(p.id??'')===playerId&&!summaryLoading&&!scopeLoading?<PlayerCompareShortcut key={`${summary.filters.period}:${summary.filters.format}`} filters={summary.filters} onOpen={onCompare}/>:null}
 
         </section>}
         {!statsHidden&&isSelf&&<section aria-label="Личная аналитика" className="profile-overview-insights"><PlayerInsightsPanel/></section>}

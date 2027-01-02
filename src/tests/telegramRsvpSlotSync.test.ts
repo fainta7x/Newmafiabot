@@ -92,3 +92,24 @@ describe('Telegram late RSVP end-to-end API', () => {
     expect((await query()).map((row: any) => row.id)).toEqual(slots.map((slot: any) => slot.id));
   });
 });
+
+it('returns different canonical errors for an unlinked profile, old deleted evening and first application gate', async()=>{
+  const db=createDatabaseConnection(':memory:'); databases.push(db);
+  const app=await createApp(db);
+  const now=new Date().toISOString();
+  await db.run("INSERT INTO players (id,nickname,telegram_user_id,game_level,club_stage,created_at,updated_at) VALUES ('p-quick','Тестовый игрок','999991','club','CLUB_PLAYER',?,?)",[now,now]);
+  await db.run("INSERT INTO game_evenings (id,title,starts_at,timezone,format,status,capacity,default_price,created_at,updated_at) VALUES ('event-open','Тестовый вечер','2099-12-30T20:00:00+03:00','Europe/Moscow','CASUAL','published',20,100,?,?)",[now,now]);
+  process.env.BOT_API_SECRET='synthetic-rsvp-errors';
+  const send=(id:string,user:string)=>request(app).post(`/api/bot/evenings/${id}/respond`).set('X-Bot-Token','synthetic-rsvp-errors').send({telegram_user_id:user,response_status:'going'});
+  const absent=await send('event-open','999992');
+  expect(absent.status).toBe(404);
+  expect.soft(absent.body.code).toBe('player_not_found');
+  const stale=await send('event-deleted','999991');
+  expect(stale.status).toBe(404);
+  expect.soft(stale.body.code).toBe('closed');
+  await db.run("UPDATE players SET club_stage='NEW' WHERE id='p-quick'");
+  const first=await send('event-open','999991');
+  expect(first.status).toBe(403);
+  expect(first.body.code).toBe('first_application_required');
+  expect(await db.all('SELECT id FROM evening_participants WHERE player_id=\'p-quick\'')).toEqual([]);
+});

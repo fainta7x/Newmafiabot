@@ -238,14 +238,17 @@ async def submit_evening_response(evening_id: str, telegram_user_id: int, respon
 
                 if status == 200 and isinstance(data, dict) and data.get("success") is True:
                     return {"success": True, "data": data, "status": status}
+                code = data.get("code") if isinstance(data, dict) else None
                 if status == 404:
-                    return {"success": False, "error": "not_found", "status": status}
+                    # A deleted evening is a stale card, not an unlinked player.
+                    return {"success": False, "error": "closed" if code == "closed" else "not_found", "status": status}
                 if status == 409:
-                    code = data.get("code") if isinstance(data, dict) else None
                     return {"success": False, "error": "attendance_locked" if code == "attendance_locked" else "closed", "status": status}
                 if status in (400, 422):
                     return {"success": False, "error": "invalid", "status": status}
                 if status in (401, 403):
+                    if status == 403 and code == "first_application_required":
+                        return {"success": False, "error": "first_application_required", "status": status}
                     logger.error("[Backend API] Evening response authorization failed (status=%s)", status)
                     return {"success": False, "error": "authorization", "status": status}
                 if status == 503 or status >= 500:

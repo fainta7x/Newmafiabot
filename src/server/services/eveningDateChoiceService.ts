@@ -9,7 +9,7 @@ import {sendPublicTelegram} from './publicationTelegramService.ts';
 import {isEveningPublishingPaused} from './eveningPublishingPause.ts';
 import {enqueueTelegramEveningSync} from './telegramSyncOutboxService.ts';
 import {kickVkLiveEveningSync} from './vkLiveEveningSyncWorker.ts';
-import {ensurePublicationDeliverySchema} from './publicationDeliveryService.ts';
+import {ensurePublicationDeliverySchema,confirmDateChoiceDelivery} from './publicationDeliveryService.ts';
 
 // A planning vote is not a game/event or a booking. Only the chosen, real evening
 // gets canonical registrations; answering "both" never creates two evenings.
@@ -74,7 +74,7 @@ export async function publishDateChoice(db:DatabaseWrapper,id:string,fetchImpl:t
   if(locked.status!=='draft')throw fail('Сбор закрыт',409);
   const result=await sendPublicTelegram(db,{method:'sendMessage',fields:{chat_id:locked.chat_id,...(locked.topic_id?{message_thread_id:locked.topic_id}:{}),...dateChoicePost(locked),disable_web_page_preview:true}},fetchImpl,{key:`evening-date-choice:${id}`,entityId:id,kind:'evening_date_choice'});
   if(!result.ok||!result.ids?.[0])throw fail(result.error||'Проверьте публикацию в Telegram: результат не подтверждён',409);
-  await db.run("UPDATE evening_date_choices SET status='open',message_id=?,updated_at=? WHERE id=? AND status='draft'",[String(result.ids[0]),new Date().toISOString(),id]);
+  await confirmDateChoiceDelivery(db,id,locked.chat_id,locked.topic_id,String(result.ids[0]));
   return dateChoiceOverview(db,id);
 }
 export async function answerDateChoice(db:DatabaseWrapper,id:string,telegramUserId:unknown,answer:unknown,chatId:unknown,messageId:unknown,now=new Date()){

@@ -1,5 +1,5 @@
 import type { DatabaseWrapper } from '../../db/index.ts';
-import { listHeldPublications, reconcilePublication, deliverPublication, type PublicationResult } from './publicationDeliveryService.ts';
+import { listHeldPublications, reconcilePublication, deliverPublication, isDateChoiceCreation, confirmDateChoiceDelivery, type PublicationResult } from './publicationDeliveryService.ts';
 import { sendPublicTelegram } from './publicationTelegramService.ts';
 import { createVkWallPost } from './vkPublishingService.ts';
 
@@ -43,6 +43,10 @@ export async function resolvePublication(db: DatabaseWrapper,input: Parameters<t
   }
   const accepted=input.decision==='accepted'||result?.ok;
   const status=accepted?'sent':result?.certainty==='uncertain'?'uncertain':result?'retry':'pending';
+  // A replay of the frozen interactive poll must immediately enable its buttons.
+  if(result?.ok&&result.ids?.[0]&&isDateChoiceCreation(row.delivery_key,row.kind,row.entity_id)) {
+    await confirmDateChoiceDelivery(db,row.entity_id,payload.fields.chat_id,payload.fields.message_thread_id,result.ids[0]);
+  }
   // Old tables are projections. The durable attempt remains the authority for every retry.
   if(input.key.startsWith('club:')) {
     await db.run('UPDATE club_result_posts SET status=?,last_error=?,updated_at=? WHERE post_key=?', [status,result?.error||null,new Date().toISOString(),input.key.slice(5).replace(/:text$/,'')]);

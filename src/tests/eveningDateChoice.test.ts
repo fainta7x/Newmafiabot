@@ -2,6 +2,8 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {createApp} from '../app.ts';
 import {createDatabaseConnection,type DatabaseWrapper} from '../db/index.ts';
 import {createDateChoice,publishDateChoice,answerDateChoice,dateChoiceOverview,resolveDateChoice} from '../server/services/eveningDateChoiceService.ts';
+import {listHeldPublications} from '../server/services/publicationDeliveryService.ts';
+import {resolvePublication} from '../server/services/publicationRecoveryService.ts';
 import {generateOrganizerToken} from '../server/auth.ts';
 import request from 'supertest';
 const dbs:DatabaseWrapper[]=[];
@@ -50,6 +52,30 @@ describe('one preliminary club date-choice post',()=>{
   expect(await db.all("SELECT evening_id,player_id,response_status FROM evening_participants WHERE evening_id IN ('first','second') ORDER BY player_id")).toEqual([{evening_id:'second',player_id:'p2',response_status:'declined'},{evening_id:'second',player_id:'p3',response_status:'going'},{evening_id:'second',player_id:'p4',response_status:'going'}]);
   expect(await resolveDateChoice(db,c.id,'second',new Date(),fetchImpl)).toMatchObject({alreadyResolved:true});
   await expect(resolveDateChoice(db,c.id,'first')).rejects.toMatchObject({statusCode:409});await expect(answer(db,c.id,1,3)).rejects.toMatchObject({code:'closed'});
+ });
+ it('recovers the original post after an ambiguous acknowledgement without a duplicate or lost answers',async()=>{
+  const {db,first,second,fetchImpl}=await fixture();const c=await createDateChoice(db,first,second);
+  const ambiguous=vi.fn<typeof fetch>(async()=>{throw new TypeError('fetch failed');});
+  await expect(publishDateChoice(db,c.id,ambiguous)).rejects.toMatchObject({statusCode:409});
+  const [held]=await listHeldPublications(db);expect(held.delivery_key).toBe(`evening-date-choice:${c.id}`);
+  await expect(publishDateChoice(db,c.id,ambiguous)).rejects.toMatchObject({statusCode:409});expect(ambiguous).toHaveBeenCalledTimes(1);
+  const info={key:held.delivery_key,attemptId:held.attempt_id,decision:'accepted',actor:'organizer'};
+  await expect(resolvePublication(db,info,fetchImpl)).rejects.toMatchObject({statusCode:400});
+  await expect(resolvePublication(db,{...info,evidence:'https://t.me/c/600/123'},fetchImpl)).rejects.toMatchObject({statusCode:400});
+  await expect(resolvePublication(db,{...info,evidence:'https://t.me/c/500/88/123'},fetchImpl)).rejects.toMatchObject({statusCode:400});
+  await resolvePublication(db,{...info,evidence:'https://t.me/c/500/77/123'},fetchImpl);
+  expect(await dateChoiceOverview(db,c.id)).toMatchObject({status:'open',message_id:'123'});
+  await answer(db,c.id,1,3);expect((await dateChoiceOverview(db,c.id)).counts.both).toBe(1);
+  await publishDateChoice(db,c.id,fetchImpl);expect(fetchImpl).not.toHaveBeenCalled();expect(ambiguous).toHaveBeenCalledTimes(1);
+ });
+ it('opens the same poll after the organizer verifies absence and replays its saved delivery',async()=>{
+  const {db,first,second,fetchImpl}=await fixture();const c=await createDateChoice(db,first,second);
+  const ambiguous=vi.fn<typeof fetch>(async()=>new Response('{}',{status:503}));
+  await expect(publishDateChoice(db,c.id,ambiguous)).rejects.toMatchObject({statusCode:409});
+  const [held]=await listHeldPublications(db);
+  await resolvePublication(db,{key:held.delivery_key,attemptId:held.attempt_id,decision:'absent',actor:'organizer',confirmed:true},fetchImpl);
+  expect(await dateChoiceOverview(db,c.id)).toMatchObject({status:'open',message_id:'123'});
+  await answer(db,c.id,1,1);await publishDateChoice(db,c.id,fetchImpl);expect(fetchImpl).toHaveBeenCalledTimes(1);
  });
  it('requires owner and bot authentication and never accepts a player-supplied profile id',async()=>{
   const {db,app,first,second,fetchImpl}=await fixture();

@@ -140,7 +140,7 @@ globalThis.fetch = async (input: RequestInfo | URL,init?:RequestInit) => {
   if (scenario==='date-choice' && url.pathname.startsWith('/api/evening-date-choices')) {
     if (url.pathname==='/api/evening-date-choices' && init?.method==='POST') {
       const body=JSON.parse(String(init.body));
-      dateChoiceFixture={id:'synthetic-date-choice',...body,status:'draft',votes:[],counts:{first:0,second:0,both:0},post:{text:'Тестовый сбор на две даты',reply_markup:{inline_keyboard:[[{text:'Первая дата'},{text:'Вторая дата'}],[{text:'Могу в оба дня'}]]}}};
+      dateChoiceFixture={id:'synthetic-date-choice',...body,status:'draft',votes:[],counts:{first:0,second:0,both:0},post:{text:'Тестовый сбор на две даты',reply_markup:{inline_keyboard:[[{text:new Date(`${body.first_date}T12:00:00Z`).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'})},{text:new Date(`${body.second_date}T12:00:00Z`).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'})}],[{text:'Могу в оба дня'}]]}}};
       return jsonResponse(dateChoiceFixture);
     }
     if (url.pathname==='/api/evening-date-choices') return jsonResponse(dateChoiceFixture?[dateChoiceFixture]:[]);

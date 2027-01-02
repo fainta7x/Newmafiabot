@@ -190,8 +190,9 @@ for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
     expect(await page.evaluate(()=>document.body.dataset.dateChoicePublished)).toBeUndefined();
     await expectNoHorizontalOverflow(page,'date choice draft');
     await attachViewport(page,info,`date-choice-draft-${width}.png`);
-    await page.getByRole('button',{name:'Опубликовать один пост в Telegram'}).click();
+    await page.getByRole('button',{name:'Опубликовать в Telegram'}).click();
     await expect(page.getByText('Синтетический игрок · оба дня')).toHaveCount(2);
+    await expect(page.getByText('Тестовый сбор на две даты')).toHaveCount(0);
     await page.getByLabel('Выбранный вечер').selectOption('later');
     await expectNoHorizontalOverflow(page,'date choice tally');
     await attachViewport(page,info,`date-choice-tally-${width}.png`);

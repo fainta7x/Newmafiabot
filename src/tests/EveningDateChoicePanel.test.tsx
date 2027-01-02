@@ -24,8 +24,8 @@ describe('date choice organizer panel',()=>{
   fireEvent.change(screen.getByLabelText('Первая дата'),{target:{value:first_date}});fireEvent.change(screen.getByLabelText('Вторая дата'),{target:{value:second_date}});
   fireEvent.click(screen.getByText('Подготовить пост'));await screen.findByText('Синтетический пост');
   expect(f.mock.calls.some(([url])=>url.endsWith('/publish'))).toBe(false);expect(screen.getByText('Могу в оба дня')).toBeTruthy();
-  fireEvent.click(screen.getByText('Опубликовать один пост в Telegram'));await screen.findByText('Оба дня: 1. Один игрок учитывается один раз на каждую подходящую дату.');
-  expect(screen.getAllByText('Тестовый игрок · оба дня')).toHaveLength(2);
+  fireEvent.click(screen.getByText('Опубликовать в Telegram'));await screen.findByText('Могут в оба дня: 1.');
+  expect(screen.getAllByText('Тестовый игрок · оба дня')).toHaveLength(2);expect(screen.queryByText('Синтетический пост')).toBeNull();
   fireEvent.change(screen.getByLabelText('Выбранный вечер'),{target:{value:'evening2'}});fireEvent.click(screen.getByText('Подтвердить и записать игроков'));
   await screen.findByText(/Добавлено игроков: 1/);expect(f.mock.calls.find(([url])=>url.endsWith('/resolve'))?.[1]?.body).toBe(JSON.stringify({evening_id:'evening2'}));
   fireEvent.click(screen.getByText('Открыть выбранный вечер'));expect(onOpen).toHaveBeenCalledWith('evening2');

@@ -116,7 +116,21 @@ export interface PlayerActionMetrics {
 }
 export const emptyActionMetrics = (): PlayerActionMetrics => ({ votes: { red: emptyTargets(), black: emptyTargets() },
   criticalVotes: { red: emptyTargets(), black: emptyTargets() }, checks: { sheriff: emptyTargets(), don: emptyTargets() }, excludedVotingDays: 0, unknownCriticalDays: 0 });
-export function playerActionMetrics(games: StatGame[], playerId: string, memo?: ActionFactsMemo): PlayerActionMetrics {
+/** Individual ballots used by the same aggregate, optionally collected for the authorized profile owner. */
+export interface RedVoteEvidence {
+  gameId: string;
+  date: string;
+  source: StatGame['source'];
+  ownRole: StatRole;
+  round: number;
+  number: number | null;
+  seq: number | null;
+  targetSeat: number;
+  targetRole: StatRole | null;
+  critical: boolean | null;
+}
+
+export function playerActionMetrics(games: StatGame[], playerId: string, memo?: ActionFactsMemo, redVoteEvidence?: RedVoteEvidence[]): PlayerActionMetrics {
   const metrics = emptyActionMetrics();
   const seen = new Set<string>();
   for (const game of games) {
@@ -130,8 +144,14 @@ export function playerActionMetrics(games: StatGame[], playerId: string, memo?: 
     for (const voting of facts.votings) {
       const target = voting.votes.get(mine.seat);
       if (!target) continue;
-      countTarget(metrics.votes[team], facts.roleOf(target));
-      if (voting.critical === true) countTarget(metrics.criticalVotes[team], facts.roleOf(target));
+      const targetRole = facts.roleOf(target) ?? null;
+      countTarget(metrics.votes[team], targetRole);
+      if (team === 'red' && redVoteEvidence) redVoteEvidence.push({
+        gameId: game.id, date: game.date, source: game.source, ownRole: mine.role,
+        round: voting.round, number: voting.number ?? null, seq: voting.seq ?? null,
+        targetSeat: target, targetRole, critical: voting.critical,
+      });
+      if (voting.critical === true) countTarget(metrics.criticalVotes[team], targetRole);
       if (voting.critical === null) metrics.unknownCriticalDays += 1;
     }
     for (const check of facts.checks) if (check.kind === mine.role) countTarget(metrics.checks[check.kind], facts.roleOf(check.target));

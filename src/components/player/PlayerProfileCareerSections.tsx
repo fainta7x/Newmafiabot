@@ -1,4 +1,5 @@
 import PlayerGameNumbers from './PlayerGameNumbers.tsx';
+import type { VoteEvidenceScope } from './PlayerVoteEvidence.tsx';
 import PlayerNightShots, { type NightShots } from './PlayerNightShots.tsx';
 import PlayerCircleExits, { type CircleExitNumbers } from './PlayerCircleExits.tsx';
 import PlayerReveals, { type RevealNumbers } from './PlayerReveals.tsx';
@@ -23,7 +24,7 @@ export type ProfileSeason = { label: string; games: number; wins: number; win_ra
  * red/black split, the first-killed / best-move counters and «Игра в цифрах». Every number comes from the profile summary,
  * so the overview, the «Игры», «Роли» and «Elo» tabs can no longer disagree.
  */
-export default function PlayerProfileCareerSections({ stats, season, gameStats, nightShots, reveals, circleExits }: { stats: ProfileCareerStats; season: ProfileSeason; gameStats?: PlayerGameStatistics | null; nightShots?: NightShots; reveals?: RevealNumbers; circleExits?: CircleExitNumbers }) {
+export default function PlayerProfileCareerSections({ stats, season, gameStats, nightShots, reveals, circleExits, voteEvidence }: { stats: ProfileCareerStats; season: ProfileSeason; gameStats?: PlayerGameStatistics | null; nightShots?: NightShots; reveals?: RevealNumbers; circleExits?: CircleExitNumbers; voteEvidence?: VoteEvidenceScope }) {
   if (!stats) return null;
   return <>
     <section data-profile-stat="results" aria-label="Результаты и команды" className="scroll-mt-36 space-y-4 pb-3">
@@ -52,7 +53,7 @@ export default function PlayerProfileCareerSections({ stats, season, gameStats, 
         <div><dt className="text-xs text-white/55">На нулевом круге</dt><dd className="mt-1 text-lg font-semibold">{stats.zero_round_voted ?? '—'}</dd></div>
       </dl>}
     </section>
-    <div data-profile-stat="decisions" className="scroll-mt-36"><PlayerGameNumbers stats={gameStats} totalGames={stats.games} /></div>
+    <div data-profile-stat="decisions" className="scroll-mt-36"><PlayerGameNumbers stats={gameStats} totalGames={stats.games} voteEvidence={voteEvidence} /></div>
     <div data-profile-stat="night" className="scroll-mt-36"><PlayerNightShots shots={nightShots} /></div>
     <div data-profile-stat="reveals" className="scroll-mt-36"><PlayerReveals numbers={reveals} /></div>
     <div data-profile-stat="exits" className="scroll-mt-36"><PlayerCircleExits numbers={circleExits} /></div>

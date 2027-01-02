@@ -1,6 +1,6 @@
 import type { GameRole } from '../shared/gameRoles.ts';
 import type { LiveGameEvent } from '../shared/liveGameEvents';
-import { gameActionFacts, playerActionMetrics, type ActionFactsMemo, type PlayerActionMetrics } from './gameActionFacts';
+import { gameActionFacts, playerActionMetrics, type ActionFactsMemo, type PlayerActionMetrics, type RedVoteEvidence } from './gameActionFacts';
 import type { VotingRound } from '../shared/tournamentVoting';
 import { winRatePercent } from '../shared/stats';
 import { buildGameAnalysis, type AnalysisCircle } from './liveGameAnalysis';
@@ -161,7 +161,7 @@ export interface PlayerGameStatistics {
   donChecks: Share;
 }
 
-export const buildPlayerGameStatistics = (games: StatGame[], playerId: string, memo?: StatMemo): PlayerGameStatistics => {
+export const buildPlayerGameStatistics = (games: StatGame[], playerId: string, memo?: StatMemo, redVoteEvidence?: RedVoteEvidence[]): PlayerGameStatistics => {
   const prepared = prepare(games, memo).filter(({ game }) => game.seats.some((item) => item.playerId === playerId));
   let nominations = 0; let nominationsBlack = 0;
   let lhCount = 0; let lhBlackSum = 0; let lhWithBlack = 0;
@@ -188,7 +188,7 @@ export const buildPlayerGameStatistics = (games: StatGame[], playerId: string, m
     }
   }
 
-  const actions = playerActionMetrics(games, playerId, memo?.facts);
+  const actions = playerActionMetrics(games, playerId, memo?.facts, redVoteEvidence);
   const redVotes = actions.votes.red.red + actions.votes.red.black;
   const sheriffChecks = actions.checks.sheriff.red + actions.checks.sheriff.black;
   const donChecks = actions.checks.don.red + actions.checks.don.black;

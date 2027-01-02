@@ -1,0 +1,90 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import PlayerGameNumbers from '../components/player/PlayerGameNumbers.tsx';
+import { emptyActionMetrics } from '../lib/gameActionFacts';
+import type { PlayerGameStatistics } from '../lib/gameStatistics';
+
+const share = {count:1,total:2,percent:50};
+const empty = {count:0,total:0,percent:null};
+const actions = emptyActionMetrics();
+actions.votes.red = {red:1,black:1,sheriff:0,unknown:1};
+const stats: PlayerGameStatistics = {games:2,votesAsRed:share,nominationsAsRed:empty,bestMove:{count:0,averageBlack:null,withBlack:empty},firstKilled:empty,sheriffChecks:empty,donChecks:empty,actions};
+const scope = {playerId:'p1',viewerId:'p1',period:'all',format:'RATING',onRefresh:vi.fn()};
+const row = {gameId:'club:1',date:'2026-10-12T18:00:00Z',source:'club',ownRole:'sheriff',round:2,number:1,seq:4,targetSeat:2,targetRole:'mafia',critical:null,title:'Вечер 1',gameNumber:7,gameKey:'club:1'};
+const votes = [row,{...row,number:2,seq:7,targetSeat:3,targetRole:'citizen'},{...row,gameId:'tournament:2',gameKey:null,source:'tournament',date:'2026-10-11T18:00:00Z',title:null,gameNumber:null,targetSeat:8,targetRole:null}];
+const body = {filters:{period:'all',format:'RATING'},share,unknown:1,votes};
+const response = (value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+const mockFetch = (value:unknown=body,status=200)=>vi.stubGlobal('fetch',vi.fn(async()=>response(value,status)));
+afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();vi.restoreAllMocks();scope.onRefresh.mockClear();});
+
+describe('private red vote evidence',()=>{
+  it('loads on demand, groups actual ballots, filters without changing the displayed aggregate, and remembers the selection on return',async()=>{
+    mockFetch();
+    const view=render(<PlayerGameNumbers stats={stats} voteEvidence={scope}/>);
+    expect(fetch).not.toHaveBeenCalled();
+    const button=screen.getByRole('button',{name:/Голоса в чёрных/});
+    fireEvent.click(button);
+    expect(await screen.findByText('Вечер 1 · №7')).toBeDefined();
+    expect(fetch).toHaveBeenCalledWith('/api/player/profiles/p1/vote-evidence?period=all&format=RATING',expect.objectContaining({credentials:'include',cache:'no-store'}));
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByText('№2 · Мафия')).toBeDefined();
+    expect(screen.getByText('№3 · Мирный')).toBeDefined();
+    expect(screen.getByText('№8 · Роль не указана')).toBeDefined();
+    expect(screen.getAllByRole('link',{name:/Открыть игру/})).toHaveLength(1);
+    expect(screen.getByRole('link',{name:/Открыть игру/}).getAttribute('href')).toBe('/player/games/club%3A1');
+    fireEvent.click(screen.getByRole('button',{name:'В чёрных · 1'}));
+    expect(screen.queryByText('№3 · Мирный')).toBeNull();
+    expect(button.textContent).toContain('50%');
+    const before=window.location.pathname;
+    fireEvent.click(screen.getByRole('link',{name:/Открыть игру/}));
+    expect(window.location.pathname).toBe('/player/games/club%3A1');
+    window.history.replaceState({},'',before);
+    view.unmount();
+    render(<PlayerGameNumbers stats={stats} voteEvidence={scope}/>);
+    expect(await screen.findByText('№2 · Мафия')).toBeDefined();
+    expect(screen.getByRole('button',{name:'В чёрных · 1'}).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button',{name:'Без роли · 1'}));
+    expect(screen.getByText('№8 · Роль не указана')).toBeDefined();
+    expect(screen.queryByRole('link',{name:/Открыть игру/})).toBeNull();
+    expect(JSON.stringify(Object.values(sessionStorage))).not.toContain('Вечер 1');
+  });
+  it('does not expose disclosure or request private rows for another viewer',()=>{
+    mockFetch();
+    render(<PlayerGameNumbers stats={stats}/>);
+    expect(screen.getByText('Голоса в чёрных')).toBeDefined();
+    expect(screen.queryByRole('button',{name:/Голоса в чёрных/})).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('offers retry on network/malformed payload and refuses mismatched totals',async()=>{
+    const f=vi.fn().mockResolvedValueOnce(response({},500)).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({...body,share:{count:2,total:2,percent:100}}));
+    vi.stubGlobal('fetch',f);
+    render(<PlayerGameNumbers stats={stats} voteEvidence={scope}/>);
+    fireEvent.click(screen.getByRole('button',{name:/Голоса в чёрных/}));
+    fireEvent.click(await screen.findByRole('button',{name:'Повторить загрузку'}));
+    await waitFor(()=>expect(f).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole('button',{name:'Повторить загрузку'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Обновить профиль'}));
+    expect(scope.onRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Нет голосов в выбранной категории.')).toBeNull();
+    expect(screen.queryByText('№2 · Мафия')).toBeNull();
+  });
+  it('ignores a late result after switching profile or scope and supports unknown-only evidence',async()=>{
+    let release!: (r:Response)=>void;
+    const delayed=new Promise<Response>(resolve=>{release=resolve;});
+    const f=vi.fn().mockReturnValueOnce(delayed).mockResolvedValueOnce(response({...body,filters:{period:'recent10',format:'CASUAL'},share:empty, votes:[votes[2]]}));
+    vi.stubGlobal('fetch',f);
+    const view=render(<PlayerGameNumbers stats={stats} voteEvidence={scope}/>);
+    fireEvent.click(screen.getByRole('button',{name:/Голоса в чёрных/}));
+    const partial={...stats,votesAsRed:empty};
+    view.rerender(<PlayerGameNumbers stats={partial} voteEvidence={{...scope,playerId:'p2',period:'recent10',format:'CASUAL'}}/>);
+    const button=screen.getByRole('button',{name:/Голоса в чёрных/});
+    expect(button.textContent).toContain('Роли целей не указаны');
+    fireEvent.click(button);
+    expect(await screen.findByText('№8 · Роль не указана')).toBeDefined();
+    await act(async()=>{release(response(body));});
+    expect(screen.queryByText('№2 · Мафия')).toBeNull();
+    expect(screen.getByRole('button',{name:'Без роли · 1'})).toBeDefined();
+    expect(f.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+});

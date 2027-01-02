@@ -34,3 +34,35 @@ it('preserves filter choices but hides old numbers while a new scope is loading'
  let resolve:((r:Response)=>void)|undefined;let calls=0;vi.stubGlobal('fetch',vi.fn(()=>++calls===1?respond(metricTableFixture(new URLSearchParams())):new Promise<Response>(r=>{resolve=r;})));
  render(<PlayerMetricRatings/>);await screen.findByTestId('metric-row-p1');fireEvent.change(screen.getByLabelText('Период рейтинга'),{target:{value:'period:autumn'}});expect(screen.queryByTestId('metrics-table')).toBeNull();expect(screen.getByRole('option',{name:'Осень 2026'})).toBeDefined();resolve?.(new Response(JSON.stringify(metricTableFixture(new URLSearchParams()))));await screen.findByTestId('metrics-table');
 });
+
+it('opens the same accuracy table with self and exact common scope without replacing ordinary preferences',async()=>{
+ const {rememberPlayerComparison}=await import('../lib/playerComparisonIntent.ts');
+ const prior={category:'events',period:'all',format:'all',sort:'best_moves',selected:['p2'],search:'Богдан'};
+ sessionStorage.setItem('community-metric-table:p1',JSON.stringify(prior));
+ rememberPlayerComparison('p1',{period:'period:autumn',format:'RATING'});
+ vi.stubGlobal('fetch',vi.fn((url:string)=>{const q=new URL(url,'http://local').searchParams;const data=metricTableFixture(q);return respond({...data,filters:{...data.filters,period:q.get('period')!,format:q.get('format')!}});}));
+ const view=render(<PlayerMetricRatings selfId="p1"/>);await screen.findByTestId('metrics-table');
+ expect((screen.getByLabelText('Категория показателей') as HTMLSelectElement).value).toBe('accuracy');
+ expect((screen.getByLabelText('Первый игрок') as HTMLSelectElement).value).toBe('p1');
+ expect((screen.getByLabelText('Второй игрок') as HTMLSelectElement).value).toBe('');
+ expect(vi.mocked(fetch).mock.calls[0][0]).toContain('period=period%3Aautumn&format=RATING');
+ fireEvent.change(screen.getByLabelText('Второй игрок'),{target:{value:'p2'}});
+ fireEvent.click(screen.getByRole('button',{name:'Показать сравнение'}));expect(await screen.findByTestId('compare-votes_accuracy')).toBeDefined();
+ expect(JSON.parse(sessionStorage.getItem('community-metric-table:p1')!)).toEqual(prior);
+ view.unmount();render(<PlayerMetricRatings selfId="p1"/>);await screen.findByTestId('metrics-table');
+ expect((screen.getByLabelText('Категория показателей') as HTMLSelectElement).value).toBe('events');
+ expect(screen.queryByTestId('metric-comparison-intent')).toBeNull();
+});
+it('does not silently compare on all time when the intended scope is missing',async()=>{
+ const {rememberPlayerComparison}=await import('../lib/playerComparisonIntent.ts');
+ rememberPlayerComparison('p1',{period:'period:deleted',format:'all'});render(<PlayerMetricRatings selfId="p1"/>);
+ expect((await screen.findByRole('alert')).textContent).toContain('период или формат больше недоступен');
+ expect(screen.queryByTestId('metrics-table')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Всё время · все форматы'}));await screen.findByTestId('metrics-table');
+});
+it('does not expose a comparison route for an unavailable own profile',async()=>{
+ const {rememberPlayerComparison}=await import('../lib/playerComparisonIntent.ts');
+ rememberPlayerComparison('not-in-response',{period:'all',format:'all'});render(<PlayerMetricRatings selfId="not-in-response"/>);
+ expect((await screen.findByRole('alert')).textContent).toContain('Нет доступных показателей');
+ expect(screen.queryByTestId('metrics-table')).toBeNull();
+});

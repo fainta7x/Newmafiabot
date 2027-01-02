@@ -75,6 +75,15 @@ describe('CanonicalPremiumPlayerProfile', () => {
     expect(fetchMock.mock.calls.some(([input])=>String(input).includes('/profiles/other/vote-evidence'))).toBe(false);
   });
 
+  it('offers the comparison shortcut only on the own verified overview',async()=>{
+    const onCompare=vi.fn();const filters={period:'all',format:'all',period_label:'Вся карьера',format_label:'Все форматы',seasons:[],formats:[]};
+    vi.stubGlobal('fetch',vi.fn((input:RequestInfo|URL)=>{const u=String(input);return u.includes('/summary')?response({...summary(u.includes('/profiles/self/')?'self':'other',u.includes('/profiles/self/')?'Я':'Другой'),filters}):response({});}));
+    const view=render(<CanonicalPremiumPlayerProfile playerId="self" selfPlayerId="self" mode="self" onCompare={onCompare}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Сравнить с другими игроками ›'}));expect(onCompare).toHaveBeenCalledWith({period:'all',format:'all'});
+    view.rerender(<CanonicalPremiumPlayerProfile playerId="other" selfPlayerId="self" mode="public" onCompare={onCompare}/>);await screen.findByText('Другой');
+    expect(screen.queryByTestId('profile-comparison-shortcut')).toBeNull();
+  });
+
   it('sends canonical enumerated game filters', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);

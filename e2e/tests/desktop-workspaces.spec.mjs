@@ -375,9 +375,13 @@ for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
     await page.getByLabel('Период статистики').selectOption('recent10');
     await expect(page.getByTestId('profile-stats-scope-note')).toContainText('Последние 10 игр');
     const entry=page.getByTestId('profile-comparison-shortcut').getByRole('button',{name:'Сравнить с другими игроками ›'});
+    const originalProfileUrl = new URL('/player/profile/overview?comparisonShortcutFixture=1', page.url()).href;
+    await expect(page).toHaveURL(originalProfileUrl);
     await entry.click();
     await expect(page.getByText('Последние 10 игр у каждого свои. Для сравнения выберите общий период.')).toBeVisible();
-    await expect(page).toHaveURL(/\/player\/profile\/overview$/);
+    // The root harness retains its fixture query before real application navigation.
+    // Check the whole original URL, proving the period chooser did not navigate.
+    await expect(page).toHaveURL(originalProfileUrl);
     await page.getByTestId('profile-comparison-shortcut').getByRole('button',{name:'Тестовый сезон',exact:true}).click();
     await expect(page).toHaveURL(/\/player\/club\/metrics$/);
     await expect(page.getByLabel('Категория показателей')).toHaveValue('accuracy');

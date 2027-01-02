@@ -1,4 +1,5 @@
 import { Gavel, Globe, Settings } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { PlayerMeResponse } from '../../types/player.ts';
 import ProductModeSwitch from '../ProductModeSwitch.tsx';
 import { TokenIcon } from '../ui/TokenIcon.tsx';
@@ -15,6 +16,7 @@ export default function PlayerQuickAccessBar({
   onOpenWallet,
   onOpenSettings,
   onOpenHome,
+  notification,
 }: {
   player: PlayerMeResponse['player'];
   tokenBalance: number;
@@ -27,6 +29,7 @@ export default function PlayerQuickAccessBar({
   /** The gear: my details, notifications, privacy, music (owner decision 2026-10-06). */
   onOpenSettings: () => void;
   onOpenHome: () => void;
+  notification?: ReactNode;
 }) {
   return (
     <header
@@ -105,6 +108,7 @@ export default function PlayerQuickAccessBar({
           </button>
         </div>
       </div>
+      {notification}
     </header>
   );
 }

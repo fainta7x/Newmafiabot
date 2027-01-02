@@ -13,6 +13,7 @@ import type { PlayerMeResponse } from '../src/types/player.ts';
 import type { LfgSnapshot } from '../src/shared/lfg.ts';
 import './appStyles.ts';
 import {wordFixture} from './daily-word-fixture.ts';
+import { emptyActionMetrics } from '../src/lib/gameActionFacts.ts';
 
 const data: PlayerMeResponse = {
  player: { id: 'preview-player', nickname: 'Чагин', full_name: null, phone: null, telegram_username: null, elo: 1542, tokens: Number(new URLSearchParams(location.search).get('tokens') || 100), game_level: 'experienced', club_role: 'organizer', judge_level: 'judge', avatar_url: null },
@@ -21,7 +22,16 @@ const data: PlayerMeResponse = {
  tournaments: { games: [], awards: [], award_stats: { firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, nominations: 0 }, completed_participations: [] },
 };
 const progressUxFixture = new URLSearchParams(location.search).has('progressUxFixture');
-if(progressUxFixture) data.player.nickname='Тестовый игрок';
+const voteEvidenceFixture = new URLSearchParams(location.search).has('voteEvidenceFixture');
+if(progressUxFixture || voteEvidenceFixture) data.player.nickname='Тестовый игрок';
+const voteShare = {count:1,total:2,percent:50};
+const emptyShare = {count:0,total:0,percent:null};
+const voteActions = emptyActionMetrics();
+voteActions.votes.red = {red:1,black:1,sheriff:0,unknown:1};
+const voteStats = {games:2,votesAsRed:voteShare,nominationsAsRed:emptyShare,bestMove:{count:0,averageBlack:null,withBlack:emptyShare},firstKilled:emptyShare,sheriffChecks:emptyShare,donChecks:emptyShare,actions:voteActions};
+const voteRow = {gameId:'club:synthetic-match-a',gameKey:'club:synthetic-match-a',source:'club',date:'2026-12-05T00:00:00Z',ownRole:'sheriff',round:2,number:1,seq:4,targetSeat:2,targetRole:'mafia',critical:null,title:'Игровой вечер — 4 декабря',gameNumber:51};
+const voteRows = [voteRow,{...voteRow,number:2,seq:7,targetSeat:3,targetRole:'citizen'},{...voteRow,gameId:'tournament:synthetic-vote-unknown',gameKey:null,source:'tournament',date:'2026-12-04T00:00:00Z',title:null,gameNumber:null,targetSeat:8,targetRole:null}];
+
 const bookingSettingsFixture = new URLSearchParams(location.search).has('bookingSettingsFixture');
 if (bookingSettingsFixture) data.player.nickname = 'Тестовый игрок';
 // Dedicated density fixture: the real cabinet receives four complete, synthetic game rows.
@@ -124,7 +134,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
  if(lfgPreview&&url.pathname==='/api/player/lfg/companies/test-company/invite'){lfgSnapshot={...lfgSnapshot,companies:[{...lfgSnapshot.companies[0],invites:[{player_id:'test-company-friend',nickname:'Учебный игрок',state:'pending'}]}]};return json(lfgSnapshot);}
 
  if(historyMatchFixture && url.pathname==='/api/player/stories') return json({viewer_id:data.player.id,evenings:[],recent_games:syntheticMatches,latest_evening:null});
- if(historyMatchFixture && url.pathname.startsWith('/api/player/games/')){
+ if((historyMatchFixture || voteEvidenceFixture) && url.pathname.startsWith('/api/player/games/')){
    const game=syntheticMatches.find(row=>row.game_key===decodeURIComponent(url.pathname.slice('/api/player/games/'.length)));
    if(game) return json({game:{id:game.game_key,source:game.source,title:game.title,date:game.played_at,game_number:game.game_number,format:'CASUAL',winner_team:game.winner_team,judge_name:'Тестовый ведущий',table_name:'Тестовый стол',elo_affected:false},protocol:{events:[],votes:[],shots:[],end_reason:'normal',replacement:null,judge_notes:null,first_killed:null,zero_round_voted:null,ppk_culprit:null},players:[]});
  }
@@ -153,8 +163,9 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (overviewFailures-- > 0) return json({ error: 'Не удалось загрузить вечер: нет связи' },503);
   return json({ evening, participation: { response_status: 'going', registration_status: 'confirmed', attendance_status: 'pending', can_change_selection: true }, roster: [], tables: [{ id: 'one', name: 'Основной стол', host_name: 'Ведущий', capacity: 10, players: [] }], games: [], score: { red: 0, black: 0, completed: 0, running: 0 } });
  }
+ if(voteEvidenceFixture && url.pathname==='/api/player/profiles/preview-player/vote-evidence')return json({share:voteShare,unknown:1,votes:voteRows,filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all'}});
  if (url.pathname.endsWith('/summary') && url.pathname.startsWith('/api/player/profiles/')) {
-  if(progressUxFixture) return json({...profileSummary,filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all',period_label:url.searchParams.get('period')==='recent10'?'Последние 10 игр':'Вся карьера',format_label:'Все форматы',seasons:[{key:'test-season',label:'Тестовый сезон',games:9}],formats:[{key:'CASUAL',label:'Клубный',games:24},{key:'RATING',label:'Рейтинговый',games:4}]}});
+  if(progressUxFixture || voteEvidenceFixture) return json({...profileSummary,...(voteEvidenceFixture?{viewer:{is_self:true,is_organizer:false},game_stats:voteStats}:{}),filters:{period:url.searchParams.get('period')||'all',format:url.searchParams.get('format')||'all',period_label:url.searchParams.get('period')==='recent10'?'Последние 10 игр':'Вся карьера',format_label:'Все форматы',seasons:[{key:'test-season',label:'Тестовый сезон',games:9}],formats:[{key:'CASUAL',label:'Клубный',games:24},{key:'RATING',label:'Рейтинговый',games:4}]}});
   return json(profileSummary);
  }
  if(progressUxFixture&&url.pathname.startsWith('/api/player/profiles/')&&url.pathname.endsWith('/games'))return json({games:profileSummary.recent_games,total:4});

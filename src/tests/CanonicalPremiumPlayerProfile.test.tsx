@@ -48,6 +48,33 @@ describe('CanonicalPremiumPlayerProfile', () => {
     expect(screen.getByText('Новый игрок')).toBeDefined();
   });
 
+  it('shows private vote details only for the loaded authorized profile with its effective filter', async () => {
+    const empty = { count: 0, total: 0, percent: null };
+    const game_stats = {games:1,votesAsRed:{count:1,total:1,percent:100},nominationsAsRed:empty,bestMove:{count:0,averageBlack:null,withBlack:empty},firstKilled:empty,sheriffChecks:empty,donChecks:empty};
+    const scope = {period:'all',format:'RATING',seasons:[],formats:[{key:'RATING',label:'Рейтинговый',games:1},{key:'CASUAL',label:'Клубный',games:1}],period_label:'Вся карьера',format_label:'Рейтинговый'};
+    const row = {gameId:'club:1',date:'2026-10-12T18:00:00Z',source:'club',ownRole:'citizen',round:2,number:1,seq:4,targetSeat:2,targetRole:'mafia',critical:null,title:'Матч',gameNumber:7,gameKey:'club:1'};
+    const fetchMock=vi.fn((input:RequestInfo|URL)=>{
+      const url=String(input);
+      if(url.includes('/profiles/self/summary')) return response({...summary('self','Свой профиль'),viewer:{is_self:true,is_organizer:false},stats:{games:1,wins:1},game_stats,filters:scope});
+      if(url.includes('/profiles/other/summary')) return response({...summary('other','Другой профиль'),viewer:{is_self:false,is_organizer:false},stats:{games:1,wins:1},game_stats,filters:scope});
+      if(url.includes('/profiles/self/vote-evidence')) return response({filters:{period:'all',format:'RATING'},share:game_stats.votesAsRed,unknown:0,votes:[row]});
+      return response({});
+    });
+    vi.stubGlobal('fetch',fetchMock);
+    sessionStorage.setItem('profile-view:self:self',JSON.stringify({statPeriod:'all',statFormat:'RATING'}));
+    sessionStorage.setItem('profile-view:self:other',JSON.stringify({statPeriod:'all',statFormat:'RATING'}));
+    const view=render(<CanonicalPremiumPlayerProfile playerId="self" selfPlayerId="self" mode="self" />);
+    fireEvent.click(await screen.findByRole('button',{name:/Голоса в чёрных/}));
+    expect(await screen.findByText('№2 · Мафия')).toBeDefined();
+    expect(fetchMock.mock.calls.some(([input])=>String(input)==='/api/player/profiles/self/vote-evidence?period=all&format=RATING')).toBe(true);
+    view.rerender(<CanonicalPremiumPlayerProfile playerId="other" selfPlayerId="self" mode="public" />);
+    await screen.findByText('Другой профиль');
+    expect(screen.queryByRole('button',{name:/Голоса в чёрных/})).toBeNull();
+    expect(screen.getByText('Голоса в чёрных')).toBeDefined();
+    expect(screen.queryByText('№2 · Мафия')).toBeNull();
+    expect(fetchMock.mock.calls.some(([input])=>String(input).includes('/profiles/other/vote-evidence'))).toBe(false);
+  });
+
   it('sends canonical enumerated game filters', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);

@@ -268,3 +268,66 @@ if(!progressBaseline) for(const [width,height] of [[390,713],[1366,768],[1920,88
     await checkEvenings('return');
   });
 }
+
+// Real cabinet, private synthetic ballots only. This test is intentionally
+// outside the baseline screenshot comparison for the existing progress UI.
+for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
+  test(`private vote details at ${width}x${height}`, async ({page},info) => {
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/player-cabinet.html?root=1&voteEvidenceFixture=1&route='+encodeURIComponent('/player/profile/overview'));
+    const evidence = page.getByTestId('red-vote-evidence');
+    const toggle = evidence.getByRole('button',{name:/Голоса в чёрных/});
+    const filters = evidence.getByRole('group',{name:'Фильтр голосов'});
+    const assertLayout = async () => {
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      expect(await evidence.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      for(const button of await filters.getByRole('button').all()){
+        const box=await button.boundingBox();
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+      }
+    };
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+    await expect(filters).toHaveCount(0);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded','true');
+    await expect(evidence.getByRole('listitem')).toHaveCount(3);
+    await expect(evidence.getByRole('article')).toHaveCount(2);
+    await expect(evidence.getByText('№2 · Мафия')).toBeVisible();
+    await expect(evidence.getByText('№3 · Мирный')).toBeVisible();
+    await expect(evidence.getByText('№8 · Роль не указана')).toBeVisible();
+    await expect(evidence).toContainText('переголосование 1');
+    await expect(evidence).toContainText('не входят в процент точности');
+    await expect(toggle).toContainText('50%');
+    await expect(filters.getByRole('button')).toHaveCount(4);
+    await expect(evidence.getByRole('link',{name:/Открыть игру/})).toHaveCount(1);
+    await assertLayout();
+    await filters.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    await page.screenshot({path:info.outputPath(`vote-details-all-${width}.png`),animations:'disabled'});
+    for(const [name,target] of [['В красных · 1','№3 · Мирный'],['Без роли · 1','№8 · Роль не указана'],['В чёрных · 1','№2 · Мафия']]){
+      const filter=filters.getByRole('button',{name,exact:true});
+      await filter.focus();
+      await page.keyboard.press('Enter');
+      await expect(filter).toHaveAttribute('aria-pressed','true');
+      await expect(evidence.getByRole('listitem')).toHaveCount(1);
+      await expect(evidence.getByText(target)).toBeVisible();
+      await expect(toggle).toContainText('50%');
+      await assertLayout();
+    }
+    const match=evidence.getByRole('link',{name:/Открыть игру/});
+    await expect(match).toHaveAttribute('href','/player/games/club%3Asynthetic-match-a');
+    await match.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('game-score-sheet')).toBeVisible();
+    await expect(page.getByTestId('game-hero')).toContainText('№51');
+    await page.getByRole('button',{name:'← Назад',exact:true}).click();
+    await expect(evidence.getByText('№2 · Мафия')).toBeVisible();
+    await expect(filters.getByRole('button',{name:'В чёрных · 1',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(evidence.getByRole('listitem')).toHaveCount(1);
+    await assertLayout();
+    await filters.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    await page.screenshot({path:info.outputPath(`vote-details-return-${width}.png`),animations:'disabled'});
+  });
+}

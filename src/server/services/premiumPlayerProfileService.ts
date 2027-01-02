@@ -7,6 +7,7 @@ import { loadPlayerEloHistory } from './playerEloHistoryService.ts';
 import { loadPlayerGameProfile, type PlayerGameHistoryItem } from './playerProfileService.ts';
 import { winRatePercent } from '../../shared/stats.ts';
 import { buildPlayerGameStatistics, type StatGame } from '../../lib/gameStatistics.ts';
+import type { RedVoteEvidence } from '../../lib/gameActionFacts.ts';
 import { loadCompletedGameSnapshots } from './clubGameAnalyticsService.ts';
 import { findSeasonByKey, loadClubSeasons, seasonForDate } from './clubSeasonService.ts';
 import { loadStatGames } from './gameStatisticsService.ts';
@@ -244,20 +245,8 @@ export const currentRatingSeason = <T extends { start: number; end: number }>(se
   ?? [...seasons].filter((season) => season.start <= now).sort((a, b) => b.start - a.start)[0]
   ?? null;
 
-export async function loadPremiumProfileSummary(db: DatabaseWrapper, playerId: string, viewerId: string, organizer = false, filter: ProfileStatFilter = {}) {
-  const player = await loadIdentity(db, playerId);
-  const visibility = publicVisibility(player.profile_visibility_json);
-  const isSelf = viewerId === playerId;
-  const canSeePrivate = organizer || isSelf;
-  const statsVisible = visibility.game_statistics || canSeePrivate;
-  const [profile, elo, achievements, rankRow] = await Promise.all([
-    loadPlayerGameProfile(db, playerId),
-    eloRowsForPlayer(db, playerId),
-    achievementHighlights(db, playerId),
-    db.get<any>('SELECT 1 + COUNT(*) AS place FROM players WHERE COALESCE(contact_status, lifecycle_status, \'normal\') != \'blocked\' AND elo > ?', [numeric(player.elo)]),
-  ]);
-  if (!canSeePrivate) for (const achievement of achievements.earned) { achievement.evidence = null; achievement.steps = undefined; }
-  const games = [...profile.clubGames, ...profile.tournamentGames].filter(isCompleted).sort((a, b) => dateTime(b.date) - dateTime(a.date));
+/** One selection shared by the overview and its private evidence. */
+async function resolveSummaryStatScope(db: DatabaseWrapper, games: PlayerGameHistoryItem[], filter: ProfileStatFilter) {
   // One scope for every number of the statistics block: the chosen season (or all time) and the chosen evening format.
   const seasons = await loadClubSeasons(db);
   // Recent form means the last ten completed games, never the last ten actions or journals.
@@ -279,6 +268,45 @@ export async function loadPremiumProfileSummary(db: DatabaseWrapper, playerId: s
     period_label: periodKey === 'recent10' ? 'Последние 10 игр' : chosenSeason ? chosenSeason.label : 'Вся карьера',
     format_label: formatKey === 'all' ? 'Все форматы' : EVENING_FORMAT_LABELS[formatKey],
   };
+  return { scoped, scopeActive, filters };
+}
+
+/** Read-only projection of the concrete ballots counted in the overview, not a second statistic. */
+export async function loadPremiumVoteEvidence(db: DatabaseWrapper, playerId: string, filter: ProfileStatFilter = {}) {
+  const profile = await loadPlayerGameProfile(db, playerId);
+  const games = [...profile.clubGames, ...profile.tournamentGames].filter(isCompleted).sort((a, b) => dateTime(b.date) - dateTime(a.date));
+  const { scoped, scopeActive, filters } = await resolveSummaryStatScope(db, games, filter);
+  const scopedStatGames = (await loadStatGames(db)).filter((game) => !scopeActive || scoped.some((own) => own.id === game.id));
+  const evidence: RedVoteEvidence[] = [];
+  const stats = buildPlayerGameStatistics(scopedStatGames, playerId, undefined, evidence);
+  const metadata = new Map(scoped.map(game => [game.id, game]));
+  return {
+    filters: { period: filters.period, format: filters.format },
+    share: stats.votesAsRed,
+    unknown: stats.actions?.votes.red.unknown ?? 0,
+    votes: evidence.map(vote => {
+      const match = metadata.get(vote.gameId);
+      return { ...vote, title: match?.title ?? null, gameNumber: match && Number.isSafeInteger(match.game_number) && match.game_number > 0 ? match.game_number : null,
+        gameKey: match?.id ?? null };
+    }),
+  };
+}
+
+export async function loadPremiumProfileSummary(db: DatabaseWrapper, playerId: string, viewerId: string, organizer = false, filter: ProfileStatFilter = {}) {
+  const player = await loadIdentity(db, playerId);
+  const visibility = publicVisibility(player.profile_visibility_json);
+  const isSelf = viewerId === playerId;
+  const canSeePrivate = organizer || isSelf;
+  const statsVisible = visibility.game_statistics || canSeePrivate;
+  const [profile, elo, achievements, rankRow] = await Promise.all([
+    loadPlayerGameProfile(db, playerId),
+    eloRowsForPlayer(db, playerId),
+    achievementHighlights(db, playerId),
+    db.get<any>('SELECT 1 + COUNT(*) AS place FROM players WHERE COALESCE(contact_status, lifecycle_status, \'normal\') != \'blocked\' AND elo > ?', [numeric(player.elo)]),
+  ]);
+  if (!canSeePrivate) for (const achievement of achievements.earned) { achievement.evidence = null; achievement.steps = undefined; }
+  const games = [...profile.clubGames, ...profile.tournamentGames].filter(isCompleted).sort((a, b) => dateTime(b.date) - dateTime(a.date));
+  const { scoped, scopeActive, filters } = await resolveSummaryStatScope(db, games, filter);
   const recent = scoped.slice(0, 5);
   const wins = scoped.filter((game) => game.won).length;
   const recentWins = recent.filter((game) => game.won).length;

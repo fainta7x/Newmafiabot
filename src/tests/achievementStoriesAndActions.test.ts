@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gameActionFacts, isCriticalCircle, playerActionMetrics } from '../lib/gameActionFacts';
+import { gameActionFacts, isCriticalCircle, playerActionMetrics, type RedVoteEvidence } from '../lib/gameActionFacts';
 import { buildAchievementStories } from '../server/services/playerAchievementStoriesService';
 import type { StatGame, StatRole } from '../lib/gameStatistics';
 import type { LiveGameEvent } from '../shared/liveGameEvents';
@@ -22,6 +22,17 @@ describe('approved action metrics', () => {
     [zero,leave,raise,revote].forEach((g,i) => g.id=`g${i}`);
     expect(playerActionMetrics([zero,leave,raise,revote], 'p1').votes.red).toEqual({red:1,black:1,sheriff:1,unknown:0});
   });
+  it('collects only the counted red ballots, once per game and phase, preserving unknown roles', () => {
+    const valid = make([vote(1,3),result('1:tie_revote'),vote(1,2,2),result('2:tie_revote'),vote(1,11,3),result('3:single_eliminated'),exit(2,'voted_day')]);
+    const excluded = make([vote(1,3),result('1:all_tied_eliminated'),exit(3,'voted_day'),exit(2,'voted_day')]); excluded.id = 'club:2';
+    const black = make([vote(1,3),result(),exit(3,'voted_day')]); black.id = 'tournament:1'; black.source = 'tournament'; black.seats[0].role = 'mafia';
+    const rows: RedVoteEvidence[] = [];
+    const metrics = playerActionMetrics([valid,valid,excluded,black], 'p1', undefined, rows);
+    expect(metrics.votes.red).toEqual({red:1,black:1,sheriff:1,unknown:1});
+    expect(rows.map(row=>[row.gameId,row.number,row.targetRole])).toEqual([['club:1',1,'sheriff'],['club:1',2,'mafia'],['club:1',3,null]]);
+    expect(rows[2].targetSeat).toBe(11);
+  });
+
   it('does not discard a targeting ballot solely because the protocol includes table-leave choices', () => {
     const g = make([vote(1,3),result(),exit(3,'voted_day')]);
     g.votingRounds=[{round_number:1,day_number:1,nominated_seats:[2,3],vote_counts:{2:2,3:2},table_leave_votes:0}];

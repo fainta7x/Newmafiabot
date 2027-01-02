@@ -1,6 +1,7 @@
 import type { TargetCounts } from '../../lib/gameActionFacts';
 import type { PlayerGameStatistics, Share } from '../../lib/gameStatistics';
 import PlayerActionDistribution from './PlayerActionDistribution.tsx';
+import PlayerVoteEvidence, { type VoteEvidenceScope } from './PlayerVoteEvidence.tsx';
 
 /**
  * «Точность решений» in the player's career: how accurate his votes, nominations and best moves are, how often he was the
@@ -17,10 +18,11 @@ function Tile({ title, value, hint }: { title: string; value: string; hint: stri
   </div>;
 }
 
-export default function PlayerGameNumbers({ stats, totalGames }: { stats: PlayerGameStatistics | null | undefined; totalGames?: number }) {
+export default function PlayerGameNumbers({ stats, totalGames, voteEvidence }: { stats: PlayerGameStatistics | null | undefined; totalGames?: number; voteEvidence?: VoteEvidenceScope }) {
   if (!stats || stats.games === 0) return null;
   const tiles: Array<{ title: string; value: string; hint: string; percent?: number | null }> = [];
-  if (stats.votesAsRed.total > 0) tiles.push({ title: 'Голоса в чёрных', value: percentText(stats.votesAsRed), hint: `${stats.votesAsRed.count} из ${stats.votesAsRed.total} голосов при игре за красных`, percent: stats.votesAsRed.percent });
+  const unknownVotes = stats.actions?.votes.red.unknown ?? 0;
+  if (stats.votesAsRed.total > 0 || (voteEvidence && unknownVotes > 0)) tiles.push({ title: 'Голоса в чёрных', value: percentText(stats.votesAsRed), hint: `${stats.votesAsRed.count} из ${stats.votesAsRed.total} голосов при игре за красных`, percent: stats.votesAsRed.percent });
   if (stats.nominationsAsRed.total > 0) tiles.push({ title: 'Меткость выставлений', value: percentText(stats.nominationsAsRed), hint: `${stats.nominationsAsRed.count} из ${stats.nominationsAsRed.total} в чёрных`, percent: stats.nominationsAsRed.percent });
   if (stats.bestMove.count > 0) tiles.push({ title: 'Лучший ход', value: stats.bestMove.averageBlack === null ? '—' : `${stats.bestMove.averageBlack} из 3`, hint: `чёрных в среднем, ходов: ${stats.bestMove.count}` });
   if (stats.firstKilled.total > 0) tiles.push({ title: 'Первым убитым', value: `${stats.firstKilled.count}`, hint: `из ${stats.firstKilled.total} игр за красных` });
@@ -34,7 +36,7 @@ export default function PlayerGameNumbers({ stats, totalGames }: { stats: Player
       {title:'При игре за красных',items:tiles.filter(tile=>['Голоса в чёрных','Меткость выставлений'].includes(tile.title))},
       {title:'Проверки ролей',items:tiles.filter(tile=>['Проверки шерифа','Проверки Дона'].includes(tile.title))},
       {title:'Лучший ход и первый отстрел',items:tiles.filter(tile=>['Лучший ход','Первым убитым'].includes(tile.title))},
-    ].filter(group=>group.items.length>0).map(group=><div key={group.title}><h3 className="text-xs font-semibold text-white/60">{group.title}</h3><div className="divide-y divide-white/[.07]">{group.items.map(tile=><Tile key={tile.title} {...tile}/>)}</div></div>)}</div>
+    ].filter(group=>group.items.length>0).map(group=><div key={group.title}><h3 className="text-xs font-semibold text-white/60">{group.title}</h3><div className="divide-y divide-white/[.07]">{group.items.map(tile=>tile.title==='Голоса в чёрных' && voteEvidence ? <PlayerVoteEvidence key={JSON.stringify([voteEvidence.viewerId,voteEvidence.playerId,voteEvidence.period,voteEvidence.format,stats.votesAsRed,unknownVotes])} scope={voteEvidence} share={stats.votesAsRed} unknown={unknownVotes}/> : <Tile key={tile.title} {...tile}/>)}</div></div>)}</div>
     {stats.actions && <details data-testid="game-action-metrics" className="mt-4 border-t border-white/10 pt-2">
       <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Проверки и голосования</summary>
       <p className="mt-2 text-xs leading-relaxed text-white/55">Не считаем нулевой круг и голосования, после которых одновременно вышло несколько игроков. Учитываем голос в каждой сохранённой фазе, включая переголосование, если в итоге дня вышел ровно один игрок. Важно, в кого был отдан голос, а не кого вывели. Шериф входит в красную команду.</p>

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.ts';
 import { createDatabaseConnection, type DatabaseWrapper } from '../db/index.ts';
-import { generatePlayerSessionToken } from '../server/auth.ts';
+import { generateOrganizerToken, generatePlayerSessionToken } from '../server/auth.ts';
 
 const stamp = '2026-09-08T10:00:00.000Z';
 
@@ -46,6 +46,59 @@ describe('premium player profile API', () => {
     expect(other.body.player.full_name).toBeNull();
     expect(other.body.player.telegram_username).toBeNull();
     expect(other.body.player.phone).toBeNull();
+  });
+
+  it('returns only private, scope-matched ballot evidence from the same overview totals', async () => {
+    const add = async (id: number, format: string, date: string, targets: number[]) => {
+      await db.run(`INSERT INTO game_evenings(id,title,starts_at,status,format,created_at,updated_at) VALUES (?,?,?,'completed',?,?,?)`,
+        [`votes-${id}`, `Вечер ${id}`, date, format, date, date]);
+      const rawEvents = [
+        {round: 1, kind: 'vote', seat: 1, target: 2, value: 1},
+        {round: 1, kind: 'exit', seat: 2, value: 'voted_zero_round'},
+        ...targets.flatMap((target, i) => [
+          {round: 2, kind: 'vote', seat: 1, target, value: i + 1},
+          {round: 2, kind: 'vote_round_result', value: `${i + 1}:${i + 1 === targets.length ? 'single_eliminated' : 'tie_revote'}`},
+        ]),
+        {round: 2, kind: 'exit', seat: 3, value: 'voted_day'},
+      ];
+      const payload = { kind: 'club_evening_protocol', player_results: [
+        {role:'sheriff', seat_number:1, player_id:'p1', participant_id:`own-${id}`},
+        {role:'mafia', seat_number:2, player_id:'p2', participant_id:`other-${id}`},
+        {role:'citizen', seat_number:3, participant_id:`guest-${id}`},
+      ], protocol:{status:'completed',winner_team:'red',completed_at:date,
+        events:rawEvents.map((e, i) => ({...e,seq:i+1,at:date,phase:'day_voting'}))} };
+      await db.run(`INSERT INTO games(id,evening_id,global_game_number,game_date,winner_team,winner_label,protocol_text,slots_json,created_at) VALUES (?,?,?,?,'red','Red',?,'[]',?)`,
+        [id,`votes-${id}`,id,date,JSON.stringify(payload),date]);
+    };
+    await add(12,'RATING','2026-10-12T18:00:00.000Z',[2,3,8]);
+    await add(13,'CASUAL','2026-11-12T18:00:00.000Z',[2]);
+    const endpoint = '/api/player/profiles/p1/vote-evidence';
+    expect((await request(app).get(endpoint)).status).toBe(401);
+    expect((await request(app).get(endpoint).set('Cookie',p2Cookie)).status).toBe(403);
+    const own = await request(app).get(endpoint+'?format=RATING').set('Cookie',p1Cookie);
+    expect(own.status).toBe(200);
+    expect(own.headers['cache-control']).toContain('no-store');
+    const summary = await request(app).get('/api/player/profiles/p1/summary?format=RATING').set('Cookie',p1Cookie);
+    expect(own.body.share).toEqual(summary.body.game_stats.votesAsRed);
+    expect(own.body.unknown).toBe(summary.body.game_stats.actions.votes.red.unknown);
+    expect(own.body.share).toEqual({count:1,total:2,percent:50});
+    expect(own.body.unknown).toBe(1);
+    expect(own.body.votes.map((vote:any)=>[vote.gameId,vote.number,vote.targetSeat,vote.targetRole])).toEqual([
+      ['club:12',1,2,'mafia'],['club:12',2,3,'citizen'],['club:12',3,8,null],
+    ]);
+    expect(own.body.votes[0]).toMatchObject({gameKey:'club:12',ownRole:'sheriff',round:2,critical:null});
+    expect(own.body.votes[0].title).toBeTruthy();
+    const all = await request(app).get(endpoint).set('Cookie',p1Cookie);
+    expect(all.body.share).toEqual({count:2,total:3,percent:66.7});
+    expect(all.body.votes).toHaveLength(4);
+    // Public aggregate stays public, but never includes the evidence payload.
+    const other = await request(app).get('/api/player/profiles/p1/summary').set('Cookie',p2Cookie);
+    expect(other.body.game_stats.votesAsRed.total).toBe(3);
+    expect(other.body.votes).toBeUndefined();
+    await db.run(`UPDATE players SET profile_visibility_json=? WHERE id='p1'`,[JSON.stringify({game_statistics:false})]);
+    expect((await request(app).get(endpoint).set('Cookie',p2Cookie)).status).toBe(403);
+    expect((await request(app).get('/api/player/profiles/p1/summary').set('Cookie',p2Cookie)).body.game_stats).toBeNull();
+    expect((await request(app).get(endpoint).set('Cookie',`organizer_token=${generateOrganizerToken()}`)).body.votes).toHaveLength(4);
   });
 
   it('respects explicit public identity visibility without leaking phone by default', async () => {

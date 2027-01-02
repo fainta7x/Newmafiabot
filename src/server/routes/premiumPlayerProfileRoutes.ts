@@ -11,6 +11,7 @@ import {
   loadPremiumProfileGames,
   loadPremiumProfileRoles,
   loadPremiumProfileSummary,
+  loadPremiumVoteEvidence,
   type PremiumProfileRange,
 } from '../services/premiumPlayerProfileService.ts';
 import {
@@ -92,6 +93,22 @@ router.get('/profiles/:playerId/summary', async (req, res) => {
     return res.json({ ...summary, staff, player: { ...summary.player, curse_until } });
   } catch (error: any) {
     return res.status(500).json({ error: error?.message || 'Не удалось загрузить профиль' });
+  }
+});
+
+// Individual votes are private even when the aggregate is public.
+router.get('/profiles/:playerId/vote-evidence', async (req, res) => {
+  const viewer = requireViewer(req, res);
+  if (!viewer) return;
+  const playerId = String(req.params.playerId);
+  if (!viewer.organizer && viewer.viewerId !== playerId) return res.status(403).json({ error: 'Детали голосований доступны только игроку и организатору' });
+  try {
+    const access = await canViewPlayer(req.db, playerId);
+    if (!access.ok) return res.status(access.status).json({ error: access.error });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(await loadPremiumVoteEvidence(req.db, playerId, scopeFilter(req)));
+  } catch (error: any) {
+    return res.status(500).json({ error: error?.message || 'Не удалось загрузить детали голосований' });
   }
 });
 

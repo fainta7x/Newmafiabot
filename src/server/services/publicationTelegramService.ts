@@ -1,6 +1,6 @@
 import type { DatabaseWrapper } from '../../db/index.ts';
 import { publicTelegramResult } from './messageDeliveryCertainty.ts';
-import { deliverPublication, type PublicationContext, type PublicationResult } from './publicationDeliveryService.ts';
+import { deliverPublication, isDateChoiceCreation, type PublicationContext, type PublicationResult } from './publicationDeliveryService.ts';
 
 type Request = { method: string; fields: Record<string, unknown>; photos?: { data: string; mime: string; name: string; field: string }[]; expectedMessages?: number };
 /** Errors raised before a connection exists: the request cannot have reached Telegram. */
@@ -40,6 +40,11 @@ export async function sendPublicTelegram(db: DatabaseWrapper, request: Request, 
       if (started && code && CONNECT_FAILURES.has(code)) {
         console.warn(`[PUBLICATION] Telegram ${stored.method} not sent (${code}), will retry`);
         return { ok:false, certainty:'rejected', temporary:true, retryAfter:30, error:`Telegram недоступен (${code}), повтор` };
+      }
+      // For the single interactive date-choice post, a lost acknowledgement
+      // cannot authorize another set of registration buttons. Reconcile its ID.
+      if (started && context && isDateChoiceCreation(context.key,context.kind,context.entityId||null) && (code || isNetworkFailure(error))) {
+        return {ok:false,certainty:'uncertain',error:'Пост мог выйти. Проверьте публикацию в разделе «Дела».'};
       }
       // The request may have left, but no answer came (2026-11-19: «fetch failed (ETIMEDOUT)» at 10:00 while Amvera had
       // network trouble; the owner: «если в 10 не получилось, пускай каждые 15 минут… отправляет, если нет. И так по

@@ -12,6 +12,7 @@ import { castEveningVote } from '../services/eveningVotingService.ts';
 import { randomUUID } from 'node:crypto';
 import { GiftCollectionError, giftPledgeConfirmation, setPlayerGiftChoice } from '../services/giftCollectionService.ts';
 import { Router } from 'express';
+import { answerDateChoice } from '../services/eveningDateChoiceService.ts';
 import { botServiceAuth } from '../botServiceAuth.ts';
 import { loadPlayerAchievementProfile } from '../services/playerAchievementsService.ts';
 import { normalizeEveningFormat } from '../../lib/eveningFormat.ts';
@@ -34,6 +35,12 @@ const router = Router();
 router.use(botServiceAuth);
 
 const EVENING_RESPONSE_STATUSES = new Set(['going', 'late', 'thinking', 'declined']);
+
+// A Telegram callback can change only its linked player's preliminary date choice.
+router.post('/evening-date-choices/:id/answer', async(req,res)=>{
+  try { return res.json(await answerDateChoice(req.db,String(req.params.id),req.body?.telegram_user_id,req.body?.answer,req.body?.chat_id,req.body?.message_id)); }
+  catch(e:any){return res.status(Number(e.statusCode||500)).json({error:e.message||'Не удалось сохранить ответ',code:e.code});}
+});
 
 router.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'mafia-webapp', api_version: '1' });

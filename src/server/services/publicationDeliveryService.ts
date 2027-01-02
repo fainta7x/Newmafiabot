@@ -65,6 +65,28 @@ export async function listHeldPublications(db: DatabaseWrapper) {
     FROM publication_deliveries WHERE status='uncertain' OR (status='ready' AND COALESCE(json_extract(payload,'$.legacy'),0)<>1) OR (status='sending' AND updated_at<=?) ORDER BY created_at,delivery_key`,[new Date(Date.now()-STALE_MS).toISOString()]);
 }
 
+// A preliminary date poll is interactive: an accepted delivery must retain the
+// exact message ID, unlike informational posts that can be reconciled by text alone.
+export function isDateChoiceCreation(key:string,kind:string,entityId:string|null) {
+  return kind==='evening_date_choice' && !!entityId && key===`evening-date-choice:${entityId}`;
+}
+function dateChoiceEvidenceId(evidence:string,chatId:string,topicId:unknown):string {
+  const value=evidence.trim();
+  const link=value.match(/^https:\/\/t\.me\/c\/(\d+)\/(?:(\d+)\/)?(\d+)$/);
+  const id=link ? (chatId===`-100${link[1]}` && (!link[2] || link[2]===String(topicId)) ? link[3] : '') : value;
+  if(!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
+    throw Object.assign(new Error('Укажите ID исходного поста или ссылку на него в указанной группе'),{statusCode:400});
+  }
+  return id;
+}
+export async function confirmDateChoiceDelivery(db:DatabaseWrapper,id:string,chatId:unknown,topicId:unknown,messageId:string) {
+  // The target was frozen before dispatch. Never bind a different chat/topic or
+  // replace an existing message, even when a late delivery result is recovered.
+  await db.run("UPDATE evening_date_choices SET status='open',message_id=?,updated_at=? WHERE id=? AND status='draft' AND chat_id=? AND COALESCE(topic_id,0)=?",[messageId,new Date().toISOString(),id,String(chatId),Number(topicId||0)]);
+  const row=await db.get<any>('SELECT status,message_id,chat_id,topic_id FROM evening_date_choices WHERE id=?',[id]);
+  if(!row||row.status==='draft'||row.message_id!==messageId||row.chat_id!==String(chatId)||Number(row.topic_id||0)!==Number(topicId||0))throw Object.assign(new Error('Не удалось связать исходный пост со сбором'),{statusCode:409});
+}
+
 export async function reconcilePublication(db: DatabaseWrapper, input: { key: string; attemptId: string; decision: string; actor: string; evidence?: string; confirmed?: boolean }) {
   await ensurePublicationDeliverySchema(db);
   await recoverStalePublicationDeliveries(db);
@@ -72,9 +94,20 @@ export async function reconcilePublication(db: DatabaseWrapper, input: { key: st
     throw Object.assign(new Error('Подтвердите результат проверки публикации'), { statusCode: 400 });
   }
   await db.transaction(async (tx) => {
+    let manualResult:Record<string,unknown>={ok:true,certainty:'accepted',manual:true,url:input.evidence||null};
+    if(input.decision==='accepted'&&input.key.startsWith('evening-date-choice:')) {
+      const row=await tx.get<any>("SELECT * FROM publication_deliveries WHERE delivery_key=? AND attempt_id=? AND status='uncertain'",[input.key,input.attemptId]);
+      if(!row)throw Object.assign(new Error('Состояние уже изменилось. Обновите список.'),{statusCode:409});
+      if(isDateChoiceCreation(input.key,row.kind,row.entity_id)) {
+        const fields=JSON.parse(row.payload).fields;
+        const messageId=dateChoiceEvidenceId(input.evidence||'',String(fields.chat_id),fields.message_thread_id);
+        await confirmDateChoiceDelivery(tx,row.entity_id,fields.chat_id,fields.message_thread_id,messageId);
+        manualResult={...manualResult,ids:[messageId]};
+      }
+    }
     const changed = await tx.run(`UPDATE publication_deliveries SET status=?,result=?,updated_at=?
       WHERE delivery_key=? AND attempt_id=? AND status='uncertain'`, [input.decision === 'accepted' ? 'accepted' : 'ready',
-      input.decision === 'accepted' ? JSON.stringify({ ok: true, certainty: 'accepted', manual: true, url: input.evidence || null }) : null,
+      input.decision === 'accepted' ? JSON.stringify(manualResult) : null,
       new Date().toISOString(), input.key, input.attemptId]);
     if (!changed.changes) throw Object.assign(new Error('Состояние уже изменилось. Обновите список.'), { statusCode: 409 });
     if (input.key.startsWith('club:')) {

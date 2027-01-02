@@ -9,6 +9,8 @@ import { OrganizerEventsCalendar } from './OrganizerEventsCalendar.tsx';
 import { TournamentDetailView } from './tournaments/TournamentDetailView.tsx';
 import { TournamentsList } from './tournaments/TournamentsList.tsx';
 import WeekEventsPanel from './WeekEventsPanel.tsx';
+import EveningDateChoicePanel from './EveningDateChoicePanel.tsx';
+import {useClubOwner} from './useClubOwner.ts';
 import { formatRubles } from '../../lib/formatRubleAmount.ts';
 
 type Props = {
@@ -95,6 +97,7 @@ const EventRow = ({ evening, onOpenEvening, history = false }: { evening: GameEv
 };
 
 export const EveningsList: React.FC<Props> = ({ evenings, onOpenEvening, initialCreateOpen = false, onInitialCreateHandled, initialTournamentId = null, onInitialTournamentHandled, eveningsFooter }) => {
+  const clubOwner = useClubOwner();
   const [tab, setTab] = useState<'evenings' | 'tournaments' | 'custom'>('evenings');
   const [timeView, setTimeView] = useState<TimeView>('current');
   const [showCalendar, setShowCalendar] = useState(false);
@@ -218,6 +221,7 @@ export const EveningsList: React.FC<Props> = ({ evenings, onOpenEvening, initial
     {/* Non-mafia events are a third kind next to evenings and tournaments (owner, 2026-10-01), not a block under the list. */}
     {!tournamentId ? <SegmentedControl ariaLabel="Типы событий" value={tab} items={[{ value: 'evenings', label: 'Вечера' }, { value: 'tournaments', label: 'Турниры' }, ...(eveningsFooter ? [{ value: 'custom' as const, label: 'Свои события' }] : [])]} onValueChange={(value) => { setTab(value); setTournamentId(null); setShowCalendar(false); }} /> : null}
 
+    {tab === 'evenings' && !tournamentId && clubOwner !== false && <EveningDateChoicePanel evenings={evenings} onOpenEvening={onOpenEvening} />}
     {tab === 'evenings' && !tournamentId ? <div className="rounded-[16px] border border-white/[0.08] bg-white/[0.03] p-1.5">
       <SegmentedControl ariaLabel="Период событий" value={timeView} items={[{ value: 'current', label: 'Актуальное' }, { value: 'future', label: `Будущее${clusters.future.length ? ` · ${clusters.future.length}` : ''}` }, { value: 'history', label: 'История' }]} onValueChange={setTimeView} />
       <button type="button" onClick={() => setFiltersOpen((value) => !value)} aria-expanded={filtersOpen} className="mt-1.5 flex min-h-11 w-full items-center justify-between rounded-[11px] px-3 text-[13px] font-semibold text-white/55 active:bg-white/[0.05]"><span className="inline-flex items-center gap-2"><Filter className="h-4 w-4" /> {activeFormatLabel}</span><span aria-hidden="true">{filtersOpen ? '▴' : '▾'}</span></button>

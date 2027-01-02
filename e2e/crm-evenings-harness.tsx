@@ -133,9 +133,28 @@ const scenario=new URLSearchParams(window.location.search).get('scenario');
 const rescheduleScenario=scenario==='reschedule';
 const adoptionScenario=scenario==='telegram-adoption';
 let adopted=false;
+let dateChoiceFixture:any=null;
 globalThis.fetch = async (input: RequestInfo | URL,init?:RequestInit) => {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const url = new URL(raw, window.location.origin);
+  if (scenario==='date-choice' && url.pathname.startsWith('/api/evening-date-choices')) {
+    if (url.pathname==='/api/evening-date-choices' && init?.method==='POST') {
+      const body=JSON.parse(String(init.body));
+      dateChoiceFixture={id:'synthetic-date-choice',...body,status:'draft',votes:[],counts:{first:0,second:0,both:0},post:{text:'Тестовый сбор на две даты',reply_markup:{inline_keyboard:[[{text:new Date(`${body.first_date}T12:00:00Z`).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'})},{text:new Date(`${body.second_date}T12:00:00Z`).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'})}],[{text:'Могу в оба дня'}]]}}};
+      return jsonResponse(dateChoiceFixture);
+    }
+    if (url.pathname==='/api/evening-date-choices') return jsonResponse(dateChoiceFixture?[dateChoiceFixture]:[]);
+    if (!dateChoiceFixture) return jsonResponse({error:'Сбор отсутствует'},404);
+    if (url.pathname.endsWith('/publish') && init?.method==='POST') {
+      document.body.dataset.dateChoicePublished='1';
+      dateChoiceFixture={...dateChoiceFixture,status:'open',votes:[{player_id:'p1',nickname:'Синтетический игрок',answer:3}],counts:{first:1,second:1,both:1}};
+    }
+    if (url.pathname.endsWith('/resolve') && init?.method==='POST') {
+      const body=JSON.parse(String(init.body));if(body.evening_id!=='later')return jsonResponse({error:'Unexpected fixture event'},400);
+      dateChoiceFixture={...dateChoiceFixture,status:'resolved',chosen_evening_id:'later',added:1,skipped:[]};
+    }
+    return jsonResponse(dateChoiceFixture);
+  }
   if (adoptionScenario) {
     if (url.pathname === '/api/telegram-settings/evenings/telegram-adoption') {
       return jsonResponse({

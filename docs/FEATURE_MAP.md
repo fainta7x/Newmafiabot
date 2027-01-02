@@ -1,3 +1,7 @@
+## Preliminary club evening date choice
+
+- `EveningDateChoicePanel.tsx` in `EveningsList.tsx`; owner-only `/api/evening-date-choices` (`eveningDateChoiceRoutes.ts`); planning and votes in `eveningDateChoiceService.ts`, no duplicate evening or participant entity. `evdate:<id>:1|2|3` calls the authenticated `/api/bot/evening-date-choices/:id/answer` in `botRoutes.ts` via `handlers/crm_evening_response.py`/`bot_api.py`. `publicationTelegramService.ts` handles the one post and edits that post after resolution. Actual enrollment uses `replacePlayerSlotSelection`, with batch refresh after commit. Tests `eveningDateChoice.test.ts`, `EveningDateChoicePanel.test.tsx`, `test_evening_vote_bot.py` and CRM previews.
+
 ## Общая загрузка CRM и Player
 
 - Transport cache: `src/lib/appReadCache.ts`, installation `src/main.tsx`; TTL/bounds/fresh-only policy and cross-tab invalidation live there. Tests: `appReadCache.test.ts`.
@@ -515,7 +519,7 @@ Role metadata/types: `src/shared/gameRoles.ts`. Shared icon, card mark and inlin
 
 ### Public-post acknowledgement and recovery
 
-`src/server/services/publicationDeliveryService.ts` owns durable public attempts, frozen request/target, certainty, startup cutover and versioned decisions. `publicationTelegramService.ts` requires valid Telegram message IDs (every album item); `publicationRecoveryService.ts` projects CRM metadata and replays an explicitly released saved request. `/api/crm/publications/held` and `/reconcile` in `crmRoutes.ts` serve full club organizers; `PublicationRecoveryQueue.tsx` lives in OrganizerAgenda («Дела»). Consumers: today, cancellation, reschedule, club/MVP/tournament results and poker/custom announcements. Personal queues and weekly sync/outbox keep their own policies.
+`src/server/services/publicationDeliveryService.ts` owns durable public attempts, frozen request/target, certainty, startup cutover and versioned decisions. `publicationTelegramService.ts` requires valid Telegram message IDs (every album item); `publicationRecoveryService.ts` projects CRM metadata and replays an explicitly released saved request. `/api/crm/publications/held` and `/reconcile` in `crmRoutes.ts` serve full club organizers; `PublicationRecoveryQueue.tsx` lives in OrganizerAgenda («Дела»). Consumers: today, cancellation, reschedule, club/MVP/tournament results and poker/custom announcements. The preliminary evening date choice also uses the ledger: ambiguous creation is held; manual confirmation requires the original message ID or a matching private group link and binds the same post, explicit absence replay opens the poll on acknowledgement. Personal queues and weekly sync/outbox keep their own policies.
 
 ### Fair virtual role deck
 

@@ -428,3 +428,23 @@ async def handle_gift_collection_choice(callback: CallbackQuery):
             print(f"[GIFT COLLECTION] Choice saved, but the message was not updated: {exc}")
         return
     await callback.answer(result.get("message") or "Не удалось сохранить выбор. Попробуй позже.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("evdate:"))
+async def handle_evening_date_choice(callback: CallbackQuery):
+    from bot_api import submit_evening_date_choice
+    from uuid import UUID
+    try:
+        _, choice_id, raw = callback.data.split(":", 2)
+        answer = int(raw)
+        if answer not in (1, 2, 3) or str(UUID(choice_id)) != choice_id or not callback.message:
+            raise ValueError()
+    except (AttributeError, ValueError):
+        await callback.answer("Некорректная кнопка", show_alert=True)
+        return
+    result = await submit_evening_date_choice(choice_id, callback.from_user.id, answer, callback.message.chat.id, callback.message.message_id)
+    if result.get("success"):
+        await callback.answer(f"Ответ сохранён: {result.get('label', '')}", show_alert=True)
+    else:
+        text = {"closed": "Сбор уже закрыт", "player_not_found": "Сначала зарегистрируйтесь в личном чате с ботом (/start)", "first_application_required": "Сначала завершите регистрацию в клубе", "forbidden": "Вам пока недоступна запись на клубный вечер"}.get(result.get("error"), "Не удалось сохранить ответ. Попробуйте ещё раз.")
+        await callback.answer(text, show_alert=True)

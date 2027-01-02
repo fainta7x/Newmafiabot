@@ -1,0 +1,37 @@
+import {useEffect,useState} from 'react';
+import type {GameEvening} from '../../lib/api.ts';
+import {normalizeEveningFormat} from '../../lib/eveningFormat.ts';
+import MobileSheet from '../ui/MobileSheet.tsx';
+
+type Choice={id:string;first_date:string;second_date:string;status:'draft'|'open'|'resolved'|'cancelled';chosen_evening_id?:string|null};
+type Detail=Choice&{votes:{player_id:string;nickname:string;answer:number}[];counts:{first:number;second:number;both:number};post:{text:string;reply_markup:{inline_keyboard:{text:string}[][]}};added?:number;skipped?:string[];postWarning?:string|null};
+const dateLabel=(day:string)=>new Date(`${day}T12:00:00Z`).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'});
+const moscowDay=(date:Date)=>date.toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
+const field='w-full min-h-11 rounded-xl border border-white/15 bg-[#111217] px-3 text-white';
+const button='min-h-11 rounded-xl border border-white/15 bg-white/10 px-3 font-semibold text-white disabled:opacity-40';
+async function request<T>(path:string,body?:object):Promise<T>{
+ const r=await fetch(`/api/evening-date-choices${path}`,{credentials:'include',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+ const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'Не удалось выполнить действие');return data;
+}
+export default function EveningDateChoicePanel({evenings,onOpenEvening}:{evenings:GameEvening[];onOpenEvening:(id:string)=>void}){
+ const [open,setOpen]=useState(false),[choices,setChoices]=useState<Choice[]>([]),[detail,setDetail]=useState<Detail|null>(null),[first,setFirst]=useState(''),[second,setSecond]=useState(''),[target,setTarget]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const load=async()=>{setBusy(true);setError('');try{setChoices(await request<Choice[]>(''));}catch(e:any){setError(e.message);}finally{setBusy(false);}};
+ const inspect=async(id:string)=>{setBusy(true);setError('');setTarget('');try{setDetail(await request<Detail>(`/${encodeURIComponent(id)}`));}catch(e:any){setError(e.message);}finally{setBusy(false);}};
+ useEffect(()=>{if(open){void load();}},[open]);
+ const create=async()=>{setBusy(true);setError('');try{const c=await request<Choice>('',{first_date:first,second_date:second});setDetail(await request<Detail>(`/${c.id}`));setChoices(await request<Choice[]>(''));}catch(e:any){setError(e.message);}finally{setBusy(false);}};
+ const mutate=async(action:'publish'|'resolve')=>{if(!detail)return;setBusy(true);setError('');try{setDetail(await request<Detail>(`/${detail.id}/${action}`,action==='resolve'?{evening_id:target}:{}));setChoices(await request<Choice[]>(''));}catch(e:any){setError(e.message);}finally{setBusy(false);}};
+ const targets=detail?evenings.filter(e=>e.status==='published'&&!e.settled_at&&normalizeEveningFormat(e.format)==='CASUAL'&&new Date(e.starts_at)>new Date()&&[detail.first_date,detail.second_date].includes(moscowDay(new Date(e.starts_at)))):[];
+ const valid=first&&second&&first!==second&&first>=moscowDay(new Date())&&second>=moscowDay(new Date());
+ return <><button type="button" className={`${button} w-full text-sm`} onClick={()=>{setOpen(true);setDetail(null);}}>Выбрать дату вечера · общий пост</button>
+ <MobileSheet open={open} onClose={()=>{if(!busy)setOpen(false);}} title="Выбор даты вечера" subtitle="Один пост в клубной группе. Ответы видны отдельно по двум датам." footer={<button type="button" disabled={busy} className={`${button} w-full`} onClick={()=>{setOpen(false);}}>Закрыть</button>}>
+ <div className="space-y-4" data-testid="evening-date-choice-panel">
+ {error&&<p role="alert" className="text-sm text-rose-200">{error}</p>}
+ {!detail?<><div className="space-y-2"><label className="block text-sm">Первая дата<input type="date" className={field} min={moscowDay(new Date())} value={first} onChange={e=>setFirst(e.target.value)}/></label><label className="block text-sm">Вторая дата<input type="date" className={field} min={moscowDay(new Date())} value={second} onChange={e=>setSecond(e.target.value)}/></label><button type="button" disabled={busy||!valid} className={`${button} w-full`} onClick={()=>void create()}>Подготовить пост</button></div>
+ <section className="space-y-2"><h3 className="font-semibold">Предыдущие сборы</h3>{choices.map(c=><button type="button" key={c.id} disabled={busy} className={`${button} w-full text-left`} onClick={()=>void inspect(c.id)}>{dateLabel(c.first_date)} / {dateLabel(c.second_date)} · {c.status==='open'?'Сбор открыт':c.status==='draft'?'Черновик':c.status==='resolved'?'Дата выбрана':'Закрыт'}</button>)}{!choices.length&&!busy&&<p className="text-sm text-white/55">Сборов пока нет.</p>}</section></>:
+ <><button type="button" disabled={busy} className={button} onClick={()=>{setDetail(null);void load();}}>← Все сборы</button>{detail.status==='draft'&&<div className="rounded-2xl border border-white/15 bg-white/5 p-3 whitespace-pre-wrap text-sm">{detail.post.text}<div className="mt-3 space-y-2">{detail.post.reply_markup.inline_keyboard.map((row,i)=><div key={i} className="grid grid-flow-col auto-cols-fr gap-2">{row.map(b=><div key={b.text} className="rounded-lg bg-white/10 p-2 text-center">{b.text}</div>)}</div>)}</div></div>}
+ {detail.status==='draft'?<button type="button" disabled={busy} onClick={()=>void mutate('publish')} className={`${button} w-full`}>Опубликовать в Telegram</button>:<><div className="grid grid-cols-2 gap-3">{([['first_date','first',1],['second_date','second',2]] as const).map(([key,count,mask])=><div key={key} className="min-w-0 rounded-xl bg-white/5 p-3"><h3 className="font-semibold">{dateLabel(detail[key])} · {detail.counts[count]}</h3><ul className="mt-2 text-sm space-y-1">{detail.votes.filter(v=>v.answer&mask).map(v=><li key={v.player_id} className="break-words">{v.nickname}{v.answer===3?' · оба дня':''}</li>)}</ul></div>)}</div><p className="text-sm text-white/60">Могут в оба дня: {detail.counts.both}.</p><button type="button" disabled={busy} className={`${button} w-full`} onClick={()=>void inspect(detail.id)}>Обновить ответы</button></>}
+ {detail.status==='open'&&<div className="space-y-2 rounded-xl border border-white/15 p-3"><h3 className="font-semibold">Подтвердить дату и перенести запись</h3><p className="text-sm text-white/60">Выберите обычный клубный вечер с открытой записью. Если его ещё нет, создайте его на нужную дату.</p><label className="block text-sm">Выбранный вечер<select className={field} value={target} onChange={e=>setTarget(e.target.value)}><option value="">Выберите вечер</option>{targets.map(e=><option key={e.id} value={e.id}>{dateLabel(moscowDay(new Date(e.starts_at)))} · {e.title}</option>)}</select></label><button type="button" disabled={busy||!target} className={`${button} w-full`} onClick={()=>void mutate('resolve')}>Подтвердить и записать игроков</button></div>}
+ {detail.status==='resolved'&&<div className="space-y-2 text-sm"><p>Дата подтверждена. Сбор закрыт.{detail.added!==undefined?` Добавлено игроков: ${detail.added}.`:''}</p>{detail.postWarning&&<p role="alert">Записи сохранены. Пост не обновился: {detail.postWarning}</p>}{detail.skipped?.length?<p>Не изменены существующие или недоступные записи: {detail.skipped.join(', ')}</p>:null}{detail.chosen_evening_id&&<button type="button" className={button} onClick={()=>{setOpen(false);onOpenEvening(detail.chosen_evening_id!);}}>Открыть выбранный вечер</button>}</div>}
+ </>}
+ </div></MobileSheet></>;
+}

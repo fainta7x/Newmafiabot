@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Edit, Plus, Trash2 } from 'lucide-react';
 import { api, type EveningTable, type GameEvening } from '../../lib/api';
 import ConfirmDialog from '../ui/ConfirmDialog.tsx';
@@ -29,26 +29,50 @@ export const EveningTablesView: React.FC<EveningTablesViewProps> = ({ eveningId,
   // A table is a name and its judge (owner, 2026-11-15). The first table is the evening's own: its judge is the evening judge.
   const [form, setForm] = useState({ name: '', host_player_id: '' });
   const [staff, setStaff] = useState<EveningStaff | null>(null);
+  const [staffStatus, setStaffStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const staffRequest = useRef(0);
+  const eveningRequest = useRef(0);
+
+  // A failed staff lookup is not evidence that the evening has no judge.
+  const loadStaff = async () => {
+    const request = ++staffRequest.current;
+    setStaffStatus('loading');
+    try {
+      const data = await getJson<EveningStaff>(`/api/evenings/${encodeURIComponent(eveningId)}/staff`, 'Не удалось загрузить судей');
+      if (request !== staffRequest.current) return;
+      setStaff(data);
+      setStaffStatus('ready');
+    } catch {
+      if (request !== staffRequest.current) return;
+      setStaff(null);
+      setStaffStatus('error');
+    }
+  };
 
   const load = async () => {
+    const request = ++eveningRequest.current;
     setLoading(true);
     setError(null);
     try {
       const data = await api.getEvening(eveningId);
+      if (request !== eveningRequest.current) return;
       setEvening(data);
       setTables(data.tables || []);
-      setStaff(await getJson<EveningStaff>(`/api/evenings/${encodeURIComponent(eveningId)}/staff`, 'Не удалось загрузить судей').catch(() => null));
+      await loadStaff();
     } catch (err: any) {
-      setError(err?.message || 'Не удалось загрузить столы');
+      if (request === eveningRequest.current) setError(err?.message || 'Не удалось загрузить столы');
     } finally {
-      setLoading(false);
+      if (request === eveningRequest.current) setLoading(false);
     }
   };
 
-  useEffect(() => { void load(); }, [eveningId]);
+  useEffect(() => {
+    void load();
+    return () => { eveningRequest.current += 1; staffRequest.current += 1; };
+  }, [eveningId]);
 
   const primaryId = tables[0]?.id || '';
-  const eveningJudge = staff?.judge?.nickname || '';
+  const eveningJudge = staffStatus === 'loading' ? 'Загружаем судью…' : staffStatus === 'error' ? 'Не удалось загрузить судью' : (staff?.judge?.nickname || '');
   const tableJudge = (table: EveningTable) => table.id === primaryId ? (eveningJudge || 'Не назначен') : (table.host_name || 'Не назначен');
   const isReadonly = !isEditableEvening(evening);
 
@@ -163,7 +187,10 @@ export const EveningTablesView: React.FC<EveningTablesViewProps> = ({ eveningId,
                   <strong className="truncate text-[14px] text-text-primary">{table.name}</strong>
                 </div>
                 <span className="mt-1 block text-[12px] text-text-secondary">Судья: <strong className="text-text-primary">{tableJudge(table)}</strong></span>
-                {table.id === primaryId ? <span className="mt-0.5 block text-[11px] text-text-muted">Судья вечера · меняется в «Команда вечера»</span> : null}
+                {table.id === primaryId ? <>
+                  <span className="mt-0.5 block text-[11px] text-text-muted">Судья вечера · меняется в «Команда вечера»</span>
+                  {staffStatus === 'error' ? <button type="button" aria-label="Повторить загрузку судьи" onClick={() => void loadStaff()} className="min-h-11 font-semibold text-[12px] text-accent">Повторить</button> : null}
+                </> : null}
               </div>
               {!isReadonly && (
                 <div className="flex gap-1.5">
@@ -211,13 +238,16 @@ export const EveningTablesView: React.FC<EveningTablesViewProps> = ({ eveningId,
           </label>
 
           {editing?.id !== primaryId || !editing ? (
-            <label className="block">
-              <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">Судья стола</span>
-              <select data-testid="table-judge-select" value={form.host_player_id} onChange={(event) => setForm({ ...form, host_player_id: event.target.value })} className={inputClass}>
+            <div className="block">
+              <span id="table-judge-label" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">Судья стола</span>
+              {staffStatus === 'ready' ? <select data-testid="table-judge-select" aria-labelledby="table-judge-label" value={form.host_player_id} onChange={(event) => setForm({ ...form, host_player_id: event.target.value })} className={inputClass}>
                 <option value="">Не назначен</option>
                 {(staff?.judges || []).map((judge) => <option key={judge.id} value={judge.id}>{judge.nickname}</option>)}
-              </select>
-            </label>
+              </select> : <div className="rounded-[12px] border border-border-soft bg-surface-2 px-3 py-2 text-[12px] text-text-secondary">
+                <span>{staffStatus === 'loading' ? 'Загружаем список судей…' : 'Не удалось загрузить судей'}</span>
+                {staffStatus === 'error' ? <button type="button" aria-label="Повторить загрузку судей" onClick={() => void loadStaff()} className="block min-h-11 font-semibold text-accent">Повторить</button> : null}
+              </div>}
+            </div>
           ) : null}
         </div>
       </MobileSheet>

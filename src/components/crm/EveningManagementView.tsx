@@ -69,7 +69,9 @@ export const EveningManagementView: React.FC<EveningManagementViewProps> = ({
       setMoreOpen(false);
       return;
     }
-    setPane(normalizePane(initialPane));
+    // A generic return to «Вечер» is not a request to change its last pane.
+    // The parent keys this workspace by eveningId; an explicit route still takes precedence.
+    if (active && initialPane) setPane(normalizePane(initialPane));
     setMoreOpen(false);
   }, [initialAddOpen, initialPane, eveningId, active]);
 

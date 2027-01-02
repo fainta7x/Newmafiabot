@@ -130,6 +130,29 @@ for (const width of [360, 390]) {
       // The player added by hand has arrived (#1114), so he owes for the evening too.
       await payments.getByTestId('evening-payment-row-ep-manual').getByRole('button', { name: 'Принять оплату', exact: true }).click();
       await expect(payments.getByText('Все оплаты отмечены.')).toBeVisible();
+      await page.getByRole('button', {name:'Игры', exact:true}).click();
+      await expect(page.getByRole('button', {name:'Игры', exact:true})).toHaveAttribute('aria-current','page');
+      await page.getByRole('button', {name:'Вечер', exact:true}).click();
+      await expect(nav.getByRole('button',{name:'Оплата',exact:true})).toHaveAttribute('aria-current','page');
+      await expect(payments).toBeVisible();
+    });
+
+    test('distinguishes a judge lookup failure from an empty assignment and recovers on retry', async ({page},testInfo) => {
+      await page.goto('/e2e/crm-evening-roster.html?staff-error');
+      const nav=page.getByRole('navigation',{name:'Рабочие разделы вечера'});
+      await nav.getByRole('button',{name:'Ещё',exact:true}).click();
+      await nav.getByRole('button',{name:'Столы',exact:true}).click();
+      await expect(page.getByText('Не удалось загрузить судью',{exact:true})).toBeVisible();
+      await expect(page.getByText('Не назначен',{exact:true})).toHaveCount(0);
+      await expectNoHorizontalOverflow(page,'judge lookup failure');
+      await attachViewport(page,testInfo,`crm-staff-error-${width}.png`);
+      // Synthetic endpoint recovers, only the user's retry should refresh the data.
+      await page.evaluate(()=>{ document.body.dataset.staffOnline='yes'; });
+      await page.getByRole('button',{name:'Повторить загрузку судьи'}).click();
+      await expect(page.getByText('Тестовый судья',{exact:true})).toBeVisible();
+      await expect(page.getByRole('button',{name:'Повторить загрузку судьи'})).toHaveCount(0);
+      await expectNoHorizontalOverflow(page,'judge lookup recovered');
+      await attachViewport(page,testInfo,`crm-staff-recovered-${width}.png`);
     });
   });
 }

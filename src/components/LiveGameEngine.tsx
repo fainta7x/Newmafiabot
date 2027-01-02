@@ -851,7 +851,9 @@ export default function LiveGameEngine({ players, initialJudgeId, onGameFinished
     // After the result (stage «resolved», the farewell speeches) there is no voting left to cancel.
     const votingInProgress = phase === 'day_voting' && votingStage !== 'resolved';
     const currentVotingIsCancelled = removalApplied && wasAtTable && votingInProgress && !votingAlreadyDecided;
-    const committedDiscipline = removalApplied && phase === 'day_voting' ? resetNextVotingCancelled(next) : next;
+    // Consume this cancellation only when the removed player was alive and a voting is still in progress.
+    // During the completed vote's farewell/extra speech, it instead belongs to the nearest future voting.
+    const committedDiscipline = removalApplied && wasAtTable && votingInProgress ? resetNextVotingCancelled(next) : next;
     setDiscipline(committedDiscipline);
     syncDisciplinePlayer(committedDiscipline, pending.slot);
     setPendingDisciplineConfirmation(null);

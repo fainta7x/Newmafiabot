@@ -175,3 +175,29 @@ for (const width of [360,390]) {
     });
   });
 }
+
+for (const [width,height] of [[360,640],[390,844],[1366,768]]) {
+  test(`one date selection post at ${width}x${height}`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    await page.goto('/e2e/crm-evenings.html?scenario=date-choice');
+    await page.getByRole('button',{name:'Выбрать дату вечера · общий пост'}).click();
+    const date=offset=>{ const d=new Date(Date.now()+offset*86400000); d.setHours(20,0,0,0); return d.toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'}); };
+    await page.getByLabel('Первая дата').fill(date(3));
+    await page.getByLabel('Вторая дата').fill(date(9));
+    await page.getByRole('button',{name:'Подготовить пост'}).click();
+    await expect(page.getByText('Тестовый сбор на две даты')).toBeVisible();
+    await expect(page.getByText('Могу в оба дня')).toBeVisible();
+    expect(await page.evaluate(()=>document.body.dataset.dateChoicePublished)).toBeUndefined();
+    await expectNoHorizontalOverflow(page,'date choice draft');
+    await attachViewport(page,info,`date-choice-draft-${width}.png`);
+    await page.getByRole('button',{name:'Опубликовать один пост в Telegram'}).click();
+    await expect(page.getByText('Синтетический игрок · оба дня')).toHaveCount(2);
+    await page.getByLabel('Выбранный вечер').selectOption('later');
+    await expectNoHorizontalOverflow(page,'date choice tally');
+    await attachViewport(page,info,`date-choice-tally-${width}.png`);
+    await page.getByRole('button',{name:'Подтвердить и записать игроков'}).click();
+    await expect(page.getByText(/Добавлено игроков: 1/)).toBeVisible();
+    await page.getByRole('button',{name:'Открыть выбранный вечер'}).click();
+    await expect.poll(()=>page.evaluate(()=>document.body.dataset.openEvening)).toBe('later');
+  });
+}

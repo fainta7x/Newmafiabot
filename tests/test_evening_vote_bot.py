@@ -145,3 +145,18 @@ def test_an_additional_round_tap_votes_in_round_one(monkeypatch):
     # buttons already sent with the old `evr:` prefix still vote, not "bad status" (the RSVP handler hands them over)
     asyncio.run(responses.handle_crm_evening_response(FakeCallback(f"evr:{EVENING}:cccc3333"), None))
     assert calls == [(EVENING, 501, "cccc3333", 1), (EVENING, 501, "cccc3333", 1)]
+
+
+def test_date_choice_records_only_the_callback_users_selected_option(monkeypatch):
+    import bot_api
+    called = []
+    async def submit(choice_id, user_id, answer, chat_id, message_id):
+        called.append((choice_id, user_id, answer, chat_id, message_id))
+        return {'success': True, 'label': 'Могу в оба дня'}
+    monkeypatch.setattr(bot_api, 'submit_evening_date_choice', submit)
+    callback = FakeCallback(f'evdate:{EVENING}:3')
+    callback.message.chat = types.SimpleNamespace(id=-100500)
+    callback.message.message_id = 123
+    asyncio.run(responses.handle_evening_date_choice(callback))
+    assert called == [(EVENING, 501, 3, -100500, 123)]
+    assert callback.answers == [('Ответ сохранён: Могу в оба дня', True)]

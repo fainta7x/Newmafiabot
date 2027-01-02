@@ -124,7 +124,7 @@ export async function replacePlayerSlotSelection(
   eveningId: string,
   playerId: string,
   raw: unknown,
-  options: { notifyOrganizer?: boolean; source?: string; noviceLead?: boolean; explicitResponse?: EveningResponseStatus } = {},
+  options: { notifyOrganizer?: boolean; source?: string; noviceLead?: boolean; explicitResponse?: EveningResponseStatus; deferSync?: boolean } = {},
 ) {
   const { evening } = await ensureSlotsForEvening(db, eveningId);
   if (!isOpenEvening(evening)) throw Object.assign(new Error('Запись на это событие закрыта'), { statusCode: 409 });
@@ -187,9 +187,11 @@ export async function replacePlayerSlotSelection(
       await setParticipantResponse(tx as DatabaseWrapper, String(participant.id), ids.length ? (previousAnswer === 'late' && options.source !== 'telegram_quick_rsvp' ? 'late' : 'going') : clearedAnswer, { byPlayer: options.notifyOrganizer !== false, source: options.source || (ids.length ? 'slot_selection' : 'slot_selection_cleared'), preserveSlotSelection: ids.length > 0 });
     }
   });
-  await enqueueTelegramEveningSync(db, eveningId);
-  // Keep the existing VK announcement current immediately after a player changes
-  // their exact game plan; the periodic worker remains the recovery path.
-  kickVkLiveEveningSync(db);
+  if (!options.deferSync) {
+    await enqueueTelegramEveningSync(db, eveningId);
+    // Keep the existing VK announcement current immediately after a player changes
+    // their exact game plan; the periodic worker remains the recovery path.
+    kickVkLiveEveningSync(db);
+  }
   return loadEveningSlotPlan(db, eveningId, playerId);
 }

@@ -524,3 +524,20 @@ async def get_bot_faq() -> dict[str, Any]:
     except Exception:
         logger.exception("[Backend API] Unexpected FAQ API failure")
         return {"success": False, "error": "unavailable"}
+
+
+async def submit_evening_date_choice(choice_id: str, telegram_user_id: int, answer: int, chat_id: int, message_id: int) -> dict[str, Any]:
+    if not BOT_API_BASE_URL or not BOT_API_SECRET:
+        return {"success": False, "error": "configuration"}
+    url = f"{BOT_API_BASE_URL.rstrip('/')}/api/bot/evening-date-choices/{choice_id}/answer"
+    try:
+        timeout = aiohttp.ClientTimeout(total=BOT_API_TIMEOUT_SECONDS)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=_base_headers(), json={"telegram_user_id": telegram_user_id, "answer": answer, "chat_id": chat_id, "message_id": message_id}) as response:
+                data = await response.json()
+                if response.status == 200 and isinstance(data, dict) and data.get("success") is True:
+                    return data
+                return {"success": False, "error": data.get("code") or ("forbidden" if response.status == 403 else "unavailable") if isinstance(data, dict) else "unavailable"}
+    except Exception as exc:
+        logger.warning("[Backend API] Date choice failed (%s)", type(exc).__name__)
+        return {"success": False, "error": "unavailable"}

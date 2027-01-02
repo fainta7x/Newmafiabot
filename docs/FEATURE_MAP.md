@@ -1,3 +1,7 @@
+## Preliminary club evening date choice
+
+- `EveningDateChoicePanel.tsx` in `EveningsList.tsx`; owner-only `/api/evening-date-choices` (`eveningDateChoiceRoutes.ts`); planning and votes in `eveningDateChoiceService.ts`, no duplicate evening or participant entity. `evdate:<id>:1|2|3` calls the authenticated `/api/bot/evening-date-choices/:id/answer` in `botRoutes.ts` via `handlers/crm_evening_response.py`/`bot_api.py`. `publicationTelegramService.ts` handles the one post and edits that post after resolution. Actual enrollment uses `replacePlayerSlotSelection`, with batch refresh after commit. Tests `eveningDateChoice.test.ts`, `EveningDateChoicePanel.test.tsx`, `test_evening_vote_bot.py` and CRM previews.
+
 ## Общая загрузка CRM и Player
 
 - Transport cache: `src/lib/appReadCache.ts`, installation `src/main.tsx`; TTL/bounds/fresh-only policy and cross-tab invalidation live there. Tests: `appReadCache.test.ts`.

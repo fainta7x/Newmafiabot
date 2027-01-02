@@ -91,6 +91,7 @@ import projectBoardRoutes from './server/routes/projectBoardRoutes.ts';
 import commerceAdminRoutes from './server/routes/commerceAdminRoutes.ts';
 import organizerBettingRoutes from './server/routes/organizerBettingRoutes.ts';
 import eveningsRoutes from './server/routes/eveningsRoutes.ts';
+import eveningDateChoiceRoutes from './server/routes/eveningDateChoiceRoutes.ts';
 import eveningAnnouncementRoutes from './server/routes/eveningAnnouncementRoutes.ts';
 import eveningStaffRoutes from './server/routes/eveningStaffRoutes.ts';
 import participantRoutes from './server/routes/participantRoutes.ts';
@@ -437,6 +438,7 @@ export async function createApp(customDb?: DatabaseWrapper) {
   app.use('/api/public/obs-bridge', obsRemoteBridgeRoutes);
   app.use('/api/public', publicLiveRoutes);
   app.use('/api/public', publicRoutes);
+  app.use('/api/evening-date-choices', eveningDateChoiceRoutes);
   app.use('/api/evenings', eveningAnnouncementRoutes);
   app.use('/api/evenings', eveningStaffRoutes);
   app.use('/api/evenings', eveningsRoutes);
